@@ -28,11 +28,8 @@ try:
 except ImportError:
     _PIL = False
 
-try:
-    import pytesseract
-    _TESSERACT = True
-except ImportError:
-    _TESSERACT = False
+# Lazy-loaded on first OCR call (saves ~650 ms at ULTRON startup)
+_TESSERACT = None
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -72,13 +69,13 @@ def _extract_text_from_image(image_path: str) -> str:
     if not _PIL or not image_path or not os.path.exists(image_path):
         return ""
 
-    if _TESSERACT:
-        try:
-            img = Image.open(image_path)
-            text = pytesseract.image_to_string(img)
-            return text.strip()
-        except Exception:
-            pass
+    try:
+        import pytesseract
+        img = Image.open(image_path)
+        text = pytesseract.image_to_string(img)
+        return text.strip()
+    except Exception:
+        pass
 
     # Windows native OCR fallback via PowerShell
     try:

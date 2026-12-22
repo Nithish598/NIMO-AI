@@ -1,0 +1,1188 @@
+{
+  "blend_size": 1292108,
+  "blend_mtime": 1797760937,
+  "camera_loc": [
+    0.0,
+    -5.800000190734863,
+    -0.019999999552965164
+  ],
+  "lights": [
+    [
+      "Light_Bounce",
+      [
+        0.0,
+        -2.5999999046325684,
+        -2.799999952316284
+      ]
+    ],
+    [
+      "Light_Fill",
+      [
+        3.5999999046325684,
+        -3.5,
+        0.6000000238418579
+      ]
+    ],
+    [
+      "Light_Key",
+      [
+        -2.9000000953674316,
+        -4.400000095367432,
+        2.700000047683716
+      ]
+    ],
+    [
+      "Light_Rim",
+      [
+        0.0,
+        2.0,
+        3.5
+      ]
+    ]
+  ],
+  "all_shape_keys": [
+    "Brow_Angry",
+    "Brow_Confused",
+    "Brow_Raise_Both",
+    "Brow_Raise_Left",
+    "Brow_Raise_Right",
+    "Brow_Relaxed",
+    "Brow_Sad",
+    "Cheek_Blush",
+    "Cheek_Puff_Both",
+    "Cheek_Puff_Left",
+    "Cheek_Puff_Right",
+    "Eye_Angry",
+    "Eye_Blink_Both",
+    "Eye_Blink_Left",
+    "Eye_Blink_Right",
+    "Eye_Half_Closed",
+    "Eye_Happy_Closed",
+    "Eye_Heart",
+    "Eye_Sad",
+    "Eye_Squint",
+    "Eye_Surprised",
+    "Eye_Tears",
+    "Eye_Wide_Open",
+    "Mouth_Angry",
+    "Mouth_Big_Smile",
+    "Mouth_Crying",
+    "Mouth_Frown",
+    "Mouth_Grin",
+    "Mouth_Laugh",
+    "Mouth_O",
+    "Mouth_Open",
+    "Mouth_Pout",
+    "Mouth_Sad",
+    "Mouth_Smile",
+    "Mouth_Surprised",
+    "Mouth_Tongue"
+  ],
+  "textures": {
+    "Tex_Eye_Iris_Painted": "Tex_Eye_Iris_Painted.png",
+    "Tex_Head_Blush_Painted": "Tex_Head_Blush_Painted.png",
+    "Tex_Mouth_Cavity_Painted": "Tex_Mouth_Cavity_Painted.png",
+    "Tex_Mouth_Tongue_Painted": "Tex_Mouth_Tongue_Painted.png"
+  },
+  "materials": {
+    "Mat_Cheek_Marks": {
+      "base_color": [
+        1.0,
+        0.9700000286102295,
+        1.0,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        0.949999988079071,
+        1.0
+      ],
+      "emission_strength": 0.949999988079071,
+      "roughness": 0.15000000596046448,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.0,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Dark_Indigo": {
+      "base_color": [
+        0.03200000151991844,
+        0.009999999776482582,
+        0.0949999988079071,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.0,
+      "roughness": 0.1599999964237213,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.75,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eye_Cornea": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "emission_strength": 0.0,
+      "roughness": 0.4000000059604645,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.0,
+      "texture_name": "",
+      "is_transparent": true
+    },
+    "Mat_Eye_Highlight_Heart": {
+      "base_color": [
+        1.0,
+        0.3400000035762787,
+        0.7799999713897705,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        0.36000001430511475,
+        0.7799999713897705
+      ],
+      "emission_strength": 0.9200000166893005,
+      "roughness": 0.05999999865889549,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.0,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eye_Highlight_White": {
+      "base_color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 1.600000023841858,
+      "roughness": 0.03999999910593033,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.0,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eye_Iris": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.6499999761581421,
+      "roughness": 0.03999999910593033,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 1.0,
+      "texture_name": "Tex_Eye_Iris_Painted",
+      "is_transparent": false
+    },
+    "Mat_Eye_Sclera": {
+      "base_color": [
+        0.9900000095367432,
+        0.9900000095367432,
+        1.0,
+        1.0
+      ],
+      "emission_color": [
+        0.9599999785423279,
+        0.9599999785423279,
+        1.0
+      ],
+      "emission_strength": 0.11999999731779099,
+      "roughness": 0.07999999821186066,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.8500000238418579,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eyebrow_DarkPurple": {
+      "base_color": [
+        0.04500000178813934,
+        0.014000000432133675,
+        0.12999999523162842,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.0,
+      "roughness": 0.18000000715255737,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.6499999761581421,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eyelid_Violet_Border": {
+      "base_color": [
+        0.1599999964237213,
+        0.03999999910593033,
+        0.4000000059604645,
+        1.0
+      ],
+      "emission_color": [
+        0.18000000715255737,
+        0.05000000074505806,
+        0.46000000834465027
+      ],
+      "emission_strength": 0.14000000059604645,
+      "roughness": 0.1599999964237213,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.800000011920929,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Eyelid_White": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.20000000298023224,
+      "roughness": 0.14000000059604645,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.949999988079071,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Head_White": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.20000000298023224,
+      "roughness": 0.14000000059604645,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.949999988079071,
+      "texture_name": "Tex_Head_Blush_Painted",
+      "is_transparent": false
+    },
+    "Mat_InLove_Heart": {
+      "base_color": [
+        0.9800000190734863,
+        0.07999999821186066,
+        0.4399999976158142,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        0.14000000059604645,
+        0.5
+      ],
+      "emission_strength": 0.8500000238418579,
+      "roughness": 0.07999999821186066,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.8999999761581421,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Mouth_Cavity": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.0,
+      "roughness": 0.6499999761581421,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.0,
+      "texture_name": "Tex_Mouth_Cavity_Painted",
+      "is_transparent": false
+    },
+    "Mat_Mouth_Teeth": {
+      "base_color": [
+        0.9900000095367432,
+        0.9900000095367432,
+        1.0,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.0,
+      "roughness": 0.11999999731779099,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.6499999761581421,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Mouth_Tongue": {
+      "base_color": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1.0
+      ],
+      "emission_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emission_strength": 0.41999998688697815,
+      "roughness": 0.1599999964237213,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.8500000238418579,
+      "texture_name": "Tex_Mouth_Tongue_Painted",
+      "is_transparent": false
+    },
+    "Mat_Nose_Soft": {
+      "base_color": [
+        0.8999999761581421,
+        0.8700000047683716,
+        0.9700000286102295,
+        1.0
+      ],
+      "emission_color": [
+        0.8999999761581421,
+        0.8799999952316284,
+        0.9800000190734863
+      ],
+      "emission_strength": 0.14000000059604645,
+      "roughness": 0.18000000715255737,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 0.699999988079071,
+      "texture_name": "",
+      "is_transparent": false
+    },
+    "Mat_Tear_Crystal": {
+      "base_color": [
+        0.14000000059604645,
+        0.6800000071525574,
+        1.0,
+        1.0
+      ],
+      "emission_color": [
+        0.18000000715255737,
+        0.7200000286102295,
+        1.0
+      ],
+      "emission_strength": 0.550000011920929,
+      "roughness": 0.03999999910593033,
+      "metallic": 0.0,
+      "alpha": 1.0,
+      "coat_weight": 1.0,
+      "texture_name": "",
+      "is_transparent": true
+    }
+  },
+  "parts": [
+    {
+      "key": "p0",
+      "name": "Cheek_Marks_L",
+      "mesh_name": "Cheek_Marks_L_Data",
+      "material_names": [
+        "Mat_Cheek_Marks"
+      ],
+      "shape_keys": [
+        "Cheek_Blush",
+        "Cheek_Puff_Both",
+        "Cheek_Puff_Left"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p1",
+      "name": "Cheek_Marks_R",
+      "mesh_name": "Cheek_Marks_R_Data",
+      "material_names": [
+        "Mat_Cheek_Marks"
+      ],
+      "shape_keys": [
+        "Cheek_Blush",
+        "Cheek_Puff_Both",
+        "Cheek_Puff_Right"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p2",
+      "name": "Eye_Cornea_L",
+      "mesh_name": "Eye_Cornea_L_Data",
+      "material_names": [
+        "Mat_Eye_Cornea"
+      ],
+      "shape_keys": [],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p3",
+      "name": "Eye_Cornea_R",
+      "mesh_name": "Eye_Cornea_R_Data",
+      "material_names": [
+        "Mat_Eye_Cornea"
+      ],
+      "shape_keys": [],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p4",
+      "name": "Eye_Heart_L",
+      "mesh_name": "Eye_Heart_L_Data",
+      "material_names": [
+        "Mat_InLove_Heart"
+      ],
+      "shape_keys": [
+        "Eye_Heart"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p5",
+      "name": "Eye_Heart_R",
+      "mesh_name": "Eye_Heart_R_Data",
+      "material_names": [
+        "Mat_InLove_Heart"
+      ],
+      "shape_keys": [
+        "Eye_Heart"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p6",
+      "name": "Eye_Highlights_L",
+      "mesh_name": "Eye_Highlights_L_Data",
+      "material_names": [
+        "Mat_Eye_Highlight_White",
+        "Mat_Eye_Highlight_Heart"
+      ],
+      "shape_keys": [
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p7",
+      "name": "Eye_Highlights_R",
+      "mesh_name": "Eye_Highlights_R_Data",
+      "material_names": [
+        "Mat_Eye_Highlight_White",
+        "Mat_Eye_Highlight_Heart"
+      ],
+      "shape_keys": [
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p8",
+      "name": "Eye_Iris_L",
+      "mesh_name": "Eye_Iris_L_Data",
+      "material_names": [
+        "Mat_Eye_Iris"
+      ],
+      "shape_keys": [
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p9",
+      "name": "Eye_Iris_R",
+      "mesh_name": "Eye_Iris_R_Data",
+      "material_names": [
+        "Mat_Eye_Iris"
+      ],
+      "shape_keys": [
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p10",
+      "name": "Eye_Sclera_L",
+      "mesh_name": "Eye_Sclera_L_Data",
+      "material_names": [
+        "Mat_Eye_Sclera"
+      ],
+      "shape_keys": [],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p11",
+      "name": "Eye_Sclera_R",
+      "mesh_name": "Eye_Sclera_R_Data",
+      "material_names": [
+        "Mat_Eye_Sclera"
+      ],
+      "shape_keys": [],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p12",
+      "name": "Eyebrow_L",
+      "mesh_name": "Eyebrow_L_Data",
+      "material_names": [
+        "Mat_Eyebrow_DarkPurple"
+      ],
+      "shape_keys": [
+        "Brow_Angry",
+        "Brow_Confused",
+        "Brow_Raise_Both",
+        "Brow_Raise_Left",
+        "Brow_Relaxed",
+        "Brow_Sad"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p13",
+      "name": "Eyebrow_R",
+      "mesh_name": "Eyebrow_R_Data",
+      "material_names": [
+        "Mat_Eyebrow_DarkPurple"
+      ],
+      "shape_keys": [
+        "Brow_Angry",
+        "Brow_Confused",
+        "Brow_Raise_Both",
+        "Brow_Raise_Right",
+        "Brow_Relaxed",
+        "Brow_Sad"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p14",
+      "name": "Eyelid_Lower_L",
+      "mesh_name": "Eyelid_Lower_L_Data",
+      "material_names": [
+        "Mat_Eyelid_White"
+      ],
+      "shape_keys": [
+        "Eye_Angry",
+        "Eye_Blink_Both",
+        "Eye_Blink_Left",
+        "Eye_Happy_Closed",
+        "Eye_Sad",
+        "Eye_Squint"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p15",
+      "name": "Eyelid_Lower_R",
+      "mesh_name": "Eyelid_Lower_R_Data",
+      "material_names": [
+        "Mat_Eyelid_White"
+      ],
+      "shape_keys": [
+        "Eye_Angry",
+        "Eye_Blink_Both",
+        "Eye_Blink_Right",
+        "Eye_Happy_Closed",
+        "Eye_Sad",
+        "Eye_Squint"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p16",
+      "name": "Eyelid_Upper_L",
+      "mesh_name": "Eyelid_Upper_L_Data",
+      "material_names": [
+        "Mat_Eyelid_White",
+        "Mat_Dark_Indigo",
+        "Mat_Eyelid_Violet_Border"
+      ],
+      "shape_keys": [
+        "Eye_Angry",
+        "Eye_Blink_Both",
+        "Eye_Blink_Left",
+        "Eye_Half_Closed",
+        "Eye_Happy_Closed",
+        "Eye_Sad",
+        "Eye_Squint",
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p17",
+      "name": "Eyelid_Upper_R",
+      "mesh_name": "Eyelid_Upper_R_Data",
+      "material_names": [
+        "Mat_Eyelid_White",
+        "Mat_Dark_Indigo",
+        "Mat_Eyelid_Violet_Border"
+      ],
+      "shape_keys": [
+        "Eye_Angry",
+        "Eye_Blink_Both",
+        "Eye_Blink_Right",
+        "Eye_Half_Closed",
+        "Eye_Happy_Closed",
+        "Eye_Sad",
+        "Eye_Squint",
+        "Eye_Surprised",
+        "Eye_Wide_Open"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p18",
+      "name": "Head_Mesh",
+      "mesh_name": "Head_Mesh_Data",
+      "material_names": [
+        "Mat_Head_White"
+      ],
+      "shape_keys": [
+        "Cheek_Blush",
+        "Cheek_Puff_Both",
+        "Cheek_Puff_Left",
+        "Cheek_Puff_Right"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p19",
+      "name": "Mouth_Cavity",
+      "mesh_name": "Mouth_Cavity_Data",
+      "material_names": [
+        "Mat_Mouth_Cavity"
+      ],
+      "shape_keys": [
+        "Mouth_Angry",
+        "Mouth_Big_Smile",
+        "Mouth_Crying",
+        "Mouth_Frown",
+        "Mouth_Grin",
+        "Mouth_Laugh",
+        "Mouth_O",
+        "Mouth_Open",
+        "Mouth_Pout",
+        "Mouth_Sad",
+        "Mouth_Smile",
+        "Mouth_Surprised",
+        "Mouth_Tongue"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p20",
+      "name": "Mouth_Lips",
+      "mesh_name": "Mouth_Lips_Data",
+      "material_names": [
+        "Mat_Dark_Indigo"
+      ],
+      "shape_keys": [
+        "Mouth_Angry",
+        "Mouth_Big_Smile",
+        "Mouth_Crying",
+        "Mouth_Frown",
+        "Mouth_Grin",
+        "Mouth_Laugh",
+        "Mouth_O",
+        "Mouth_Open",
+        "Mouth_Pout",
+        "Mouth_Sad",
+        "Mouth_Smile",
+        "Mouth_Surprised",
+        "Mouth_Tongue"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p21",
+      "name": "Mouth_Teeth",
+      "mesh_name": "Mouth_Teeth_Data",
+      "material_names": [
+        "Mat_Mouth_Teeth"
+      ],
+      "shape_keys": [
+        "Mouth_Angry",
+        "Mouth_Grin",
+        "Mouth_Laugh"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p22",
+      "name": "Mouth_Tongue",
+      "mesh_name": "Mouth_Tongue_Data",
+      "material_names": [
+        "Mat_Mouth_Tongue"
+      ],
+      "shape_keys": [
+        "Mouth_Angry",
+        "Mouth_Big_Smile",
+        "Mouth_Crying",
+        "Mouth_Frown",
+        "Mouth_Grin",
+        "Mouth_Laugh",
+        "Mouth_O",
+        "Mouth_Open",
+        "Mouth_Pout",
+        "Mouth_Sad",
+        "Mouth_Smile",
+        "Mouth_Surprised",
+        "Mouth_Tongue"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p23",
+      "name": "Nose",
+      "mesh_name": "Nose_Data",
+      "material_names": [
+        "Mat_Nose_Soft"
+      ],
+      "shape_keys": [],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p24",
+      "name": "Tear_L",
+      "mesh_name": "Tear_L_Data",
+      "material_names": [
+        "Mat_Tear_Crystal"
+      ],
+      "shape_keys": [
+        "Eye_Tears"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "key": "p25",
+      "name": "Tear_R",
+      "mesh_name": "Tear_R_Data",
+      "material_names": [
+        "Mat_Tear_Crystal"
+      ],
+      "shape_keys": [
+        "Eye_Tears"
+      ],
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

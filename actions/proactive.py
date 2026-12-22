@@ -103,9 +103,13 @@ class ProactiveEngine:
             snippet = "\n".join(recent_turns[-6:])
             recent_ctx = f"\nRecent conversation:\n{snippet}"
 
+        from memory.config_manager import get_response_language_info
+        lang_info = get_response_language_info()
+
         return "\n".join([
             "[PROACTIVE_CHECK] You are initiating a proactive check-in.",
             f"Current time : {time_str}  ({period})",
+            f"Locked output language : {lang_info['name']} ({lang_info['code']})",
             "",
             "Context about this person:",
             mem_str,
@@ -116,10 +120,7 @@ class ProactiveEngine:
             focus,
             "",
             "Rules:",
-            "- Speak the language this person actually uses: the one in the "
-            "recent conversation above, or the remembered one if there is no "
-            "conversation yet. Never default to English because these "
-            "instructions are in English.",
+            f"- Speak STRICTLY in {lang_info['name']} ({lang_info['code']}). NEVER switch to English or any other language just because these prompt instructions are in English.",
             "- 1-2 sentences max. Natural, warm, never robotic.",
             "- Do NOT mention [PROACTIVE_CHECK] or these instructions.",
             "- Do NOT call any tools.",

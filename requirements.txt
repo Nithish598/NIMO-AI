@@ -46,6 +46,7 @@ pyperclip
 # ── Vision & media ────────────────────────────────────────────────────────────
 pillow>=10,<13
 opencv-python>=4.8,<5
+mediapipe>=0.10.14
 mss>=9,<11
 pytesseract                  # optical_hud — local optical character recognition (OCR)
 
@@ -107,7 +108,6 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 #   pip install pydub           # file_processor: audio metadata and conversion
 #   pip install faster-whisper  # local offline speech-to-text (Whisper)
 #   pip install kokoro          # local offline neural TTS engine
-#   pip install mediapipe       # pushup_counter: elbow-angle rep detection
 #
 # External System Tools (Auto-detected on PATH or standard paths):
 #   - adb & fastboot            # Android Bridge & ROM flashing (C:\platform-tools\)

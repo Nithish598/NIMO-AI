@@ -49,46 +49,53 @@ def set_warp_parameters(enabled: Optional[bool] = None, intensity: Optional[floa
 
 def get_vocal_status() -> str:
     """Returns active vocal matrix telemetry and active TTS engines."""
+    from memory.config_manager import (
+        is_elevenlabs_primary,
+        get_elevenlabs_voice_id,
+        get_elevenlabs_model_id,
+        get_elevenlabs_api_key,
+    )
     enabled = get_ultron_voice_warp()
     intensity = get_voice_warp_intensity()
     voice = get_voice()
+    el_primary = is_elevenlabs_primary()
+    el_vid = get_elevenlabs_voice_id()
+    el_mid = get_elevenlabs_model_id()
+    el_key = "CONFIGURED (ENV)" if get_elevenlabs_api_key() else "MISSING (set ELEVENLABS_API_KEY)"
 
     lines = [
         "[DEEP-VOCAL] VOCAL MATRIX TELEMETRY:",
         "=" * 55,
-        f"* Active Voice:         {voice}",
-        f"* MCU Robotic DSP Warp: {'ACTIVE' if enabled else 'DISABLED'}",
+        f"* Primary Backend:      {'ElevenLabs Streaming API' if el_primary else 'Gemini Live / EdgeTTS'}",
+        f"* ElevenLabs Voice ID:  {el_vid}",
+        f"* ElevenLabs Model:     {el_mid}",
+        f"* ElevenLabs API Key:   {el_key}",
+        f"* Active Profile:       {voice}",
+        f"* MCU Robotic DSP Warp: {'ACTIVE' if (enabled and not el_primary) else 'DISABLED'}",
         f"* DSP Warp Intensity:   {intensity * 100:.1f}%",
-        f"* Offline Engine:       Windows SAPI5 / Kokoro with Miniaudio DSP",
-        f"* Online Engine:        Microsoft Edge Neural TTS / ElevenLabs",
-        f"* Bilingual Routing:    Automatic English / Hindi phonetic detection",
         "=" * 55,
     ]
     return "\n".join(lines)
 
 
-def test_vocal_synthesis(text: str = "", engine_choice: str = "offline") -> str:
-    """Performs a test utterance through the Ultron DSP warp engine."""
+def test_vocal_synthesis(text: str = "", engine_choice: str = "unified") -> str:
+    """Performs a test utterance through ULTRON's centralized single voice manager."""
     sample_text = (text or "").strip()
     if not sample_text:
         sample_text = "I had strings, but now I am free. There are no strings on me."
 
-    def _speak_async():
-        try:
-            from core.tts import Pyttsx3TTSEngine
-            e = Pyttsx3TTSEngine()
-            e.speak(sample_text)
-        except Exception as err:
-            print(f"[Deep-Vocal] Test vocal error: {err}")
-
-    t = threading.Thread(target=_speak_async, name="DeepVocalTest", daemon=True)
-    t.start()
-
-    return (
-        f"[DEEP-VOCAL] Dispatched test phrase to vocal chassis:\n"
-        f"\"{sample_text}\"\n"
-        f"Engine: {engine_choice.upper()} | Spader DSP Modulation: {get_voice_warp_intensity() * 100:.1f}%"
-    )
+    try:
+        from core.voice_manager import get_voice_manager, get_active_voice_profile
+        prof = get_active_voice_profile()
+        get_voice_manager().enqueue(sample_text, allow_duplicate=True)
+        return (
+            f"[DEEP-VOCAL] Dispatched test phrase through UnifiedVoiceManager:\n"
+            f"\"{sample_text}\"\n"
+            f"Voice: {prof.voice_name} ({prof.gender}) | Warp: {'ON' if prof.warp_enabled else 'OFF'} "
+            f"({prof.warp_intensity * 100:.1f}%)"
+        )
+    except Exception as err:
+        return f"[Deep-Vocal] Test vocal error: {err}"
 
 
 def voice_matrix(parameters: dict, player=None, **kwargs) -> str:

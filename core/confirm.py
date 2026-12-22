@@ -105,9 +105,15 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         return f"Could not ask for confirmation: {e}. Nothing was done."
 
     _log(f"SYS: Awaiting confirmation — {title}")
+    try:
+        from memory.config_manager import get_response_language_info
+        _li = get_response_language_info()
+        _lang_req = f"STRICTLY in {_li['name']} ({_li['code']})"
+    except Exception:
+        _lang_req = "STRICTLY in Tamil (ta-IN)"
     return (
         f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
-        f"Say ONE short sentence in the user's own language telling them you need "
+        f"Say ONE short sentence {_lang_req} telling them you need "
         f"them to confirm it on the HUD before you do it. Do not claim it is done."
     )
 

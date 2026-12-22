@@ -29,11 +29,11 @@ def _get_api_key() -> str:
         return json.load(f)["gemini_api_key"]
     
 def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("desktop")
+    except Exception:
+        return Path.home() / "Desktop"
 
 def _build_sandbox() -> dict:
     import time

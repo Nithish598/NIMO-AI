@@ -286,3 +286,164 @@ class EchoGuard:
             return False
         except Exception:
             return False      # any doubt: do not interrupt
+
+
+class SpeechActivityGate:
+    """Noise-, keyboard-click-, and echo-resistant human speech detector for auto-sleep / wake.
+
+    Runs inline on the existing 16 kHz / 1024-sample (64 ms) microphone stream without extra
+    threads or dependencies:
+      - Adapts smoothly to steady ambient background noise (fans, AC, room hum).
+      - Rejects sharp impulse transients (keyboard clicks, mouse clicks, desk taps) via
+        sub-frame peak-to-median envelope ratio and high-frequency click energy ratio.
+      - Rejects assistant TTS playback & echo tail blocks so ULTRON never wakes itself up.
+      - Requires sustained human voice-band energy (180..3400 Hz) across `required_blocks`
+        consecutive blocks (~256 ms) before declaring valid user speech.
+    """
+
+    def __init__(
+        self,
+        required_blocks: int = 4,
+        min_rms: float = 0.015,
+        snr_start: float = 2.8,
+        snr_hold: float = 2.0,
+    ) -> None:
+        self.required_blocks = max(2, int(required_blocks))
+        self.min_rms = float(min_rms)
+        self.snr_start = float(snr_start)
+        self.snr_hold = float(snr_hold)
+        self._noise_rms: float = 0.005
+        self._noise_init_frames: int = 0
+        self._speech_run: int = 0
+        self._hangover: int = 0
+        self._last_reason: str = "init"
+
+    @property
+    def noise_floor(self) -> float:
+        return self._noise_rms
+
+    @property
+    def speech_run(self) -> int:
+        return self._speech_run
+
+    @property
+    def last_reason(self) -> str:
+        return self._last_reason
+
+    def reset(self, keep_noise_floor: bool = True) -> None:
+        self._speech_run = 0
+        self._hangover = 0
+        self._last_reason = "reset"
+        if not keep_noise_floor:
+            self._noise_rms = 0.005
+            self._noise_init_frames = 0
+
+    def feed(
+        self,
+        pcm,
+        sr: int = 16000,
+        *,
+        assistant_speaking: bool = False,
+        echo_blocked: bool = False,
+    ) -> tuple[bool, bool]:
+        """Analyze one microphone block.
+
+        Returns `(is_speech_frame, is_sustained_user_speech)`:
+          - `is_speech_frame`: True when this single block exhibits human vocal characteristics.
+          - `is_sustained_user_speech`: True once `required_blocks` consecutive vocal frames occur
+            (safe trigger for waking from sleep and resetting inactivity timers).
+        """
+        if assistant_speaking or echo_blocked:
+            self._speech_run = 0
+            self._hangover = 0
+            self._last_reason = "assistant_or_echo"
+            return False, False
+
+        try:
+            x = np.asarray(pcm, dtype=np.float32).reshape(-1)
+            if x.size < 128:
+                return False, False
+            # Normalize int16-range PCM to [-1, 1]
+            if float(np.max(np.abs(x))) > 1.5:
+                x = x / 32768.0
+            x = x - float(x.mean())
+
+            rms = float(np.sqrt(np.mean(x * x)))
+            peak = float(np.max(np.abs(x)))
+
+            # Fast ambient noise adaptation during initial quiet frames and non-impulsive low energy
+            in_run = self._speech_run > 0
+            thr = max(self.min_rms, self._noise_rms * (self.snr_hold if in_run else self.snr_start))
+
+            if rms < thr:
+                # Quiet or steady room background -> adapt noise floor smoothly
+                if self._noise_init_frames < 12:
+                    self._noise_init_frames += 1
+                    a = 0.25
+                else:
+                    a = 0.06 if rms <= self._noise_rms * 1.8 else 0.025
+                self._noise_rms = max(0.0015, min(0.18, (1.0 - a) * self._noise_rms + a * rms))
+                if self._hangover > 0:
+                    self._hangover -= 1
+                else:
+                    self._speech_run = 0
+                self._last_reason = "below_noise_floor"
+                return False, False
+
+            # 1. Impulse / keyboard-click rejection:
+            # Split the 64 ms block into 4 x 16 ms sub-blocks. Keyboard/mouse clicks create a sharp
+            # spike in 1 sub-block while the other sub-blocks sit near silence; spoken vowels sustain.
+            sub_len = x.size // 4
+            sub_rms = np.array(
+                [float(np.sqrt(np.mean(x[i * sub_len : (i + 1) * sub_len] ** 2))) for i in range(4)],
+                dtype=np.float32,
+            )
+            sub_med = float(np.median(sub_rms))
+            sub_max = float(np.max(sub_rms))
+            sub_spike_ratio = sub_max / max(sub_med, 1e-5)
+            crest = peak / max(rms, 1e-5)
+            if sub_spike_ratio > 4.2 or crest > 9.5:
+                self._speech_run = 0
+                self._hangover = 0
+                self._last_reason = "transient_click"
+                return False, False
+
+            # 2. Spectral voice-band check (human fundamental + formants 180..3400 Hz vs clicks/hiss >3800 Hz & hum <160 Hz)
+            n = 1 << (int(x.size) - 1).bit_length()
+            mag = np.abs(np.fft.rfft(x * np.hanning(x.size), n=n))
+            freqs = np.fft.rfftfreq(n, 1.0 / float(sr))
+            pwr = mag * mag
+            total_pwr = float(pwr[freqs >= 70.0].sum()) + 1e-12
+            voice_pwr = float(pwr[(freqs >= 180.0) & (freqs <= 3400.0)].sum())
+            high_pwr = float(pwr[(freqs > 3800.0) & (freqs <= 7600.0)].sum())
+            low_hum_pwr = float(pwr[(freqs >= 40.0) & (freqs < 160.0)].sum())
+
+            voice_ratio = voice_pwr / total_pwr
+            voice_to_high = voice_pwr / (high_pwr + 1e-12)
+            # Zero-crossing rate separates tonal/voiced speech from white hiss or low 50/60 Hz hum
+            zcr = float(np.mean(np.abs(np.diff(np.signbit(x)))))
+
+            # Reject broadband hiss, high-frequency mechanical clicks, or pure low-frequency rumble
+            is_hum = (low_hum_pwr / total_pwr) > 0.72 and voice_ratio < 0.28
+            is_hiss_or_click = (voice_ratio < 0.38) or (voice_to_high < 1.15) or (zcr > 0.34) or (zcr < 0.008)
+            if is_hum or is_hiss_or_click:
+                # Steady fan/AC hum or broadband room noise: slowly absorb into ambient floor
+                if sub_spike_ratio < 2.2:
+                    self._noise_rms = max(0.0015, min(0.18, 0.96 * self._noise_rms + 0.04 * rms))
+                if self._hangover > 0:
+                    self._hangover -= 1
+                else:
+                    self._speech_run = 0
+                self._last_reason = "non_speech_spectrum"
+                return False, False
+
+            # Valid human vocal frame!
+            self._speech_run = min(self._speech_run + 1, 1000)
+            self._hangover = 1  # tolerate 1 brief consonant gap inside a word
+            sustained = self._speech_run >= self.required_blocks
+            self._last_reason = "human_speech" if sustained else "speech_onset"
+            return True, sustained
+        except Exception:
+            self._speech_run = 0
+            self._last_reason = "error"
+            return False, False

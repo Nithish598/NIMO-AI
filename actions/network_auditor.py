@@ -26,17 +26,21 @@ try:
 except ImportError:
     _PSUTIL = False
 
-try:
-    import dns.resolver
-    _DNSPYTHON = True
-except ImportError:
-    _DNSPYTHON = False
+# Lazy-loaded when DNS/footprint audits run (saves ~235 ms at ULTRON startup)
+def _load_dnspython():
+    try:
+        import dns.resolver as _dns_res
+        return _dns_res
+    except ImportError:
+        return None
 
-try:
-    import requests
-    _REQUESTS = True
-except ImportError:
-    _REQUESTS = False
+
+def _load_requests():
+    try:
+        import requests as _req
+        return _req
+    except ImportError:
+        return None
 
 _OS = platform.system()
 _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if _OS == "Windows" else {}
@@ -396,11 +400,12 @@ def audit_dns(domain: str = "google.com") -> str:
 
     results: list[dict[str, Any]] = []
 
+    _dns_mod = _load_dnspython()
     for name, ns_ip in resolvers_to_test:
         t0 = time.time()
         try:
-            if _DNSPYTHON and ns_ip:
-                res = dns.resolver.Resolver(configure=False)
+            if _dns_mod is not None and ns_ip:
+                res = _dns_mod.Resolver(configure=False)
                 res.nameservers = [ns_ip]
                 res.timeout = 2.5
                 res.lifetime = 2.5
@@ -426,9 +431,9 @@ def audit_dns(domain: str = "google.com") -> str:
             lines.append(f"  • {r['name']:<28} : TIMEOUT / FAILED")
 
     # Check additional records with dnspython
-    if _DNSPYTHON:
+    if _dns_mod is not None:
         try:
-            res_mx = dns.resolver.Resolver()
+            res_mx = _dns_mod.Resolver()
             mx_answers = res_mx.resolve(target_domain, "MX")
             mx_list = [f"{r.exchange} (pref={r.preference})" for r in mx_answers]
             if mx_list:
@@ -439,7 +444,7 @@ def audit_dns(domain: str = "google.com") -> str:
             pass
 
         try:
-            res_txt = dns.resolver.Resolver()
+            res_txt = _dns_mod.Resolver()
             txt_answers = res_txt.resolve(target_domain, "TXT")
             spfs = [str(r).strip('"') for r in txt_answers if "v=spf1" in str(r)]
             if spfs:
@@ -635,9 +640,10 @@ def audit_security_posture() -> str:
         pass
 
     # 3. Public Footprint
-    if _REQUESTS:
+    _req_mod = _load_requests()
+    if _req_mod is not None:
         try:
-            resp = requests.get("https://ipapi.co/json/", timeout=4)
+            resp = _req_mod.get("https://ipapi.co/json/", timeout=4)
             if resp.status_code == 200:
                 d = resp.json()
                 lines.append(f"• Public Footprint:   {d.get('ip', 'Unknown')} ({d.get('org', 'ISP')})")

@@ -243,10 +243,36 @@ def open_app(
     player=None,
     session_memory=None,
 ) -> str:
-    app_name = (parameters or {}).get("app_name", "").strip()
+    params = parameters or {}
+    app_name = str(params.get("app_name", "") or params.get("name", "") or params.get("app", "")).strip()
+    action = str(params.get("action", "open") or "open").lower().strip()
 
     if not app_name:
         return "No application name provided."
+
+    if _SYSTEM == "Windows":
+        try:
+            from core.app_registry import (
+                open_application,
+                close_application,
+                window_action,
+            )
+            if player:
+                player.write_log(f"[open_app] {action}: {app_name}")
+            print(f"[open_app] {action.upper()} '{app_name}' via app_registry (Windows)")
+            if action in ("open", "launch", "start", ""):
+                return open_application(app_name, focus_if_running=True)
+            if action in ("close", "exit", "quit", "stop"):
+                return close_application(
+                    app_name,
+                    force=bool(params.get("force", False)),
+                    discard_unsaved=bool(params.get("discard_unsaved", False)),
+                )
+            if action in ("minimize", "maximize", "restore", "focus", "switch_to", "foreground", "refresh", "status"):
+                return window_action(app_name, action)
+            return open_application(app_name, focus_if_running=True)
+        except Exception as e:
+            print(f"[open_app] app_registry error: {e}")
 
     launcher = _OS_LAUNCHERS.get(_SYSTEM)
     if launcher is None:
@@ -276,13 +302,27 @@ def open_app(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "open_app",
-    "description": "Opens any application on the computer. Use this whenever the user asks to open, launch, or start any app, website, or program. Always call this tool — never just say you opened it.",
+    "description": (
+        "Universal Windows application & official website controller. "
+        "Opens, closes, minimizes, maximizes, restores, focuses, refreshes, or checks status of apps "
+        "(WhatsApp Desktop, WhatsApp Web, Chrome, YouTube, Gmail, ChatGPT, Microsoft Store, "
+        "File Explorer / File Manager, Notepad, VS Code, Recycle Bin, Calculator, Settings, and installed apps). "
+        "Always call this tool — never claim you opened or closed an app without calling it."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "app_name": {
                 "type": "STRING",
-                "description": "Exact name of the application (e.g. 'WhatsApp', 'Chrome', 'Spotify')"
+                "description": "Name of the application or official website (e.g. 'WhatsApp', 'WhatsApp Web', 'Chrome', 'File Explorer', 'VS Code', 'Notepad', 'Recycle Bin', 'Microsoft Store', 'Calculator', 'Settings', 'YouTube', 'Gmail', 'ChatGPT')"
+            },
+            "action": {
+                "type": "STRING",
+                "description": "Optional: 'open' (default) | 'close' | 'minimize' | 'maximize' | 'restore' | 'focus' | 'refresh' | 'status'"
+            },
+            "force": {
+                "type": "BOOLEAN",
+                "description": "Only set true if the user explicitly requested force-closing an unresponsive app."
             }
         },
         "required": [

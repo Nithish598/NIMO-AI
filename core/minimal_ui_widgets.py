@@ -1,0 +1,1911 @@
+"""
+core/minimal_ui_widgets.py — Minimalist Glassmorphism UI Components for ULTRON.
+
+Designed strictly from the two-image visual reference:
+  - IMAGE 1: Original 3D Kawaii cube character & fullscreen starry galaxy background (100% untouched).
+  - IMAGE 2: Minimalist ChatGPT-inspired glassmorphism interface layered transparently on top:
+      * Minimal top-right Settings gear trigger (Settings drawer CLOSED by default)
+      * Right-side collapsible Activity Log panel with real persisted conversation history
+      * Right-side slide-out Settings panel with ONLY 4 collapsible sections:
+          Voice Synthesis | Appearance | Memory | Activity Log
+      * Bottom floating rounded glassmorphism Chat Input Bar (+ attach, "Message...", mic, wave/interrupt, send)
+"""
+from __future__ import annotations
+
+import math
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Optional
+
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QLineF,
+    QPoint,
+    QPointF,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QFont,
+    QFontMetrics,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+    QRadialGradient,
+)
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+# ── Glassmorphism Theme Palettes (Dark = exact IMAGE 2; Light = frosted luminous glass) ──
+
+GLASS_THEMES: dict[str, dict[str, str]] = {
+    "dark": {
+        "bg_top": "#C40D1330",       # rgba(13, 19, 48, ~0.77)
+        "bg_mid": "#BA13163B",       # rgba(19, 22, 59, ~0.73)
+        "bg_bot": "#CC18123F",       # rgba(24, 18, 63, ~0.80)
+        "bar_top": "#C60E1436",      # translucent deep indigo chat bar
+        "bar_bot": "#D416123E",
+        "border_l": "#38BDF8",       # neon cyan-blue
+        "border_m": "#8B5CF6",       # electric violet
+        "border_r": "#E879F9",       # neon orchid-pink
+        "divider": "#26FFFFFF",
+        "sheen": "#34FFFFFF",
+        "text": "#F8FAFC",
+        "text_sub": "#CBD5E1",
+        "text_dim": "#94A3B8",
+        "placeholder": "#8EA0C2",
+        "user_name": "#E879F9",
+        "ai_name": "#38BDF8",
+        "card_hover": "#1FFFFFFF",
+        "input_bg": "#48141B44",
+        "input_border": "#486478B8",
+        "scroll_bg": "#180C1230",
+        "accent_cyan": "#38BDF8",
+        "accent_pink": "#EC4899",
+        "accent_violet": "#8B5CF6",
+        "is_light": "0",
+    },
+    "light": {
+        "bg_top": "#DCF4F7FF",       # frosted pearl-white translucent glass
+        "bg_mid": "#D8EEF2FF",
+        "bg_bot": "#E0F2EBFF",
+        "bar_top": "#DFF6F8FF",
+        "bar_bot": "#E4F1ECFF",
+        "border_l": "#0284C7",
+        "border_m": "#7C3AED",
+        "border_r": "#DB2777",
+        "divider": "#28334155",
+        "sheen": "#88FFFFFF",
+        "text": "#0F172A",
+        "text_sub": "#334155",
+        "text_dim": "#64748B",
+        "placeholder": "#64748B",
+        "user_name": "#A21CAF",
+        "ai_name": "#0284C7",
+        "card_hover": "#1A6366F1",
+        "input_bg": "#90FFFFFF",
+        "input_border": "#688B5CF6",
+        "scroll_bg": "#180F172A",
+        "accent_cyan": "#0284C7",
+        "accent_pink": "#DB2777",
+        "accent_violet": "#7C3AED",
+        "is_light": "1",
+    },
+}
+
+
+def _ui_font(size: int = 10, bold: bool = False) -> QFont:
+    f = QFont("Segoe UI", size, QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
+def _parse_argb(hex_s: str) -> QColor:
+    """Parse #AARRGGBB or #RRGGBB into QColor reliably across PyQt6 versions."""
+    s = hex_s.lstrip("#")
+    if len(s) == 8:
+        a = int(s[0:2], 16)
+        r = int(s[2:4], 16)
+        g = int(s[4:6], 16)
+        b = int(s[6:8], 16)
+        return QColor(r, g, b, a)
+    return QColor(hex_s)
+
+
+def paint_glass_surface(
+    p: QPainter,
+    rect: QRectF,
+    radius: float,
+    theme_name: str = "dark",
+    *,
+    is_pill: bool = False,
+    glow_boost: float = 0.0,
+    left_c: Optional[str] = None,
+    mid_c: Optional[str] = None,
+    right_c: Optional[str] = None,
+) -> None:
+    """Paint IMAGE 2's refined translucent glassmorphism surface with subtle RGB neon border."""
+    th = GLASS_THEMES.get(theme_name, GLASS_THEMES["dark"])
+    c_l = left_c or th["border_l"]
+    c_m = mid_c or th["border_m"]
+    c_r = right_c or th["border_r"]
+    is_light = th["is_light"] == "1"
+
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    inner = rect.adjusted(3.5, 3.5, -3.5, -3.5)
+    rad = min(radius, inner.height() * 0.5)
+
+    # 1. Soft multi-pass ambient outer neon glow (restrained & elegant like IMAGE 2)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for pad, lw, alpha in ((2.0, 5.5, int(24 + 18 * glow_boost)), (1.0, 3.0, int(52 + 24 * glow_boost))):
+        g_out = QLinearGradient(inner.left(), inner.top(), inner.right(), inner.bottom())
+        qc1 = QColor(c_l); qc1.setAlpha(alpha)
+        qc2 = QColor(c_m); qc2.setAlpha(alpha)
+        qc3 = QColor(c_r); qc3.setAlpha(alpha)
+        g_out.setColorAt(0.0, qc1)
+        g_out.setColorAt(0.5, qc2)
+        g_out.setColorAt(1.0, qc3)
+        p.setPen(QPen(QBrush(g_out), lw))
+        p.drawRoundedRect(inner.adjusted(-pad * 0.3, -pad * 0.3, pad * 0.3, pad * 0.3), rad, rad)
+
+    # 2. Translucent frosted glass body fill
+    clip = QPainterPath()
+    clip.addRoundedRect(inner, rad, rad)
+    p.setClipPath(clip)
+
+    bg_g = QLinearGradient(inner.left(), inner.top(), inner.right(), inner.bottom())
+    bg_g.setColorAt(0.0, _parse_argb(th["bar_top"] if is_pill else th["bg_top"]))
+    bg_g.setColorAt(0.52, _parse_argb(th["bg_mid"]))
+    bg_g.setColorAt(1.0, _parse_argb(th["bar_bot"] if is_pill else th["bg_bot"]))
+    p.fillPath(clip, QBrush(bg_g))
+
+    # Subtle ambient internal glow reflections (blue left, pink center-bottom, violet right — IMAGE 2 signature!)
+    if not is_light:
+        if is_pill:
+            # Left cyan-blue glow around (+) button
+            gl = QRadialGradient(inner.left() + 36, inner.center().y(), inner.height() * 1.45)
+            gl.setColorAt(0.0, QColor(34, 211, 238, 62))
+            gl.setColorAt(0.55, QColor(59, 130, 246, 22))
+            gl.setColorAt(1.0, QColor(0, 0, 0, 0))
+            p.fillPath(clip, QBrush(gl))
+            # Center-bottom soft magenta floor reflection bleed
+            gc = QRadialGradient(inner.center().x(), inner.bottom() - 4, inner.width() * 0.16)
+            gc.setColorAt(0.0, QColor(236, 72, 153, 52))
+            gc.setColorAt(0.6, QColor(139, 92, 246, 20))
+            gc.setColorAt(1.0, QColor(0, 0, 0, 0))
+            p.fillPath(clip, QBrush(gc))
+            # Right purple-magenta glow around Send button
+            gr = QRadialGradient(inner.right() - 34, inner.center().y(), inner.height() * 1.5)
+            gr.setColorAt(0.0, QColor(217, 70, 239, 72))
+            gr.setColorAt(0.55, QColor(124, 58, 237, 24))
+            gr.setColorAt(1.0, QColor(0, 0, 0, 0))
+            p.fillPath(clip, QBrush(gr))
+        else:
+            # Subtle top-edge cyan/pink frosted specular wash on floating glass cards
+            gt = QLinearGradient(inner.left(), inner.top(), inner.left(), inner.top() + 56)
+            gt.setColorAt(0.0, QColor(255, 255, 255, 18))
+            gt.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.fillPath(clip, QBrush(gt))
+    else:
+        gt = QLinearGradient(inner.left(), inner.top(), inner.left(), inner.top() + 48)
+        gt.setColorAt(0.0, QColor(255, 255, 255, 95))
+        gt.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.fillPath(clip, QBrush(gt))
+
+    # Fine top glass sheen highlight
+    p.setClipping(False)
+    sheen_g = QLinearGradient(inner.left() + rad, inner.top(), inner.right() - rad, inner.top())
+    sh_c = _parse_argb(th["sheen"])
+    sheen_g.setColorAt(0.0, QColor(255, 255, 255, 0))
+    sheen_g.setColorAt(0.35, sh_c)
+    sheen_g.setColorAt(0.65, sh_c)
+    sheen_g.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.setPen(QPen(QBrush(sheen_g), 1.0))
+    p.drawLine(QPointF(inner.left() + rad, inner.top() + 1.0), QPointF(inner.right() - rad, inner.top() + 1.0))
+
+    # 3. Crisp luminous gradient border
+    b_g = QLinearGradient(inner.left(), inner.top(), inner.right(), inner.bottom())
+    b_g.setColorAt(0.0, QColor(c_l))
+    b_g.setColorAt(0.5, QColor(c_m))
+    b_g.setColorAt(1.0, QColor(c_r))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(b_g), 1.45 if is_pill else 1.25))
+    p.drawRoundedRect(inner, rad, rad)
+    p.restore()
+
+
+# ── Custom Vector Glass Icon Buttons ──────────────────────────────────────────
+
+class _GlassIconButton(QPushButton):
+    """Crisp vector-painted button with smooth hover/press lighting and zero emoji clipping."""
+
+    def __init__(self, kind: str, size: int = 38, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._kind = kind
+        self._theme = theme
+        self._hovered = False
+        self._pressed = False
+        self._active = False
+        self._muted = False
+        self._flash = False
+        self._phase = 0.0
+        self._amp = 0.0
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFlat(True)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
+
+    def set_muted(self, muted: bool) -> None:
+        self._muted = bool(muted)
+        self.update()
+
+    def set_active(self, active: bool) -> None:
+        self._active = bool(active)
+        self.update()
+
+    def flash_interrupt(self) -> None:
+        self._flash = True
+        self.update()
+        QTimer.singleShot(240, self._clear_flash)
+
+    def _clear_flash(self) -> None:
+        self._flash = False
+        self.update()
+
+    def set_wave_state(self, phase: float, amp: float) -> None:
+        self._phase = phase
+        self._amp = amp
+        if self._kind == "wave":
+            self.update()
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self._pressed = False
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        self._pressed = True
+        self.update()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._pressed = False
+        self.update()
+        super().mouseReleaseEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w * 0.5, h * 0.5
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        is_light = th["is_light"] == "1"
+        sc = 0.94 if self._pressed else (1.03 if self._hovered else 1.0)
+        p.translate(cx, cy)
+        p.scale(sc, sc)
+        p.translate(-cx, -cy)
+
+        if self._kind == "settings":
+            # Sleek top-right circular glass settings gear button
+            r = min(w, h) * 0.45
+            bg_c = QColor(255, 255, 255, 210 if self._hovered else 185) if is_light else QColor(14, 18, 48, 205 if self._hovered else 165)
+            if self._active or self._hovered:
+                for lw, al in ((4.5, 42), (2.2, 110)):
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.setPen(QPen(QColor(56, 189, 248, al), lw))
+                    p.drawEllipse(QPointF(cx, cy), r, r)
+            p.setBrush(QBrush(bg_c))
+            bd_g = QLinearGradient(cx - r, cy - r, cx + r, cy + r)
+            bd_g.setColorAt(0.0, QColor(th["border_l"]))
+            bd_g.setColorAt(1.0, QColor(th["border_r"]))
+            p.setPen(QPen(QBrush(bd_g), 1.4 if (self._hovered or self._active) else 1.15))
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            self._draw_gear(p, cx, cy, r * 0.50, QColor("#0F172A" if is_light else "#F8FAFC"))
+
+        elif self._kind == "plus":
+            # IMAGE 2 far-left circular glowing blue-violet (+) button
+            r = min(w, h) * 0.46
+            g = QRadialGradient(cx, cy, r * 1.15)
+            if is_light:
+                g.setColorAt(0.0, QColor(56, 189, 248, 85 if self._hovered else 55))
+                g.setColorAt(1.0, QColor(99, 102, 241, 45))
+            else:
+                g.setColorAt(0.0, QColor(56, 189, 248, 105 if self._hovered else 72))
+                g.setColorAt(0.7, QColor(59, 130, 246, 55 if self._hovered else 36))
+                g.setColorAt(1.0, QColor(30, 41, 88, 95))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(QColor(125, 211, 252, 190 if self._hovered else 125), 1.25))
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            arm = r * 0.42
+            p.setPen(QPen(QColor("#0F172A" if is_light else "#FFFFFF"), 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QLineF(cx - arm, cy, cx + arm, cy))
+            p.drawLine(QLineF(cx, cy - arm, cx, cy + arm))
+
+        elif self._kind == "mic":
+            if self._hovered:
+                p.setBrush(QBrush(QColor(56, 189, 248, 36)))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.drawEllipse(QPointF(cx, cy), min(w, h) * 0.44, min(w, h) * 0.44)
+            col = QColor("#FB7185") if self._muted else QColor("#0F172A" if is_light else "#F8FAFC")
+            if self._hovered and not self._muted:
+                col = QColor("#38BDF8")
+            # Mic capsule
+            p.setBrush(QBrush(col))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(QRectF(cx - 3.6, cy - 8.5, 7.2, 11.2), 3.6, 3.6)
+            # Mic U-arc & stem
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(col, 1.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(QRectF(cx - 6.8, cy - 4.2, 13.6, 10.6), 180 * 16, 180 * 16)
+            p.drawLine(QLineF(cx, cy + 6.4, cx, cy + 9.4))
+            p.drawLine(QLineF(cx - 3.8, cy + 9.4, cx + 3.8, cy + 9.4))
+            if self._muted:
+                p.setPen(QPen(QColor("#FB7185"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QLineF(cx - 8.5, cy - 8.5, cx + 8.5, cy + 8.5))
+
+        elif self._kind == "wave":
+            # IMAGE 2 vibrant pink-violet 5-bar waveform Interrupt button beside mic
+            if self._flash:
+                p.setBrush(QBrush(QColor(56, 189, 248, 72)))
+                p.setPen(QPen(QColor(56, 189, 248, 210), 1.5))
+                p.drawEllipse(QPointF(cx, cy), min(w, h) * 0.45, min(w, h) * 0.45)
+            elif self._active:
+                # Active subtle neon pulse ring while ULTRON is speaking (ready to interrupt!)
+                pulse = 0.65 + 0.35 * math.sin(self._phase * 0.25)
+                p.setBrush(QBrush(QColor(236, 72, 153, int(36 + 26 * pulse))))
+                p.setPen(QPen(QColor(232, 121, 249, int(135 + 75 * pulse)), 1.35))
+                p.drawEllipse(QPointF(cx, cy), min(w, h) * 0.44, min(w, h) * 0.44)
+            elif self._hovered:
+                p.setBrush(QBrush(QColor(232, 121, 249, 44)))
+                p.setPen(QPen(QColor(232, 121, 249, 130), 1.1))
+                p.drawEllipse(QPointF(cx, cy), min(w, h) * 0.44, min(w, h) * 0.44)
+            heights = [5.0, 10.5, 16.0, 11.0, 5.5]
+            colors = (
+                ["#38BDF8", "#67E8F9", "#FFFFFF", "#67E8F9", "#38BDF8"]
+                if self._flash
+                else ["#A78BFA", "#C084FC", "#F472B6", "#E879F9", "#A78BFA"]
+            )
+            x0 = cx - 9.0
+            amp_boost = max(self._amp, 0.55 if self._active else 0.0)
+            for idx, (bh, hx) in enumerate(zip(heights, colors)):
+                anim = 1.0 + (0.38 * amp_boost + 0.14) * math.sin(self._phase * 0.25 + idx * 1.1)
+                hh = max(3.5, min(18.0, bh * anim))
+                c = QColor(hx)
+                p.setPen(QPen(c, 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QLineF(x0 + idx * 4.5, cy - hh * 0.5, x0 + idx * 4.5, cy + hh * 0.5))
+
+        elif self._kind == "send":
+            # IMAGE 2 glowing purple-to-magenta circular Send button with crisp white paper-plane
+            r = min(w, h) * 0.44
+            for lw, al in ((6.0, 48 if self._hovered else 32), (3.0, 95 if self._hovered else 64)):
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(217, 70, 239, al), lw))
+                p.drawEllipse(QPointF(cx, cy), r, r)
+            sg = QLinearGradient(cx - r, cy - r, cx + r, cy + r)
+            sg.setColorAt(0.0, QColor("#7C3AED"))
+            sg.setColorAt(0.55, QColor("#C026D3"))
+            sg.setColorAt(1.0, QColor("#EC4899"))
+            p.setBrush(QBrush(sg))
+            p.setPen(QPen(QColor(255, 255, 255, 160 if self._hovered else 95), 1.15))
+            p.drawEllipse(QPointF(cx, cy), r, r)
+            # Crisp paper-plane polygon
+            plane = QPolygonF([
+                QPointF(cx - 7.5, cy + 0.2),
+                QPointF(cx + 7.5, cy - 6.6),
+                QPointF(cx + 2.8, cy + 7.6),
+                QPointF(cx - 0.5, cy + 2.1),
+            ])
+            p.setBrush(QBrush(QColor("#FFFFFF")))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawPolygon(plane)
+            p.setPen(QPen(QColor("#C026D3"), 1.15))
+            p.drawLine(QLineF(cx - 0.5, cy + 2.1, cx + 6.5, cy - 5.6))
+
+        elif self._kind in ("minimize", "close"):
+            if self._hovered:
+                p.setBrush(QBrush(QColor(255, 255, 255, 28) if not is_light else QColor(15, 23, 42, 22)))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 7, 7)
+            col = QColor(th["text"] if self._hovered else th["text_sub"])
+            p.setPen(QPen(col, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            if self._kind == "minimize":
+                p.drawLine(QLineF(cx - 6.0, cy, cx + 6.0, cy))
+            else:
+                p.drawLine(QLineF(cx - 5.2, cy - 5.2, cx + 5.2, cy + 5.2))
+                p.drawLine(QLineF(cx + 5.2, cy - 5.2, cx - 5.2, cy + 5.2))
+
+        p.end()
+
+    @staticmethod
+    def _draw_gear(p: QPainter, cx: float, cy: float, r: float, col: QColor) -> None:
+        p.save()
+        p.setPen(QPen(col, max(2.1, r * 0.28), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        # 8 crisp gear teeth matching IMAGE 2
+        for i in range(8):
+            ang = math.radians(i * 45.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            p.drawLine(QLineF(cx + ca * r * 0.66, cy + sa * r * 0.66, cx + ca * r * 1.06, cy + sa * r * 1.06))
+        # Hollow stroked gear ring (100% transparent center — crisp on BOTH Dark and Light glass!)
+        p.setPen(QPen(col, max(2.25, r * 0.34)))
+        p.drawEllipse(QPointF(cx, cy), r * 0.56, r * 0.56)
+        p.restore()
+
+
+# ── Custom Neon Radio Row (exact IMAGE 2 glowing purple/white circle style!) ──
+
+class _NeonRadioButton(QPushButton):
+    def __init__(self, label: str, checked: bool = False, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._label = label
+        self._theme = theme
+        self._hovered = False
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setFixedHeight(30)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFlat(True)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        h = float(self.height())
+        w = float(self.width())
+        cy = h * 0.5
+        rx = 12.0
+        rad = 8.0
+
+        if self._hovered:
+            p.setBrush(QBrush(_parse_argb(th["card_hover"])))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(QRectF(0, 1, w, h - 2), 8, 8)
+
+        if self.isChecked():
+            # Soft neon purple glow ring + bright violet fill + crisp white center dot (IMAGE 2!)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(139, 92, 246, 95), 3.6))
+            p.drawEllipse(QPointF(rx, cy), rad + 0.5, rad + 0.5)
+            rg = QRadialGradient(rx - 2, cy - 2, rad * 1.4)
+            rg.setColorAt(0.0, QColor("#A855F7"))
+            rg.setColorAt(1.0, QColor("#6366F1"))
+            p.setBrush(QBrush(rg))
+            p.setPen(QPen(QColor("#C4B5FD"), 1.2))
+            p.drawEllipse(QPointF(rx, cy), rad, rad)
+            p.setBrush(QBrush(QColor("#FFFFFF")))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(rx, cy), 3.3, 3.3)
+        else:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(th["text_dim"]), 1.4))
+            p.drawEllipse(QPointF(rx, cy), rad, rad)
+
+        p.setPen(QPen(QColor(th["text"] if self.isChecked() else th["text_sub"]), 1))
+        p.setFont(_ui_font(10, bold=self.isChecked()))
+        p.drawText(QRectF(rx + 18, 0, w - rx - 22, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._label)
+        p.end()
+
+
+class _GlowingPillButton(QPushButton):
+    """IMAGE 2 iconic glowing blue-to-cyan gradient pill button ('▶  Preview Voice')."""
+
+    def __init__(self, text: str, c1: str = "#3B82F6", c2: str = "#06B6D4", height: int = 38, parent=None):
+        super().__init__(text, parent)
+        self._c1 = c1
+        self._c2 = c2
+        self._hovered = False
+        self._pressed = False
+        self.setFixedHeight(height)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFlat(True)
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self._pressed = False
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        self._pressed = True
+        self.update()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._pressed = False
+        self.update()
+        super().mouseReleaseEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(2.5, 2.5, self.width() - 5.0, self.height() - 5.0)
+        rad = rect.height() * 0.5
+        # Soft outer glow
+        glow_a = 85 if self._hovered else 48
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        g_out = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
+        qc1 = QColor(self._c1); qc1.setAlpha(glow_a)
+        qc2 = QColor(self._c2); qc2.setAlpha(glow_a)
+        g_out.setColorAt(0.0, qc1)
+        g_out.setColorAt(1.0, qc2)
+        p.setPen(QPen(QBrush(g_out), 4.5))
+        p.drawRoundedRect(rect, rad, rad)
+        # Main gradient fill
+        g = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
+        c1 = QColor(self._c1).lighter(112 if self._hovered else 100)
+        c2 = QColor(self._c2).lighter(112 if self._hovered else 100)
+        if self._pressed:
+            c1 = c1.darker(110)
+            c2 = c2.darker(110)
+        g.setColorAt(0.0, c1)
+        g.setColorAt(1.0, c2)
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(QColor(255, 255, 255, 130 if self._hovered else 75), 1.0))
+        p.drawRoundedRect(rect, rad, rad)
+        p.setPen(QPen(QColor("#FFFFFF"), 1))
+        p.setFont(_ui_font(10, bold=True))
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
+        p.end()
+
+
+# ── Custom Accordion Header for the 4 Settings Sections ───────────────────────
+
+class _AccordionHeader(QPushButton):
+    def __init__(self, title: str, icon_kind: str, accent_hex: str, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._icon_kind = icon_kind
+        self._accent = accent_hex
+        self._theme = theme
+        self._expanded = False
+        self._hovered = False
+        self.setFixedHeight(40)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFlat(True)
+
+    def set_expanded(self, expanded: bool) -> None:
+        self._expanded = bool(expanded)
+        self.update()
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        w, h = float(self.width()), float(self.height())
+        cy = h * 0.5
+
+        if self._hovered or self._expanded:
+            p.setBrush(QBrush(_parse_argb(th["card_hover"])))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(QRectF(0, 2, w, h - 4), 10, 10)
+
+        # Left crisp vector section icon matching IMAGE 2
+        ic = QColor(self._accent)
+        ix = 16.0
+        if self._icon_kind == "voice":
+            hs = [4.0, 9.0, 13.5, 8.5, 4.5]
+            for i, bh in enumerate(hs):
+                p.setPen(QPen(ic, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QLineF(ix - 7 + i * 3.5, cy - bh * 0.5, ix - 7 + i * 3.5, cy + bh * 0.5))
+        elif self._icon_kind == "appearance":
+            p.setBrush(QBrush(ic))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(ix, cy), 7.5, 6.8)
+            p.setBrush(QBrush(QColor("#0D1330" if th["is_light"] == "0" else "#F4F7FF")))
+            for dx, dy in ((-3.0, -1.8), (0.5, -3.0), (3.3, -0.8), (1.8, 2.8)):
+                p.drawEllipse(QPointF(ix + dx, cy + dy), 1.35, 1.35)
+        elif self._icon_kind == "memory":
+            p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 75)))
+            p.setPen(QPen(ic, 1.5))
+            p.drawRoundedRect(QRectF(ix - 7.0, cy - 6.8, 6.4, 13.6), 3.2, 3.2)
+            p.drawRoundedRect(QRectF(ix + 0.6, cy - 6.8, 6.4, 13.6), 3.2, 3.2)
+        elif self._icon_kind == "history":
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(ic, 1.75))
+            p.drawEllipse(QPointF(ix, cy), 7.2, 7.2)
+            p.drawLine(QLineF(ix, cy, ix, cy - 4.0))
+            p.drawLine(QLineF(ix, cy, ix + 3.4, cy + 1.8))
+
+        # Section title
+        p.setPen(QPen(QColor(th["text"]), 1))
+        p.setFont(_ui_font(10, bold=True))
+        p.drawText(QRectF(36, 0, w - 62, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self._title)
+
+        # Right chevron (^ when open, v when collapsed)
+        cx_arr = w - 16.0
+        p.setPen(QPen(QColor(th["text_sub"]), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        if self._expanded:
+            p.drawLine(QLineF(cx_arr - 4.5, cy + 2.0, cx_arr, cy - 2.5))
+            p.drawLine(QLineF(cx_arr, cy - 2.5, cx_arr + 4.5, cy + 2.0))
+        else:
+            p.drawLine(QLineF(cx_arr - 4.5, cy - 2.0, cx_arr, cy + 2.5))
+            p.drawLine(QLineF(cx_arr, cy + 2.5, cx_arr + 4.5, cy - 2.0))
+        p.end()
+
+
+# ── Custom Mini Avatar Badge for Activity Log Messages (IMAGE 2 style!) ───────
+
+class _MsgAvatarBadge(QWidget):
+    """Cute mini Kawaii cube badge for User messages, glowing 4-point star badge for Assistant."""
+
+    def __init__(self, role: str, parent=None):
+        super().__init__(parent)
+        self._role = role
+        self.setFixedSize(28, 28)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(1.5, 1.5, 25.0, 25.0)
+        if self._role == "user":
+            # Cute mini lavender Kawaii cube badge matching IMAGE 2!
+            g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
+            g.setColorAt(0.0, QColor("#C4B5FD"))
+            g.setColorAt(0.55, QColor("#A78BFA"))
+            g.setColorAt(1.0, QColor("#E879F9"))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(QColor(255, 255, 255, 145), 1.0))
+            p.drawRoundedRect(r, 7.5, 7.5)
+            # Tiny glossy eyes & cute smile
+            p.setBrush(QBrush(QColor("#1E1B4B")))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(9.5, 14.5), 2.3, 2.5)
+            p.drawEllipse(QPointF(18.5, 14.5), 2.3, 2.5)
+            p.setBrush(QBrush(QColor("#FFFFFF")))
+            p.drawEllipse(QPointF(8.9, 13.7), 0.9, 0.9)
+            p.drawEllipse(QPointF(17.9, 13.7), 0.9, 0.9)
+            p.setBrush(QBrush(QColor(244, 114, 182, 165)))
+            p.drawEllipse(QPointF(7.2, 17.5), 2.0, 1.1)
+            p.drawEllipse(QPointF(20.8, 17.5), 2.0, 1.1)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor("#1E1B4B"), 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(QRectF(11.8, 15.2, 4.4, 3.6), 200 * 16, 140 * 16)
+        elif self._role == "file":
+            g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
+            g.setColorAt(0.0, QColor("#0EA5E9"))
+            g.setColorAt(1.0, QColor("#6366F1"))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(QColor(186, 230, 253, 150), 1.0))
+            p.drawRoundedRect(r, 7.5, 7.5)
+            p.setPen(QPen(QColor("#FFFFFF"), 1.6))
+            p.drawRoundedRect(QRectF(9.0, 7.5, 10.0, 13.0), 2.0, 2.0)
+        else:
+            # Glowing 4-point sparkle star badge for AI Assistant matching IMAGE 2!
+            g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
+            g.setColorAt(0.0, QColor("#1E1B4B"))
+            g.setColorAt(1.0, QColor("#4C1D95"))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(QColor("#8B5CF6"), 1.2))
+            p.drawRoundedRect(r, 7.5, 7.5)
+            # 4-point diamond star
+            cx, cy = 14.0, 14.0
+            star = QPainterPath()
+            star.moveTo(cx, cy - 7.5)
+            star.quadTo(cx + 0.8, cy - 0.8, cx + 7.5, cy)
+            star.quadTo(cx + 0.8, cy + 0.8, cx, cy + 7.5)
+            star.quadTo(cx - 0.8, cy + 0.8, cx - 7.5, cy)
+            star.quadTo(cx - 0.8, cy - 0.8, cx, cy - 7.5)
+            sg = QRadialGradient(cx, cy, 7.5)
+            sg.setColorAt(0.0, QColor("#FFFFFF"))
+            sg.setColorAt(0.55, QColor("#E0F2FE"))
+            sg.setColorAt(1.0, QColor("#C084FC"))
+            p.setBrush(QBrush(sg))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawPath(star)
+        p.end()
+
+
+# ── Bottom Glassmorphism Chat Input Bar (Section 4 — IMAGE 2 Match!) ──────────
+
+class GlassChatInputBar(QWidget):
+    """Floating ChatGPT-inspired glassmorphism pill input bar with +, Message..., mic, wave, send."""
+
+    send_requested = pyqtSignal(str)
+    file_selected = pyqtSignal(str)
+    file_cleared = pyqtSignal()
+    mic_toggled = pyqtSignal()
+    interrupt_requested = pyqtSignal()
+
+    def __init__(self, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._theme = theme
+        self._focused = False
+        self._hovered = False
+        self._current_file: Optional[str] = None
+        self.setAcceptDrops(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedHeight(96)  # 30px optional attachment chip row + 66px glass input bar
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(4)
+
+        # Floating removable attachment chip (hidden until a file is attached!)
+        chip_row = QHBoxLayout()
+        chip_row.setContentsMargins(18, 0, 18, 0)
+        self._chip_frame = QFrame()
+        self._chip_frame.setVisible(False)
+        self._chip_frame.setFixedHeight(26)
+        chip_l = QHBoxLayout(self._chip_frame)
+        chip_l.setContentsMargins(10, 2, 6, 2)
+        chip_l.setSpacing(6)
+        self._chip_lbl = QLabel("")
+        self._chip_lbl.setFont(_ui_font(8, bold=True))
+        chip_l.addWidget(self._chip_lbl)
+        self._chip_x = QPushButton("✕")
+        self._chip_x.setFixedSize(18, 18)
+        self._chip_x.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._chip_x.clicked.connect(self.clear_attachment)
+        chip_l.addWidget(self._chip_x)
+        chip_row.addWidget(self._chip_frame)
+        chip_row.addStretch()
+        root.addLayout(chip_row)
+
+        # Main glass pill container
+        self._pill = QWidget(self)
+        self._pill.setFixedHeight(64)
+        self._pill.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        bar = QHBoxLayout(self._pill)
+        bar.setContentsMargins(12, 8, 11, 8)
+        bar.setSpacing(10)
+
+        # 1. Left (+) Attachment Button
+        self.attach_btn = _GlassIconButton("plus", size=40, theme=theme, parent=self._pill)
+        self.attach_btn.setToolTip("Attach file (PDF, image, document, code, audio, video)")
+        self.attach_btn.clicked.connect(self._browse_file)
+        bar.addWidget(self.attach_btn)
+
+        self._sep1 = self._make_vsep()
+        bar.addWidget(self._sep1)
+
+        # 2. Message Input Field ("Type your message..." — exact IMAGE 2 text)
+        self.input_edit = QLineEdit(self._pill)
+        self.input_edit.setPlaceholderText("Type your message...")
+        self.input_edit.setFont(_ui_font(11))
+        self.input_edit.setFrame(False)
+        self.input_edit.returnPressed.connect(self._emit_send)
+        self.input_edit.installEventFilter(self)
+        bar.addWidget(self.input_edit, stretch=1)
+
+        self._sep2 = self._make_vsep()
+        bar.addWidget(self._sep2)
+
+        # 3. Microphone Toggle Button
+        self.mic_btn = _GlassIconButton("mic", size=38, theme=theme, parent=self._pill)
+        self.mic_btn.setToolTip("Toggle microphone [F4]")
+        self.mic_btn.clicked.connect(self.mic_toggled.emit)
+        bar.addWidget(self.mic_btn)
+
+        self._sep3 = self._make_vsep()
+        bar.addWidget(self._sep3)
+
+        # 4. Interrupt ULTRON & Continue Talking Button (IMAGE 2 5-bar waveform right of mic!)
+        self.wave_btn = _GlassIconButton("wave", size=38, theme=theme, parent=self._pill)
+        self.wave_btn.setToolTip("Interrupt ULTRON & continue talking [Esc]")
+        self.wave_btn.clicked.connect(self.interrupt_requested.emit)
+        bar.addWidget(self.wave_btn)
+
+        # 5. Far-right Glowing Circular Send Button
+        self.send_btn = _GlassIconButton("send", size=44, theme=theme, parent=self._pill)
+        self.send_btn.setToolTip("Send message [Enter]")
+        self.send_btn.clicked.connect(self._emit_send)
+        bar.addWidget(self.send_btn)
+
+        root.addWidget(self._pill)
+        self._apply_theme_styles()
+
+    def _make_vsep(self) -> QFrame:
+        s = QFrame(self._pill)
+        s.setFixedSize(1, 26)
+        return s
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        for b in (self.attach_btn, self.mic_btn, self.wave_btn, self.send_btn):
+            b.set_theme(theme)
+        self._apply_theme_styles()
+        self.update()
+
+    def _apply_theme_styles(self) -> None:
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        self.input_edit.setStyleSheet(f"""
+            QLineEdit {{
+                background: transparent;
+                color: {th['text']};
+                border: none;
+                padding: 4px 6px;
+                selection-background-color: #7C3AED;
+                selection-color: #FFFFFF;
+            }}
+        """)
+        pal = self.input_edit.palette()
+        pal.setColor(pal.ColorRole.PlaceholderText, QColor(th["placeholder"]))
+        self.input_edit.setPalette(pal)
+
+        sep_css = f"background: {'rgba(15,23,42,0.16)' if th['is_light']=='1' else 'rgba(255,255,255,0.16)'}; border: none;"
+        for s in (self._sep1, self._sep2, self._sep3):
+            s.setStyleSheet(sep_css)
+
+        self._chip_frame.setStyleSheet(f"""
+            QFrame {{
+                background: {'rgba(244,247,255,225)' if th['is_light']=='1' else 'rgba(16,22,56,215)'};
+                border: 1px solid {th['border_l']};
+                border-radius: 13px;
+            }}
+        """)
+        self._chip_lbl.setStyleSheet(f"color: {th['text']}; background: transparent; border: none;")
+        self._chip_x.setStyleSheet(f"""
+            QPushButton {{ background: transparent; color: {th['text_dim']}; border: none; font-weight: bold; }}
+            QPushButton:hover {{ color: #FB7185; }}
+        """)
+
+    def set_muted_state(self, muted: bool) -> None:
+        self.mic_btn.set_muted(muted)
+
+    def set_speaking_state(self, speaking: bool) -> None:
+        self.wave_btn.set_active(bool(speaking))
+
+    def flash_interrupt(self) -> None:
+        self.wave_btn.flash_interrupt()
+
+    def set_wave_state(self, phase: float, amp: float) -> None:
+        self.wave_btn.set_wave_state(phase, amp)
+
+    def set_attachment(self, path: str, display_text: str) -> None:
+        self._current_file = path
+        self._chip_lbl.setText(display_text)
+        self._chip_frame.setVisible(True)
+
+    def clear_attachment(self) -> None:
+        self._current_file = None
+        self._chip_frame.setVisible(False)
+        self._chip_lbl.setText("")
+        self.file_cleared.emit()
+
+    def _emit_send(self) -> None:
+        txt = self.input_edit.text().strip()
+        if not txt:
+            return
+        self.input_edit.clear()
+        self.send_requested.emit(txt)
+
+    def _browse_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Attach a file for ULTRON",
+            str(Path.home()),
+            "All Files (*.*);;"
+            "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
+            "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
+            "Data (*.csv *.xlsx *.json *.xml);;"
+            "Code (*.py *.js *.ts *.html *.css *.java *.cpp *.go);;"
+            "Audio (*.mp3 *.wav *.ogg *.m4a *.aac *.flac);;"
+            "Video (*.mp4 *.avi *.mov *.mkv *.wmv *.webm);;"
+            "Archives (*.zip *.rar *.tar *.gz *.7z)",
+        )
+        if path and Path(path).is_file():
+            self.file_selected.emit(path)
+
+    def dragEnterEvent(self, e: QDragEnterEvent):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+            self._hovered = True
+            self.update()
+
+    def dragLeaveEvent(self, e):
+        self._hovered = False
+        self.update()
+
+    def dropEvent(self, e: QDropEvent):
+        self._hovered = False
+        self.update()
+        urls = e.mimeData().urls()
+        if urls:
+            path = urls[0].toLocalFile()
+            if path and Path(path).is_file():
+                self.file_selected.emit(path)
+
+    def eventFilter(self, obj, ev):
+        if obj is self.input_edit:
+            if ev.type() == ev.Type.FocusIn:
+                self._focused = True
+                self.update()
+            elif ev.type() == ev.Type.FocusOut:
+                self._focused = False
+                self.update()
+        return super().eventFilter(obj, ev)
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        pr = QRectF(self._pill.geometry())
+        boost = 0.85 if self._focused else (0.45 if self._hovered else 0.0)
+        paint_glass_surface(p, pr, radius=30.0, theme_name=self._theme, is_pill=True, glow_boost=boost)
+        p.end()
+
+
+# ── Top-Left Settings & Top-Right Activity Log Matching Collapsed Pills ──────
+
+class SettingsCollapsedTab(QPushButton):
+    """Compact glass pill on the top-left with gear icon + 'Settings' text,
+    styled & aligned identically to ActivityLogCollapsedTab and IMAGE 2's header."""
+
+    def __init__(self, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._theme = theme
+        self._hovered = False
+        self._active = False
+        self._font = _ui_font(11, bold=True)
+        txt_w = QFontMetrics(self._font).horizontalAdvance("Settings")
+        self.setFixedSize(max(132, txt_w + 62), 42)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setToolTip("Open Settings")
+        self.setFlat(True)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
+
+    def set_active(self, active: bool) -> None:
+        self._active = bool(active)
+        self.update()
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        rect = QRectF(0, 0, self.width(), self.height())
+        paint_glass_surface(
+            p,
+            rect,
+            radius=18.0,
+            theme_name=self._theme,
+            glow_boost=0.6 if (self._hovered or self._active) else 0.16,
+        )
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        # Crisp gear icon matching IMAGE 2's Settings header
+        _GlassIconButton._draw_gear(p, 24.0, self.height() * 0.5, 7.6, QColor(th["text"]))
+        # Title matching IMAGE 2 typography identically to Activity Log
+        p.setPen(QPen(QColor(th["text"]), 1))
+        p.setFont(self._font)
+        p.drawText(
+            QRectF(42, 0, self.width() - 52, self.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            "Settings",
+        )
+        p.end()
+
+
+class ActivityLogCollapsedTab(QPushButton):
+    """Compact translucent right-edge pill visible when the Activity Log is minimized,
+    styled & aligned identically to SettingsCollapsedTab and IMAGE 2's header."""
+
+    def __init__(self, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._theme = theme
+        self._hovered = False
+        self._font = _ui_font(11, bold=True)
+        txt_w = QFontMetrics(self._font).horizontalAdvance("Activity Log")
+        self.setFixedSize(max(158, txt_w + 62), 42)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setToolTip("Expand Activity Log")
+        self.setFlat(True)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        rect = QRectF(0, 0, self.width(), self.height())
+        paint_glass_surface(p, rect, radius=18.0, theme_name=self._theme, glow_boost=0.6 if self._hovered else 0.16)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        # Magenta clock icon matching IMAGE 2's Activity Log header
+        ic = QColor("#D946EF" if th["is_light"] == "1" else "#E879F9")
+        ix, iy = 24.0, self.height() * 0.5
+        p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 42)))
+        p.setPen(QPen(ic, 1.75))
+        p.drawEllipse(QPointF(ix, iy), 7.6, 7.6)
+        p.drawLine(QLineF(ix, iy, ix, iy - 4.0))
+        p.drawLine(QLineF(ix, iy, ix + 3.4, iy + 1.8))
+        # Title matching IMAGE 2 typography identically to Settings
+        p.setPen(QPen(QColor(th["text"]), 1))
+        p.setFont(self._font)
+        p.drawText(
+            QRectF(42, 0, self.width() - 52, self.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            "Activity Log",
+        )
+        p.end()
+
+
+class _MessageRowWidget(QWidget):
+    """Single real conversation turn styled identically to IMAGE 2's Activity Log rows."""
+
+    def __init__(self, role: str, sender: str, text: str, timestamp: str, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._role = role
+        self._theme = theme
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(4, 6, 4, 6)
+        lay.setSpacing(10)
+        lay.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        badge = _MsgAvatarBadge(role, self)
+        lay.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+
+        content = QVBoxLayout()
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(2)
+
+        hdr = QHBoxLayout()
+        hdr.setContentsMargins(0, 0, 0, 0)
+        hdr.setSpacing(6)
+        self._name_lbl = QLabel(sender)
+        self._name_lbl.setFont(_ui_font(9, bold=True))
+        self._name_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        hdr.addWidget(self._name_lbl)
+        hdr.addStretch()
+        self._ts_lbl = QLabel(timestamp)
+        self._ts_lbl.setFont(_ui_font(8))
+        self._ts_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        hdr.addWidget(self._ts_lbl)
+        content.addLayout(hdr)
+
+        self._body_lbl = QLabel(text)
+        self._body_lbl.setFont(_ui_font(9))
+        self._body_lbl.setWordWrap(True)
+        self._body_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._body_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        content.addWidget(self._body_lbl)
+
+        lay.addLayout(content, stretch=1)
+        self.set_theme(theme)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        th = GLASS_THEMES.get(theme, GLASS_THEMES["dark"])
+        name_c = th["user_name"] if self._role == "user" else (th["accent_cyan"] if self._role == "assistant" else th["accent_violet"])
+        self._name_lbl.setStyleSheet(f"color: {name_c}; background: transparent;")
+        self._ts_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        self._body_lbl.setStyleSheet(f"color: {th['text']}; background: transparent;")
+
+
+class GlassActivityLogPanel(QWidget):
+    """Right-side glassmorphism Activity Log panel connected to persistent conversation history."""
+
+    minimize_requested = pyqtSignal()
+    history_changed = pyqtSignal(int)
+    _log_sig = pyqtSignal(str)
+
+    def __init__(self, assistant_name: str = "Ultron", theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._assistant_name = (assistant_name or "Ultron").strip()
+        self._ai_name_lc = self._assistant_name.lower()
+        self._theme = theme
+        self._rows: list[_MessageRowWidget] = []
+        self._max_rows = 160
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 14, 14)
+        root.setSpacing(8)
+
+        # Header row: Clock icon + "Activity Log" + minimize (—) button (aligned 1:1 with Settings!)
+        hdr = QHBoxLayout()
+        hdr.setContentsMargins(2, 0, 0, 2)
+        hdr.setSpacing(10)
+
+        self._hdr_icon = QWidget(self)
+        self._hdr_icon.setFixedSize(22, 22)
+        self._hdr_icon.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._hdr_icon.setAutoFillBackground(False)
+        self._hdr_icon.paintEvent = self._paint_clock_icon
+        hdr.addWidget(self._hdr_icon)
+
+        self._title_lbl = QLabel("Activity Log")
+        self._title_lbl.setFont(_ui_font(11, bold=True))
+        hdr.addWidget(self._title_lbl)
+        hdr.addStretch()
+
+        self.min_btn = _GlassIconButton("minimize", size=28, theme=theme, parent=self)
+        self.min_btn.setToolTip("Minimize Activity Log")
+        self.min_btn.clicked.connect(self.minimize_requested.emit)
+        hdr.addWidget(self.min_btn)
+        root.addLayout(hdr)
+
+        self._sep = QFrame()
+        self._sep.setFixedHeight(1)
+        root.addWidget(self._sep)
+
+        # Scrollable real conversation messages area
+        self._scroll = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        self._list_host = QWidget()
+        self._list_host.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._list_lay = QVBoxLayout(self._list_host)
+        self._list_lay.setContentsMargins(2, 4, 4, 4)
+        self._list_lay.setSpacing(4)
+
+        self._empty_lbl = QLabel("Conversation history will appear here.")
+        self._empty_lbl.setFont(_ui_font(9))
+        self._empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_lbl.setWordWrap(True)
+        self._list_lay.addWidget(self._empty_lbl)
+        self._list_lay.addStretch()
+
+        self._scroll.setWidget(self._list_host)
+        root.addWidget(self._scroll, stretch=1)
+
+        self._log_sig.connect(self._on_log_text)
+        self._apply_theme_styles()
+        self.reload_persisted_history()
+
+    def _paint_clock_icon(self, _):
+        p = QPainter(self._hdr_icon)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        ic = QColor("#D946EF" if th["is_light"] == "1" else "#E879F9")
+        cx, cy = 11.0, 11.0
+        p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 42)))
+        p.setPen(QPen(ic, 1.75))
+        p.drawEllipse(QPointF(cx, cy), 8.2, 8.2)
+        p.drawLine(QLineF(cx, cy, cx, cy - 4.4))
+        p.drawLine(QLineF(cx, cy, cx + 3.6, cy + 2.0))
+        p.end()
+
+    def set_assistant_name(self, name: str) -> None:
+        self._assistant_name = (name or "Ultron").strip()
+        self._ai_name_lc = self._assistant_name.lower()
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.min_btn.set_theme(theme)
+        for row in self._rows:
+            row.set_theme(theme)
+        self._apply_theme_styles()
+        self.update()
+
+    def _apply_theme_styles(self) -> None:
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        self._title_lbl.setStyleSheet(f"color: {th['text']}; background: transparent;")
+        self._empty_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent; padding: 24px 10px;")
+        sep_col = "rgba(15,23,42,0.12)" if th["is_light"] == "1" else "rgba(255,255,255,0.12)"
+        self._sep.setStyleSheet(f"background: {sep_col}; border: none;")
+        self._scroll.setStyleSheet(f"""
+            QScrollArea {{ background: transparent; border: none; }}
+            QScrollBar:vertical {{
+                background: transparent; width: 4px; border: none;
+            }}
+            QScrollBar::handle:vertical {{
+                background: qlineargradient(y1:0, y2:1, stop:0 {th['border_l']}, stop:1 {th['border_r']});
+                border-radius: 2px; min-height: 24px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+        """)
+
+    def reload_persisted_history(self) -> None:
+        """Load actual persisted messages from memory/conversation_history.json."""
+        self._clear_ui_rows()
+        try:
+            from memory.conversation_history import load_history
+            items = load_history(limit=self._max_rows)
+            for item in items:
+                self._insert_row(
+                    role=str(item.get("role", "user")),
+                    sender=str(item.get("sender", "You")),
+                    text=str(item.get("text", "")),
+                    timestamp=str(item.get("timestamp", "")),
+                )
+        except Exception as e:
+            print(f"[ActivityLog] History load warning: {e}")
+        self._scroll_to_bottom()
+        self.history_changed.emit(len(self._rows))
+
+    def clear_all_history(self) -> None:
+        try:
+            from memory.conversation_history import clear_history
+            clear_history()
+        except Exception:
+            pass
+        self._clear_ui_rows()
+        self.history_changed.emit(0)
+
+    def _clear_ui_rows(self) -> None:
+        for r in self._rows:
+            r.hide()
+            self._list_lay.removeWidget(r)
+            r.deleteLater()
+        self._rows.clear()
+        self._empty_lbl.setVisible(True)
+
+    # Compatibility API matching legacy LogWidget.append_log()
+    def append_log(self, text: str) -> None:
+        self._log_sig.emit(str(text))
+
+    def _on_log_text(self, raw_text: str) -> None:
+        s = (raw_text or "").strip()
+        if not s:
+            return
+        sl = s.lower()
+        ai_pfx = f"{self._ai_name_lc}:"
+
+        role: Optional[str] = None
+        sender = "You"
+        body = s
+
+        if sl.startswith("🎤 you:"):
+            role, sender, body = "user", "You", s.split(":", 1)[1].strip()
+        elif sl.startswith("you:"):
+            role, sender, body = "user", "You", s.split(":", 1)[1].strip()
+        elif sl.startswith(ai_pfx):
+            role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
+        elif sl.startswith("ultron:") or sl.startswith("jarvis:"):
+            role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
+        elif sl.startswith("file:"):
+            role, sender, body = "file", "Attachment", s.split(":", 1)[1].strip()
+        elif sl.startswith("sys:"):
+            # Keep Activity Log clean and focused on real conversation history;
+            # skip noisy internal status telemetry lines (e.g. [Kawaii Action], Microphone active).
+            return
+        else:
+            # Skip unprefixed system diagnostics unless clearly an error alert
+            if "error" not in sl and "failed" not in sl:
+                return
+            role, sender, body = "assistant", self._assistant_name, s
+
+        if not body:
+            return
+
+        # Persist real message and format timestamp
+        ts_str = ""
+        try:
+            from memory.conversation_history import append_message
+            entry = append_message(role, sender, body)
+            if entry is None:
+                return  # deduplicated duplicate within 2s
+            ts_str = entry.get("timestamp", "")
+        except Exception:
+            dt = datetime.now()
+            hr = dt.hour % 12 or 12
+            ts_str = f"{hr}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+        self._insert_row(role, sender, body, ts_str)
+        self._scroll_to_bottom()
+        self.history_changed.emit(len(self._rows))
+
+    def _insert_row(self, role: str, sender: str, text: str, timestamp: str) -> None:
+        self._empty_lbl.setVisible(False)
+        row = _MessageRowWidget(role, sender, text, timestamp, theme=self._theme, parent=self._list_host)
+        # Insert just above the bottom stretch item
+        idx = max(0, self._list_lay.count() - 1)
+        self._list_lay.insertWidget(idx, row)
+        self._rows.append(row)
+        while len(self._rows) > self._max_rows:
+            old = self._rows.pop(0)
+            old.hide()
+            self._list_lay.removeWidget(old)
+            old.deleteLater()
+
+    def _scroll_to_bottom(self) -> None:
+        def _do():
+            sb = self._scroll.verticalScrollBar()
+            if sb is not None:
+                sb.setValue(sb.maximum())
+        QTimer.singleShot(15, _do)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        paint_glass_surface(p, QRectF(0, 0, self.width(), self.height()), radius=18.0, theme_name=self._theme)
+        p.end()
+
+
+# ── Left-Side Slide-Out Settings Panel (Exact IMAGE 2 — ONLY 3 Sections!) ────
+
+class GlassSettingsDrawer(QWidget):
+    """Minimalist left-side slide-out Settings panel containing ONLY IMAGE 2's 3 sections:
+    A. Voice Synthesis  |  B. Appearance  |  C. Memory
+    Starts CLOSED; opens smoothly from top-left '⚙ Settings' pill button.
+    All 3 sections start collapsed showing clean headers and expand on click.
+    """
+
+    close_requested = pyqtSignal()
+    theme_changed = pyqtSignal(str)
+    voice_changed = pyqtSignal(str)
+
+    def __init__(self, theme: str = "dark", parent=None):
+        super().__init__(parent)
+        self._theme = theme
+        self._sections: dict[str, tuple[_AccordionHeader, QWidget]] = {}
+        self._memory_rows_box: Optional[QVBoxLayout] = None
+        self._memory_list_container: Optional[QWidget] = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 14, 14)
+        root.setSpacing(8)
+
+        # Header: gear icon + "Settings" + X close button (aligned 1:1 with Activity Log!)
+        hdr = QHBoxLayout()
+        hdr.setContentsMargins(2, 0, 0, 2)
+        hdr.setSpacing(10)
+        self._gear_ico = QWidget(self)
+        self._gear_ico.setFixedSize(22, 22)
+        self._gear_ico.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._gear_ico.setAutoFillBackground(False)
+        self._gear_ico.paintEvent = self._paint_header_gear
+        hdr.addWidget(self._gear_ico)
+
+        self._title_lbl = QLabel("Settings")
+        self._title_lbl.setFont(_ui_font(11, bold=True))
+        hdr.addWidget(self._title_lbl)
+        hdr.addStretch()
+
+        self.close_btn = _GlassIconButton("close", size=28, theme=theme, parent=self)
+        self.close_btn.setToolTip("Close Settings")
+        self.close_btn.clicked.connect(self.close_requested.emit)
+        hdr.addWidget(self.close_btn)
+        root.addLayout(hdr)
+
+        self._hdr_sep = QFrame()
+        self._hdr_sep.setFixedHeight(1)
+        root.addWidget(self._hdr_sep)
+
+        # Scrollable body hosting IMAGE 2's 3 clean collapsible accordion sections
+        self._scroll = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+        body_host = QWidget()
+        body_host.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._body = QVBoxLayout(body_host)
+        self._body.setContentsMargins(0, 2, 2, 4)
+        self._body.setSpacing(6)
+
+        self._build_voice_section()
+        self._build_appearance_section()
+        self._build_memory_section()
+        self._body.addStretch()
+
+        self._scroll.setWidget(body_host)
+        root.addWidget(self._scroll, stretch=1)
+
+        # All 3 sections start collapsed so main options show cleanly first!
+        self._collapse_all()
+        self._apply_theme_styles()
+
+    def _paint_header_gear(self, _):
+        p = QPainter(self._gear_ico)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        _GlassIconButton._draw_gear(p, 11.0, 11.0, 8.2, QColor(th["text"]))
+        p.end()
+
+    def _add_accordion(self, key: str, title: str, icon_kind: str, accent: str, content: QWidget) -> None:
+        hdr = _AccordionHeader(title, icon_kind, accent, theme=self._theme, parent=self)
+        hdr.clicked.connect(lambda _=False, k=key: self.toggle_section(k))
+        self._body.addWidget(hdr)
+        content.setVisible(False)
+        self._body.addWidget(content)
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setObjectName("sec_sep")
+        self._body.addWidget(sep)
+        self._sections[key] = (hdr, content)
+
+    def toggle_section(self, key: str) -> None:
+        if key not in self._sections:
+            return
+        hdr, content = self._sections[key]
+        want_open = not content.isVisible()
+        # Keep interface clean: expand clicked section (refresh live data on open)
+        content.setVisible(want_open)
+        hdr.set_expanded(want_open)
+        if want_open and key == "memory":
+            self.refresh_memory_entries()
+
+    def _collapse_all(self) -> None:
+        for hdr, content in self._sections.values():
+            content.setVisible(False)
+            hdr.set_expanded(False)
+
+    # ── A. Voice Synthesis ───────────────────────────────────────────────────
+    def _build_voice_section(self) -> None:
+        from memory.config_manager import get_voice
+        from core.voice_manager import is_female_voice
+
+        box = QWidget()
+        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(8)
+
+        cur_voice = get_voice()
+        cur_female = is_female_voice(cur_voice)
+
+        self._rb_male = _NeonRadioButton("Male Voice", checked=not cur_female, theme=self._theme)
+        self._rb_female = _NeonRadioButton("Female Voice", checked=cur_female, theme=self._theme)
+        self._rb_male.clicked.connect(lambda: self._on_gender_selected("male"))
+        self._rb_female.clicked.connect(lambda: self._on_gender_selected("female"))
+        lay.addWidget(self._rb_male)
+        lay.addWidget(self._rb_female)
+
+        class _ChevronComboBox(QComboBox):
+            """QComboBox with a crisp vector downward chevron matching IMAGE 2."""
+            def paintEvent(self_cb, ev):
+                super().paintEvent(ev)
+                cp = QPainter(self_cb)
+                if not cp.isActive():
+                    return
+                cp.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                cx_c = self_cb.width() - 16.0
+                cy_c = self_cb.height() * 0.5
+                col_c = QColor("#334155" if self._theme == "light" else "#CBD5E1")
+                cp.setPen(QPen(col_c, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                cp.drawLine(QLineF(cx_c - 4.2, cy_c - 2.0, cx_c, cy_c + 2.4))
+                cp.drawLine(QLineF(cx_c, cy_c + 2.4, cx_c + 4.2, cy_c - 2.0))
+                cp.end()
+
+        self._voice_combo = _ChevronComboBox()
+        self._voice_combo.setFixedHeight(36)
+        self._voice_combo.setFont(_ui_font(9))
+        self._voice_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._populate_voices("female" if cur_female else "male", select_voice=cur_voice)
+        self._voice_combo.currentIndexChanged.connect(self._on_voice_combo_changed)
+        lay.addWidget(self._voice_combo)
+
+        self._preview_btn = _GlowingPillButton("▶   Preview Voice", c1="#2563EB", c2="#06B6D4", height=38)
+        self._preview_btn.clicked.connect(self._preview_selected_voice)
+        lay.addWidget(self._preview_btn)
+
+        self._add_accordion("voice", "Voice Synthesis", "voice", "#E879F9", box)
+
+    def _populate_voices(self, gender: str, select_voice: Optional[str] = None) -> None:
+        from memory.config_manager import VOICE_OPTIONS, get_voice
+        from core.voice_manager import is_female_voice
+
+        self._voice_combo.blockSignals(True)
+        self._voice_combo.clear()
+        want_female = (gender == "female")
+        for v_key, meta in VOICE_OPTIONS.items():
+            v_is_f = is_female_voice(v_key) or is_female_voice(str(meta.get("edge_voice", "")))
+            if v_is_f == want_female:
+                self._voice_combo.addItem(str(meta.get("label", v_key)), v_key)
+
+        target = select_voice or get_voice()
+        idx = self._voice_combo.findData(target)
+        if idx >= 0:
+            self._voice_combo.setCurrentIndex(idx)
+        elif self._voice_combo.count() > 0:
+            self._voice_combo.setCurrentIndex(0)
+        self._voice_combo.blockSignals(False)
+
+    def _on_gender_selected(self, gender: str) -> None:
+        self._rb_male.setChecked(gender == "male")
+        self._rb_female.setChecked(gender == "female")
+        self._populate_voices(gender)
+        self._commit_current_voice()
+
+    def _on_voice_combo_changed(self, _idx: int) -> None:
+        self._commit_current_voice()
+
+    def _commit_current_voice(self) -> None:
+        v_key = self._voice_combo.currentData()
+        if not v_key:
+            return
+        try:
+            from memory.config_manager import get_voice, save_voice
+            if str(v_key) != get_voice():
+                save_voice(str(v_key))
+                self.voice_changed.emit(str(v_key))
+        except Exception as e:
+            print(f"[Settings] Voice save warning: {e}")
+
+    def _preview_selected_voice(self) -> None:
+        v_key = str(self._voice_combo.currentData() or "")
+        if not v_key:
+            return
+        try:
+            from core.voice_manager import get_voice_manager
+            from memory.config_manager import get_response_language, get_voice_rate
+            lang = get_response_language()
+            preview_text = (
+                "வணக்கம் பாஸ்! உல்ட்ரான் குரல் தயாராக உள்ளது."
+                if lang == "ta" or "tamil" in v_key.lower()
+                else f"Hello! This is a preview of {v_key}."
+            )
+            get_voice_manager().speak_preview(v_key, preview_text, rate=get_voice_rate() or "+0%")
+        except Exception as e:
+            print(f"[Settings] Voice preview note: {e}")
+
+    # ── B. Appearance ────────────────────────────────────────────────────────
+    def _build_appearance_section(self) -> None:
+        box = QWidget()
+        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(6)
+
+        self._rb_dark = _NeonRadioButton("Dark Theme", checked=(self._theme == "dark"), theme=self._theme)
+        self._rb_light = _NeonRadioButton("Light Theme", checked=(self._theme == "light"), theme=self._theme)
+        self._rb_dark.clicked.connect(lambda: self._select_theme("dark"))
+        self._rb_light.clicked.connect(lambda: self._select_theme("light"))
+        lay.addWidget(self._rb_dark)
+        lay.addWidget(self._rb_light)
+
+        self._add_accordion("appearance", "Appearance", "appearance", "#EC4899", box)
+
+    def _select_theme(self, theme: str) -> None:
+        t = "light" if theme == "light" else "dark"
+        self._rb_dark.setChecked(t == "dark")
+        self._rb_light.setChecked(t == "light")
+        try:
+            from memory.config_manager import save_ui_theme
+            save_ui_theme(t)
+        except Exception:
+            pass
+        self.set_theme(t)
+        self.theme_changed.emit(t)
+
+    # ── C. Memory ────────────────────────────────────────────────────────────
+    def _build_memory_section(self) -> None:
+        from memory.config_manager import get_memory_enabled
+
+        box = QWidget()
+        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(8)
+
+        self._mem_toggle = _NeonRadioButton("Enable Memory", checked=get_memory_enabled(), theme=self._theme)
+        self._mem_toggle.clicked.connect(self._on_memory_toggled)
+        lay.addWidget(self._mem_toggle)
+
+        self._mem_manage_btn = QPushButton("Memory Settings   ›")
+        self._mem_manage_btn.setFixedHeight(34)
+        self._mem_manage_btn.setFont(_ui_font(9, bold=True))
+        self._mem_manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mem_manage_btn.clicked.connect(self._toggle_memory_list)
+        lay.addWidget(self._mem_manage_btn)
+
+        # Collapsible list of real saved memory entries from memory/long_term.json
+        self._memory_list_container = QWidget()
+        self._memory_list_container.setVisible(False)
+        self._memory_list_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        ml_root = QVBoxLayout(self._memory_list_container)
+        ml_root.setContentsMargins(0, 2, 0, 2)
+        ml_root.setSpacing(6)
+
+        self._mem_summary_lbl = QLabel("")
+        self._mem_summary_lbl.setFont(_ui_font(8))
+        ml_root.addWidget(self._mem_summary_lbl)
+
+        self._mem_scroll = QScrollArea()
+        self._mem_scroll.setWidgetResizable(True)
+        self._mem_scroll.setFixedHeight(140)
+        self._mem_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._mem_scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._mem_scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        mem_inner = QWidget()
+        mem_inner.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._memory_rows_box = QVBoxLayout(mem_inner)
+        self._memory_rows_box.setContentsMargins(2, 2, 2, 2)
+        self._memory_rows_box.setSpacing(4)
+        self._mem_scroll.setWidget(mem_inner)
+        ml_root.addWidget(self._mem_scroll)
+
+        self._mem_clear_btn = QPushButton("Clear Saved Context")
+        self._mem_clear_btn.setFixedHeight(30)
+        self._mem_clear_btn.setFont(_ui_font(8, bold=True))
+        self._mem_clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mem_clear_btn.clicked.connect(self._clear_all_memory)
+        ml_root.addWidget(self._mem_clear_btn)
+
+        lay.addWidget(self._memory_list_container)
+        self._add_accordion("memory", "Memory", "memory", "#D946EF", box)
+
+    def _on_memory_toggled(self) -> None:
+        on = self._mem_toggle.isChecked()
+        try:
+            from memory.config_manager import save_memory_enabled
+            save_memory_enabled(on)
+        except Exception:
+            pass
+
+    def _toggle_memory_list(self) -> None:
+        if self._memory_list_container is None:
+            return
+        show = not self._memory_list_container.isVisible()
+        self._memory_list_container.setVisible(show)
+        self._mem_manage_btn.setText("Memory Settings   ⌄" if show else "Memory Settings   ›")
+        if show:
+            self.refresh_memory_entries()
+
+    def refresh_memory_entries(self) -> None:
+        if self._memory_rows_box is None:
+            return
+        while self._memory_rows_box.count():
+            it = self._memory_rows_box.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        try:
+            from memory.memory_manager import all_entries_for_ui
+            rows = all_entries_for_ui()
+        except Exception:
+            rows = []
+        self._mem_summary_lbl.setText(f"{len(rows)} saved memory fact{'s' if len(rows) != 1 else ''}")
+        if not rows:
+            empty = QLabel("No saved context yet.")
+            empty.setFont(_ui_font(8))
+            empty.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+            self._memory_rows_box.addWidget(empty)
+        else:
+            for r in rows[:40]:
+                row_w = QWidget()
+                row_w.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                rl = QHBoxLayout(row_w)
+                rl.setContentsMargins(4, 2, 2, 2)
+                rl.setSpacing(6)
+                lbl = QLabel(f"<b>{r['key'].replace('_', ' ')}</b>: {r['value']}")
+                lbl.setFont(_ui_font(8))
+                lbl.setWordWrap(True)
+                lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+                rl.addWidget(lbl, stretch=1)
+                rm = QPushButton("✕")
+                rm.setFixedSize(20, 20)
+                rm.setCursor(Qt.CursorShape.PointingHandCursor)
+                rm.setStyleSheet(f"""
+                    QPushButton {{ background: transparent; color: {th['text_dim']}; border: none; font-weight: bold; }}
+                    QPushButton:hover {{ color: #FB7185; }}
+                """)
+                rm.clicked.connect(lambda _=False, c=r["category"], k=r["key"]: self._forget_memory_item(c, k))
+                rl.addWidget(rm)
+                self._memory_rows_box.addWidget(row_w)
+        self._memory_rows_box.addStretch()
+
+    def _forget_memory_item(self, category: str, key: str) -> None:
+        try:
+            from memory.memory_manager import forget
+            forget(key, category)
+        except Exception:
+            pass
+        QTimer.singleShot(0, self.refresh_memory_entries)
+
+    def _clear_all_memory(self) -> None:
+        try:
+            from memory.memory_manager import clear_all_memory
+            clear_all_memory()
+        except Exception:
+            pass
+        QTimer.singleShot(0, self.refresh_memory_entries)
+
+    # ── Theming & Glass Painting ─────────────────────────────────────────────
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.close_btn.set_theme(theme)
+        for hdr, _ in self._sections.values():
+            hdr.set_theme(theme)
+        for rb in (self._rb_male, self._rb_female, self._rb_dark, self._rb_light, self._mem_toggle):
+            rb.set_theme(theme)
+        self._apply_theme_styles()
+        self.update()
+
+    def _apply_theme_styles(self) -> None:
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        is_light = th["is_light"] == "1"
+        self._title_lbl.setStyleSheet(f"color: {th['text']}; background: transparent;")
+        self._mem_summary_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+
+        sep_col = "rgba(15,23,42,0.12)" if is_light else "rgba(255,255,255,0.12)"
+        self._hdr_sep.setStyleSheet(f"background: {sep_col}; border: none;")
+        for sep in self.findChildren(QFrame, "sec_sep"):
+            sep.setStyleSheet(f"background: {sep_col}; border: none;")
+
+        combo_bg = "rgba(255,255,255,180)" if is_light else "rgba(20,26,64,185)"
+        combo_bd = "rgba(124,58,237,0.42)" if is_light else "rgba(148,163,184,0.34)"
+        pop_bg = "#F8FAFF" if is_light else "#12163A"
+        self._voice_combo.setStyleSheet(f"""
+            QComboBox {{
+                background: {combo_bg};
+                color: {th['text']};
+                border: 1px solid {combo_bd};
+                border-radius: 16px;
+                padding: 4px 14px;
+            }}
+            QComboBox:hover {{ border-color: {th['border_l']}; }}
+            QComboBox::drop-down {{ border: none; width: 24px; }}
+            QComboBox QAbstractItemView {{
+                background: {pop_bg};
+                color: {th['text']};
+                border: 1px solid {th['border_m']};
+                selection-background-color: #7C3AED;
+                selection-color: #FFFFFF;
+                outline: 0;
+            }}
+        """)
+
+        pill_btn_css = f"""
+            QPushButton {{
+                background: {combo_bg};
+                color: {th['text']};
+                border: 1px solid {combo_bd};
+                border-radius: 14px;
+                padding: 4px 12px;
+                text-align: left;
+            }}
+            QPushButton:hover {{ border-color: {th['border_r']}; }}
+        """
+        self._mem_manage_btn.setStyleSheet(pill_btn_css)
+
+        subtle_danger_css = f"""
+            QPushButton {{
+                background: transparent;
+                color: {th['text_sub']};
+                border: 1px solid {combo_bd};
+                border-radius: 12px;
+                padding: 2px 10px;
+            }}
+            QPushButton:hover {{ color: #FB7185; border-color: #FB7185; }}
+        """
+        self._mem_clear_btn.setStyleSheet(subtle_danger_css)
+
+        scroll_css = f"""
+            QScrollArea {{ background: transparent; border: none; }}
+            QScrollBar:vertical {{ background: transparent; width: 4px; border: none; }}
+            QScrollBar::handle:vertical {{
+                background: qlineargradient(y1:0, y2:1, stop:0 {th['border_l']}, stop:1 {th['border_r']});
+                border-radius: 2px; min-height: 20px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+        """
+        self._scroll.setStyleSheet(scroll_css)
+        self._mem_scroll.setStyleSheet(scroll_css)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        paint_glass_surface(p, QRectF(0, 0, self.width(), self.height()), radius=18.0, theme_name=self._theme, glow_boost=0.25)
+        p.end()

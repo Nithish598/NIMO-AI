@@ -10,8 +10,15 @@ config/whatsapp_web/
 
 # ── Personal Data & Storage ────────────────────────────────────────
 memory/long_term.json
+memory/conversation_history.json
+memory/contacts_cache.json
+memory/search_cache.json
+memory/media_cache/
 memory/*.db
+memory/*.jsonl
 memory/drone_reports/
+backups/
+Ultron
 
 # ── Python Build & Cache ───────────────────────────────────────────
 __pycache__/

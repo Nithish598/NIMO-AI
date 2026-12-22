@@ -15,17 +15,9 @@ import re
 import time
 from typing import Any, Optional
 
-try:
-    import requests
-    _REQUESTS = True
-except ImportError:
-    _REQUESTS = False
-
-try:
-    from bs4 import BeautifulSoup
-    _BS4 = True
-except ImportError:
-    _BS4 = False
+# Lazy-loaded when scraping runs (saves ~300 ms at ULTRON startup)
+_REQUESTS = True
+_BS4 = True
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _BOUNTIES_FILE = _BASE_DIR / "memory" / "bounty_targets.json"

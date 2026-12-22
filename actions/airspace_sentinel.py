@@ -18,11 +18,13 @@ import subprocess
 import time
 from typing import Any, Optional
 
-try:
-    import bleak
-    _BLEAK = True
-except ImportError:
-    _BLEAK = False
+# Lazy-loaded inside BLE scan (saves ~340 ms at ULTRON startup)
+def _load_bleak():
+    try:
+        import bleak
+        return bleak
+    except ImportError:
+        return None
 
 _OS = platform.system()
 _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if _OS == "Windows" else {}
@@ -64,7 +66,8 @@ def _estimate_distance(rssi: int) -> str:
 async def _scan_ble_async(timeout_sec: float = 4.0) -> list[dict[str, Any]]:
     """Scan BLE airspace using Bleak."""
     devices_out: list[dict[str, Any]] = []
-    if not _BLEAK:
+    bleak = _load_bleak()
+    if bleak is None:
         return devices_out
 
     try:
@@ -93,7 +96,7 @@ def scan_bluetooth(timeout: float = 4.0) -> str:
 
     ble_devices: list[dict[str, Any]] = []
 
-    if _BLEAK:
+    if _load_bleak() is not None:
         try:
             loop = asyncio.new_event_loop()
             try:

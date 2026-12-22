@@ -46,13 +46,29 @@ PROMPT_MAX_PER_CATEGORY = 6
 
 def _empty_memory() -> dict:
     return {
-        "identity":      {},
-        "preferences":   {},
-        "projects":      {},
-        "relationships": {},
-        "wishes":        {},
-        "notes":         {},
+        "identity":         {},
+        "preferences":      {},
+        "projects":         {},
+        "relationships":    {},
+        "wishes":           {},
+        "notes":            {},
+        "historical_facts": {},
+        "current_facts":    {},
     }
+
+
+def _is_entry_expired(entry: dict) -> bool:
+    """Return True if a time-sensitive current_fact has passed its expiration timestamp."""
+    if not isinstance(entry, dict):
+        return False
+    exp = entry.get("expires_at_epoch")
+    if exp is None:
+        return False
+    try:
+        import time as _t
+        return float(exp) <= _t.time()
+    except Exception:
+        return False
 
 def load_memory() -> dict:
     if not MEMORY_PATH.exists():
@@ -156,8 +172,19 @@ def _recursive_update(target: dict, updates: dict) -> bool:
     return changed
 
 
+def _is_memory_enabled() -> bool:
+    try:
+        from memory.config_manager import get_memory_enabled
+        return bool(get_memory_enabled())
+    except Exception:
+        return True
+
+
 def update_memory(memory_update: dict) -> dict:
     if not isinstance(memory_update, dict) or not memory_update:
+        return load_memory()
+    if not _is_memory_enabled():
+        print("[Memory] ⏸ Skipped saving (persistent memory disabled in Settings).")
         return load_memory()
     memory = load_memory()
     if _recursive_update(memory, memory_update):
@@ -180,11 +207,12 @@ def _pretty(key: str) -> str:
 # Identity is always in the prompt; these categories compete for the remaining
 # budget by recency.
 _CATEGORY_LABELS = {
-    "preferences":   "Preferences",
-    "projects":      "Active projects / goals",
-    "relationships": "People in their life",
-    "wishes":        "Wishes / plans",
-    "notes":         "Notes",
+    "preferences":      "Preferences",
+    "projects":         "Active projects / goals",
+    "relationships":    "People in their life",
+    "wishes":           "Wishes / plans",
+    "historical_facts": "Historical knowledge",
+    "notes":            "Notes",
 }
 
 _IDENTITY_FIELDS = ["name", "age", "birthday", "city", "job",
@@ -213,7 +241,7 @@ def format_memory_for_prompt(memory: dict | None) -> str:
     every session connects with fewer tokens. Occasionally the model spends one
     extra round trip on recall_memory - covered by the acknowledgment it
     already speaks before any slow step."""
-    if not memory:
+    if not memory or not _is_memory_enabled():
         return ""
 
     core_lines: list[str] = []
@@ -300,6 +328,7 @@ def format_memory_for_prompt(memory: dict | None) -> str:
 
     out = [
         "[WHAT YOU KNOW ABOUT THIS PERSON — use naturally, never recite like a list]",
+        "[MEMORY AUTHORITY RULE: Stored memory holds personal preferences/history only and NEVER overrides live web search or the real-time IST clock for current news, political office-holders, or event timelines.]",
         *core_lines,
     ]
 
@@ -360,6 +389,8 @@ def search_memory(query: str, limit: int = 8) -> str:
         if not isinstance(items, dict):
             continue                     # skip 'sessions', which is a list
         for key, entry in items.items():
+            if cat == "current_facts" and _is_entry_expired(entry):
+                continue                 # never return expired current info as valid
             val = _entry_value(entry)
             if not val:
                 continue
@@ -401,12 +432,56 @@ def all_entries_for_ui() -> list[dict]:
     rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
     return rows
 
+def save_current_fact(key: str, value: str, published_at: str = "", source_url: str = "", ttl_seconds: int = 900) -> None:
+    """Store a temporary current-affairs fact with strict expiration metadata."""
+    import time as _t
+    memory = load_memory()
+    cf = memory.get("current_facts")
+    if not isinstance(cf, dict):
+        cf = {}
+    # Prune expired entries first
+    cf = {k: v for k, v in cf.items() if not _is_entry_expired(v)}
+    cf[key] = {
+        "value": _truncate_value(str(value)),
+        "updated": datetime.now().strftime("%Y-%m-%d"),
+        "published_at": published_at,
+        "source_url": source_url,
+        "fetched_at_epoch": _t.time(),
+        "expires_at_epoch": _t.time() + max(60, int(ttl_seconds)),
+    }
+    memory["current_facts"] = cf
+    save_memory(memory)
+
+
+def get_memory_tiers_summary() -> dict[str, int]:
+    """Return counts separating permanent preferences, conversation sessions,
+    historical knowledge, and unexpired current facts."""
+    m = load_memory()
+    cf = {k: v for k, v in (m.get("current_facts") or {}).items() if not _is_entry_expired(v)}
+    return {
+        "permanent_preferences": sum(len(m.get(c, {}) or {}) for c in ("identity", "preferences", "projects", "relationships", "wishes", "notes")),
+        "conversation_sessions": len(m.get("sessions", []) or []),
+        "historical_knowledge": len(m.get("historical_facts", {}) or {}),
+        "active_current_facts": len(cf),
+    }
+
+
 def remember(key: str, value: str, category: str = "notes") -> str:
-    valid = {"identity", "preferences", "projects", "relationships", "wishes", "notes"}
+    if not _is_memory_enabled():
+        return "Memory is currently disabled in Settings."
+    valid = {"identity", "preferences", "projects", "relationships", "wishes", "notes", "historical_facts"}
     if category not in valid:
         category = "notes"
     update_memory({category: {key: {"value": value}}})
     return f"Remembered: {category}/{key} = {value}"
+
+
+def clear_all_memory() -> int:
+    """Clear all saved facts from long_term.json and return count removed."""
+    existing = all_entries_for_ui()
+    count = len(existing)
+    save_memory(_empty_memory())
+    return count
 
 
 def forget(key: str, category: str = "notes") -> str:

@@ -619,9 +619,21 @@ class DashboardServer:
             if not raw:
                 return JSONResponse({"error": "Empty text"}, status_code=400)
             try:
-                from core.tts import _clean_tts_text, resolve_voice_for_text
-                from memory.config_manager import get_edge_voice, get_voice_rate, get_voice_pitch
-                import edge_tts
+                from core.tts import (
+                    _clean_tts_text,
+                    ElevenLabsTTSEngine,
+                    ElevenLabsError,
+                    GeminiCustomTTSEngine,
+                    GeminiTTSError,
+                    resolve_voice_for_text,
+                )
+                from memory.config_manager import (
+                    is_gemini_tts_primary,
+                    is_elevenlabs_primary,
+                    get_edge_voice,
+                    get_voice_rate,
+                    get_voice_pitch,
+                )
 
                 clean = _clean_tts_text(raw)
                 if not clean:
@@ -629,6 +641,44 @@ class DashboardServer:
 
                 # Cap length for ultra-responsive mobile playback
                 clean_capped = clean[:600]
+
+                if is_gemini_tts_primary():
+                    try:
+                        wav_bytes = await asyncio.to_thread(
+                            lambda: GeminiCustomTTSEngine().synthesize_wav(clean_capped)
+                        )
+                    except GeminiTTSError as gm_err:
+                        return JSONResponse({"error": str(gm_err)}, status_code=gm_err.status_code or 502)
+                    if wav_bytes:
+                        return Response(
+                            content=wav_bytes,
+                            media_type="audio/wav",
+                            headers={
+                                "Cache-Control": "no-cache, no-store, must-revalidate",
+                                "Accept-Ranges": "bytes",
+                            },
+                        )
+                    return JSONResponse({"error": "Gemini TTS yielded no audio"}, status_code=500)
+
+                if is_elevenlabs_primary():
+                    try:
+                        mp3_bytes = await asyncio.to_thread(
+                            lambda: ElevenLabsTTSEngine().synthesize_mp3(clean_capped)
+                        )
+                    except ElevenLabsError as el_err:
+                        return JSONResponse({"error": str(el_err)}, status_code=el_err.status_code or 502)
+                    if mp3_bytes:
+                        return Response(
+                            content=mp3_bytes,
+                            media_type="audio/mpeg",
+                            headers={
+                                "Cache-Control": "no-cache, no-store, must-revalidate",
+                                "Accept-Ranges": "bytes",
+                            },
+                        )
+                    return JSONResponse({"error": "ElevenLabs yielded no audio"}, status_code=500)
+
+                import edge_tts
                 default_voice = get_edge_voice() or "en-US-ChristopherNeural"
                 voice = resolve_voice_for_text(clean_capped, default_voice)
                 rate = get_voice_rate() or "+15%"
@@ -1032,13 +1082,11 @@ class DashboardServer:
                 "timestamp": time.strftime("%H:%M:%S"),
             }))
 
-            # Speak briefing aloud if possible
+            # Speak briefing aloud through ULTRON's single centralized voice manager
             try:
-                from core.tts import create_tts_player
-                p = create_tts_player({"tts_engine": "edgetts"})
-                import threading
+                from core.voice_manager import get_voice_manager
                 spoken_brief = analysis[:280].replace("*", "").replace("#", "")
-                threading.Thread(target=lambda: p.speak(spoken_brief), daemon=True).start()
+                get_voice_manager().enqueue(spoken_brief)
             except Exception:
                 pass
 

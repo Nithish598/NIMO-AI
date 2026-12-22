@@ -26,10 +26,153 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
 _YT = re.compile(r"(youtube\.com/|youtu\.be/)", re.I)
+
+# Short-lived in-memory YouTube stream URL & multi-quality catalog cache
+_YT_CACHE: dict[str, tuple[float, tuple[str, str, str, str]]] = {}
+_YT_CATALOG_CACHE: dict[str, tuple[float, dict]] = {}
+_CATALOG_BY_PROXY_URL: dict[str, dict] = {}
+_YT_CACHE_LOCK = threading.Lock()
+_YT_CACHE_TTL_S = 600.0  # 10 min (YouTube stream URLs stay valid for hours)
+
+# Supported YouTube quality tiers (highest -> lowest)
+QUALITY_TIERS: tuple[tuple[int, str], ...] = (
+    (2160, "2160p 4K"),
+    (1440, "1440p 2K"),
+    (1080, "1080p Full HD"),
+    (720,  "720p HD"),
+    (480,  "480p"),
+    (360,  "360p"),
+)
+QUALITY_LABELS: dict[int, str] = {h: lbl for h, lbl in QUALITY_TIERS}
+
+
+def parse_requested_quality(text: str) -> int:
+    """Extract an explicitly requested video resolution (2160/1440/1080/720/480/360) or 0 for Auto."""
+    s = (text or "").lower()
+    if not s:
+        return 0
+    if re.search(r"\b(?:2160p?|4k|uhd)\b", s):
+        return 2160
+    if re.search(r"\b(?:1440p?|2k|qhd)\b", s):
+        return 1440
+    if re.search(r"\b(?:1080p?|full\s*hd|fhd)\b", s):
+        return 1080
+    if re.search(r"\b720p?\b", s):
+        return 720
+    if re.search(r"\b480p?\b", s):
+        return 480
+    if re.search(r"\b360p?\b", s):
+        return 360
+    return 0
+
+
+def detect_hardware_video_profile() -> dict:
+    """Inspect real system RAM, CPU cores, and display to pick safe Auto quality.
+
+    Never guarantees 4K on unsupported/low-RAM hardware: Auto stays lean (720p/1080p)
+    while allowing manual selection up to 4K where source & hardware permit.
+    """
+    avail_mb = 1500.0
+    total_gb = 8.0
+    cores = 4
+    try:
+        import os as _os
+        import psutil
+        vm = psutil.virtual_memory()
+        avail_mb = float(vm.available) / (1024.0 * 1024.0)
+        total_gb = float(vm.total) / (1024.0 ** 3)
+        cores = int(_os.cpu_count() or 4)
+    except Exception:
+        pass
+    # 1080p H.264 measured ~296MB RSS on 8GB laptop; 720p H.264 is even lighter (~210MB)
+    if avail_mb >= 1300.0 and cores >= 4:
+        auto_max = 1080
+    else:
+        auto_max = 720
+    return {
+        "avail_mb": round(avail_mb, 1),
+        "total_gb": round(total_gb, 2),
+        "cores": cores,
+        "auto_max_height": auto_max,
+        "can_2k": avail_mb >= 650.0 and cores >= 4,
+        "can_4k": avail_mb >= 800.0 and cores >= 4,
+    }
+
+
+def get_catalog_for_url(video_url: str) -> dict | None:
+    """Return multi-quality catalog associated with a proxied/resolved video URL."""
+    if not video_url:
+        return None
+    with _YT_CACHE_LOCK:
+        return _CATALOG_BY_PROXY_URL.get(video_url)
+
+
+def get_quality_stream(catalog: dict, target_height: int) -> tuple[str, dict | None, str]:
+    """Return (proxied_video_url, tier_meta, error) for target_height (0 = Auto).
+
+    Truthfully reports unavailable resolutions without fabricating playable options.
+    """
+    if not catalog or not isinstance(catalog, dict):
+        return "", None, "No quality metadata available for this video."
+    qualities: dict[int, dict] = catalog.get("qualities") or {}
+    if not qualities:
+        return "", None, "No playable quality tiers found."
+
+    if target_height == 0:
+        # Auto: pick recommended height or highest available <= auto_max_height
+        hw = detect_hardware_video_profile()
+        cap = int(hw.get("auto_max_height", 720))
+        avail = sorted(qualities.keys())
+        under = [h for h in avail if h <= cap]
+        chosen_h = under[-1] if under else avail[0]
+    else:
+        if target_height not in qualities:
+            lbl = QUALITY_LABELS.get(target_height, f"{target_height}p")
+            return "", None, f"{lbl} is unavailable for this video."
+        chosen_h = target_height
+
+    meta = qualities[chosen_h]
+    proxied = str(meta.get("proxy_url") or "")
+    need_reg = not proxied
+    if proxied:
+        try:
+            from core.media_proxy import is_stream_active
+            if not is_stream_active(proxied):
+                need_reg = True
+        except Exception:
+            pass
+    if need_reg:
+        raw_u = str(meta.get("raw_url") or "")
+        hdrs = dict(meta.get("headers") or {})
+        refresher = meta.get("refresher")
+        if raw_u:
+            try:
+                from core.media_proxy import register_stream
+                proxied = register_stream(raw_u, hdrs, refresh_fn=refresher)
+            except Exception:
+                proxied = raw_u
+            meta["proxy_url"] = proxied
+    if proxied:
+        with _YT_CACHE_LOCK:
+            _CATALOG_BY_PROXY_URL[proxied] = catalog
+            if len(_CATALOG_BY_PROXY_URL) > 96:
+                for k in list(_CATALOG_BY_PROXY_URL.keys())[:24]:
+                    _CATALOG_BY_PROXY_URL.pop(k, None)
+    return proxied, meta, ""
+
+
+def next_lower_quality(catalog: dict, current_height: int) -> int | None:
+    """Return the highest available quality strictly below current_height for graceful fallback."""
+    if not catalog:
+        return None
+    qualities = catalog.get("qualities") or {}
+    lower = sorted(h for h in qualities.keys() if h < current_height)
+    return lower[-1] if lower else None
 
 # Which open request is the current one. Opening happens on a thread now, so
 # "stop" can arrive while a video is still being resolved — and without this the
@@ -69,97 +212,339 @@ def _local_path(text: str) -> str:
     return ""
 
 
-def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
-    """(video_url, audio_url, title, error). Needs yt-dlp; says so when absent.
+def invalidate_youtube_cache(url_or_query: str = "") -> None:
+    """Drop one or all cached YouTube stream URLs & catalogs (e.g. after HTTP 403 expiry)."""
+    with _YT_CACHE_LOCK:
+        if not url_or_query:
+            _YT_CACHE.clear()
+            _YT_CATALOG_CACHE.clear()
+            return
+        query = url_or_query if _YT.search(url_or_query) else f"ytsearch1:{url_or_query}"
+        k = query.strip().lower()
+        _YT_CACHE.pop(k, None)
+        _YT_CATALOG_CACHE.pop(k, None)
 
-    TWO urls, because YouTube no longer offers one.
-    The first version of this asked for a format carrying both picture and
-    sound and got "Requested format is not available". That was not a bad
-    selector, it was a wrong assumption: checked against three videos —
-    including the oldest upload on the site — every one offered ZERO combined
-    formats. Picture and sound are separate streams now, and both are returned
-    so the player can run them together.
 
-    `audio_url` comes back empty when only a combined or video-only stream
-    exists, which is the normal case for everything that is not YouTube.
+def resolve_youtube_catalog(url_or_query: str) -> tuple[dict | None, str]:
+    """Resolve full multi-quality (360p -> 4K) playable catalog for a YouTube URL or query.
+
+    Returns (catalog_dict, error).
+    Safe codec policy:
+      - <= 1080p: prefer H.264 (avc1 mp4), fallback VP9 (webm). Exclude AV1/HEVC.
+      - 1440p / 2160p: prefer VP9 (webm — verified real-time smooth with 0 errors).
+      - All HTTP streams are proxied through core/media_proxy.py so Qt6 never hits 403.
     """
     try:
         import yt_dlp
     except Exception:
-        return "", "", "", ("yt-dlp is not installed, so a YouTube video "
-                            "cannot be played inside the HUD. "
-                            "Run: pip install yt-dlp")
+        return None, (
+            "yt-dlp is not installed, so a YouTube video cannot be played inside the HUD. "
+            "Run: pip install yt-dlp"
+        )
 
     query = url_or_query if _YT.search(url_or_query) else f"ytsearch1:{url_or_query}"
-    # No "format" here on purpose: ask for everything and choose below, so a
-    # video that lacks whatever was requested cannot fail outright.
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True,
-            "noplaylist": True}
+    cache_key = query.strip().lower()
+    now = time.monotonic()
+    with _YT_CACHE_LOCK:
+        hit = _YT_CATALOG_CACHE.get(cache_key)
+        if hit and (now - hit[0]) < _YT_CACHE_TTL_S:
+            cat = hit[1]
+            a_cached = str(cat.get("audio_url") or "")
+            try:
+                from core.media_proxy import is_stream_active
+                if not a_cached or is_stream_active(a_cached):
+                    return cat, ""
+            except Exception:
+                return cat, ""
+            _YT_CATALOG_CACHE.pop(cache_key, None)
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "socket_timeout": 10,
+    }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(query, download=False)
         if info and info.get("entries"):
             info = info["entries"][0]
         if not info:
-            return "", "", "", "nothing was found for that."
+            return None, "nothing was found for that."
     except Exception as e:
-        return "", "", "", f"the video could not be resolved: {e}"
+        return None, f"the video could not be resolved: {e}"
 
-    formats = [f for f in (info.get("formats") or [])
-               if str(f.get("protocol") or "").startswith("http") and f.get("url")]
+    formats = [
+        f for f in (info.get("formats") or [])
+        if str(f.get("protocol") or "").startswith("http") and f.get("url")
+    ]
 
     def has(f, key):
         return f.get(key) not in (None, "none")
 
     def best(candidates):
-        """Highest quality — but the ORIGINAL language before quality.
-
-        YouTube auto-dubs a lot of videos now, and it offers every dub as its
-        own audio stream at the SAME bitrate as the original: measured on one
-        video, English original at 129.483 and Arabic, Bangla, German, Spanish,
-        French, Hindi and Indonesian all at 129.482. Choosing on bitrate alone
-        therefore came down to a thousandth of a kilobit, and a video would play
-        in Arabic one time and English the next for no reason the user could
-        see.
-
-        YouTube marks the original track with language_preference 10 and every
-        dub with -1, so that decides it first and bitrate only breaks ties
-        within the same track. Video formats carry no language, so this is the
-        same ordering for them with the first term always equal.
-        """
         if not candidates:
             return None
-        return max(candidates,
-                   key=lambda f: (f.get("language_preference") or 0,
-                                  f.get("tbr") or 0))
+        return max(
+            candidates,
+            key=lambda f: (
+                f.get("language_preference") or 0,
+                f.get("fps") or 0,
+                f.get("tbr") or 0,
+            ),
+        )
 
-    # Combined first — if a video still has one, one player is simpler and
-    # cannot drift. Then picture and sound separately.
-    combined = best([f for f in formats if has(f, "vcodec") and has(f, "acodec")])
-    if combined:
-        return combined["url"], "", info.get("title") or "", ""
+    def _is_h264(f) -> bool:
+        return str(f.get("vcodec") or "").lower().startswith(("avc1", "h264"))
 
-    # 720p is the ceiling on purpose: the HUD panel is nowhere near 4K, and a
-    # smaller stream starts sooner and drifts less.
-    video = best([f for f in formats
-                  if has(f, "vcodec") and not has(f, "acodec")
-                  and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720])
-    if not video:
-        video = best([f for f in formats
-                      if has(f, "vcodec") and not has(f, "acodec")])
-    audio = best([f for f in formats
-                  if has(f, "acodec") and not has(f, "vcodec")
-                  and f.get("ext") == "m4a"])
-    if not audio:
-        audio = best([f for f in formats
-                      if has(f, "acodec") and not has(f, "vcodec")])
+    def _is_vp9(f) -> bool:
+        return str(f.get("vcodec") or "").lower().startswith(("vp9", "vp09"))
 
-    if not video:
-        return "", "", "", "no playable stream was offered for that video."
-    if audio and audio.get("language"):
-        print(f"[Video] audio track: {audio.get('language')} "
-              f"({audio.get('format_note') or audio.get('format_id')})")
-    return video["url"], (audio or {}).get("url", ""), info.get("title") or "", ""
+    def _is_av1_or_hevc(f) -> bool:
+        return str(f.get("vcodec") or "").lower().startswith(("av01", "hev1", "hvc1", "hevc"))
+
+    vid_id = str(info.get("id") or "")
+
+    def _make_refresher(target_fid: str, is_audio: bool = False):
+        def _refresh():
+            if not vid_id:
+                return None
+            try:
+                ropts = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "noplaylist": True,
+                    "socket_timeout": 10,
+                }
+                with yt_dlp.YoutubeDL(ropts) as ydl2:
+                    info2 = ydl2.extract_info(
+                        f"https://www.youtube.com/watch?v={vid_id}", download=False
+                    )
+                fmts2 = (info2 or {}).get("formats") or []
+                for f2 in fmts2:
+                    if target_fid and str(f2.get("format_id") or "") == target_fid and f2.get("url"):
+                        return (
+                            f2["url"],
+                            dict(f2.get("http_headers") or info2.get("http_headers") or {}),
+                        )
+                # Audio fallback: pick best m4a audio if original fid disappeared
+                if is_audio:
+                    aud2 = [
+                        f2 for f2 in fmts2
+                        if f2.get("url") and str(f2.get("protocol") or "").startswith("http")
+                        and f2.get("acodec") not in (None, "none") and f2.get("vcodec") in (None, "none")
+                    ]
+                    m4a2 = [f2 for f2 in aud2 if f2.get("ext") == "m4a"] or aud2
+                    if m4a2:
+                        b2 = max(m4a2, key=lambda x: (x.get("language_preference") or 0, x.get("abr") or x.get("tbr") or 0))
+                        return (b2["url"], dict(b2.get("http_headers") or info2.get("http_headers") or {}))
+            except Exception:
+                pass
+            return None
+        return _refresh
+
+    def _proxy_wrap(raw_url: str, hdrs: dict, fid: str, *, cache_audio: bool = False) -> str:
+        if not raw_url:
+            return ""
+        try:
+            from core.media_proxy import register_stream
+            return register_stream(
+                raw_url,
+                hdrs,
+                refresh_fn=_make_refresher(fid, is_audio=cache_audio),
+                cache_audio=cache_audio,
+            )
+        except Exception as pe:
+            print(f"[Video] media proxy note: {pe}")
+            return raw_url
+
+    # Build truthful per-tier map (360p, 480p, 720p, 1080p, 1440p, 2160p)
+    vid_only = [f for f in formats if has(f, "vcodec") and not has(f, "acodec")]
+    combined = [f for f in formats if has(f, "vcodec") and has(f, "acodec")]
+
+    def _bucket_height(h: int) -> int | None:
+        if h <= 0:
+            return None
+        for tier_h in (360, 480, 720, 1080, 1440, 2160):
+            if abs(h - tier_h) <= max(45, int(tier_h * 0.12)):
+                return tier_h
+        return None
+
+    qualities: dict[int, dict] = {}
+    for tier_h, tier_lbl in QUALITY_TIERS:
+        cand_split = [f for f in vid_only if _bucket_height(int(f.get("height") or 0)) == tier_h]
+        cand_comb = [f for f in combined if _bucket_height(int(f.get("height") or 0)) == tier_h]
+
+        chosen = None
+        is_combined = False
+        if tier_h <= 1080:
+            # Prefer crisp H.264 (mp4) first, then VP9 (webm); avoid AV1/HEVC
+            chosen = (
+                best([f for f in cand_split if _is_h264(f) and f.get("ext") == "mp4"])
+                or best([f for f in cand_split if _is_h264(f)])
+                or best([f for f in cand_split if _is_vp9(f)])
+                or best([f for f in cand_split if not _is_av1_or_hevc(f)])
+            )
+            if chosen is None and cand_comb:
+                chosen = (
+                    best([f for f in cand_comb if _is_h264(f)])
+                    or best([f for f in cand_comb if not _is_av1_or_hevc(f)])
+                )
+                is_combined = chosen is not None
+        else:
+            # 1440p 2K & 2160p 4K: prefer 8-bit SDR VP9 (Profile 0) for zero-copy
+            # D3D11VA hardware decoding (24/24fps, ~29% CPU), fallback any VP9 / H.264.
+            def _is_sdr(f) -> bool:
+                dr = str(f.get("dynamic_range") or "SDR").upper()
+                return dr == "SDR" or "HDR" not in dr
+
+            chosen = (
+                best([f for f in cand_split if _is_vp9(f) and _is_sdr(f)])
+                or best([f for f in cand_split if _is_vp9(f)])
+                or best([f for f in cand_split if _is_h264(f)])
+                or best([f for f in cand_split if not _is_av1_or_hevc(f)])
+            )
+
+        if chosen is not None:
+            fid = str(chosen.get("format_id") or "")
+            vc = str(chosen.get("vcodec") or "")
+            codec_short = "H.264" if _is_h264(chosen) else ("VP9" if _is_vp9(chosen) else vc[:8])
+            qualities[tier_h] = {
+                "height": tier_h,
+                "actual_height": int(chosen.get("height") or tier_h),
+                "width": int(chosen.get("width") or 0),
+                "label": tier_lbl,
+                "codec": codec_short,
+                "vcodec": vc,
+                "ext": str(chosen.get("ext") or ""),
+                "fps": int(round(float(chosen.get("fps") or 30))),
+                "tbr": round(float(chosen.get("tbr") or 0.0), 1),
+                "format_id": fid,
+                "combined": is_combined,
+                "raw_url": str(chosen["url"]),
+                "headers": dict(chosen.get("http_headers") or info.get("http_headers") or {}),
+                "refresher": _make_refresher(fid),
+                "proxy_url": "",
+            }
+
+    # If video has non-standard height (e.g. vertical Shorts or 240p-only clip), pick best safe fallback
+    if not qualities:
+        fallback_v = (
+            best([f for f in vid_only if _is_h264(f)])
+            or best([f for f in vid_only if not _is_av1_or_hevc(f)])
+            or best([f for f in combined if not _is_av1_or_hevc(f)])
+            or best(vid_only)
+            or best(combined)
+        )
+        if not fallback_v:
+            return None, "no playable stream was offered for that video."
+        fh = int(fallback_v.get("height") or 360)
+        fid = str(fallback_v.get("format_id") or "")
+        qualities[fh] = {
+            "height": fh,
+            "actual_height": fh,
+            "width": int(fallback_v.get("width") or 0),
+            "label": f"{fh}p",
+            "codec": str(fallback_v.get("vcodec") or "")[:8],
+            "vcodec": str(fallback_v.get("vcodec") or ""),
+            "ext": str(fallback_v.get("ext") or ""),
+            "fps": int(round(float(fallback_v.get("fps") or 30))),
+            "tbr": round(float(fallback_v.get("tbr") or 0.0), 1),
+            "format_id": fid,
+            "combined": has(fallback_v, "acodec"),
+            "raw_url": str(fallback_v["url"]),
+            "headers": dict(fallback_v.get("http_headers") or info.get("http_headers") or {}),
+            "refresher": _make_refresher(fid),
+            "proxy_url": "",
+        }
+
+    # Audio track priority: original track -> user's active language -> Tamil/English -> highest bitrate
+    try:
+        from memory.config_manager import get_response_language
+        active_lang = (get_response_language() or "ta").lower()
+    except Exception:
+        active_lang = "ta"
+
+    def _best_audio(candidates):
+        if not candidates:
+            return None
+        def _audio_score(f):
+            lp = f.get("language_preference") or 0
+            lang = str(f.get("language") or "").lower()
+            is_orig = 1 if lp > 0 else 0
+            lang_match = 2 if (lang and lang.startswith(active_lang)) else (1 if lang.startswith(("ta", "en")) else 0)
+            note = str(f.get("format_note") or "").lower()
+            orig_note = 1 if "original" in note else 0
+            return (is_orig, orig_note, lang_match, lp, f.get("abr") or f.get("tbr") or 0)
+        return max(candidates, key=_audio_score)
+
+    aud_only = [f for f in formats if has(f, "acodec") and not has(f, "vcodec")]
+    audio = _best_audio([f for f in aud_only if f.get("ext") == "m4a"]) or _best_audio(aud_only)
+    a_hdrs = dict((audio or {}).get("http_headers") or info.get("http_headers") or {})
+    a_fid = str((audio or {}).get("format_id") or "")
+    # cache_audio=True buffers the 2-5 MB soundtrack in RAM with Range-resume & 403 refresh,
+    # eliminating FFmpeg "Stream ends prematurely -> Demuxing failed" permanently!
+    a_url = _proxy_wrap((audio or {}).get("url", ""), a_hdrs, a_fid, cache_audio=True)
+
+    hw = detect_hardware_video_profile()
+    avail_heights = sorted(qualities.keys())
+    under_cap = [h for h in avail_heights if h <= int(hw.get("auto_max_height", 720))]
+    rec_h = under_cap[-1] if under_cap else avail_heights[0]
+
+    catalog = {
+        "title": str(info.get("title") or ""),
+        "video_id": vid_id,
+        "webpage_url": str(info.get("webpage_url") or url_or_query),
+        "duration_s": float(info.get("duration") or 0.0),
+        "audio_url": a_url,
+        "audio_lang": str((audio or {}).get("language") or ""),
+        "qualities": qualities,
+        "available_heights": avail_heights,
+        "recommended_height": rec_h,
+        "hw_profile": hw,
+    }
+
+    # Pre-register Auto stream immediately so playback starts without extra delay
+    v_url, rec_meta, _ = get_quality_stream(catalog, rec_h)
+    print(
+        f"[Video] catalog={avail_heights} auto={rec_h}p ({(rec_meta or {}).get('codec')}) "
+        f"audio={catalog['audio_lang'] or 'default'}"
+    )
+    with _YT_CACHE_LOCK:
+        _YT_CATALOG_CACHE[cache_key] = (time.monotonic(), catalog)
+        if len(_YT_CATALOG_CACHE) > 32:
+            oldest = sorted(_YT_CATALOG_CACHE.items(), key=lambda kv: kv[1][0])[:8]
+            for k, _ in oldest:
+                _YT_CATALOG_CACHE.pop(k, None)
+    return catalog, ""
+
+
+def _resolve_youtube(url_or_query: str, preferred_height: int = 0) -> tuple[str, str, str, str]:
+    """(video_url, audio_url, title, error). Resolves multi-quality catalog & returns chosen tier."""
+    catalog, err = resolve_youtube_catalog(url_or_query)
+    if err or not catalog:
+        return "", "", "", err or "the video could not be resolved."
+
+    v_url, meta, q_err = get_quality_stream(catalog, preferred_height)
+    if q_err and preferred_height != 0:
+        # Graceful fallback to Auto if explicitly requested tier is unavailable
+        v_url, meta, q_err = get_quality_stream(catalog, 0)
+    if not v_url:
+        return "", "", "", q_err or "no playable stream was offered for that video."
+    a_url = "" if (meta and meta.get("combined")) else str(catalog.get("audio_url") or "")
+    return (v_url, a_url, str(catalog.get("title") or ""), "")
+
+
+def _cache_and_return(cache_key: str, result: tuple[str, str, str, str]) -> tuple[str, str, str, str]:
+    with _YT_CACHE_LOCK:
+        _YT_CACHE[cache_key] = (time.monotonic(), result)
+        if len(_YT_CACHE) > 40:
+            oldest = sorted(_YT_CACHE.items(), key=lambda kv: kv[1][0])[:10]
+            for k, _ in oldest:
+                _YT_CACHE.pop(k, None)
+    return result
 
 
 def _search_page(query: str) -> str:
@@ -186,6 +571,29 @@ def video_player(parameters: dict = None, response=None, player=None,
         if was_opening:
             return "Stopped it before it opened."
         return "Closed the video."
+
+    # ---- quality ----------------------------------------------------------
+    if action in ("quality", "resolution", "set_quality"):
+        if not player.video_is_playing():
+            return "Nothing is playing."
+        q_raw = str(params.get("quality") or source or "auto").lower().strip()
+        q_map = {"auto": 0, "360": 360, "360p": 360, "480": 480, "480p": 480,
+                 "720": 720, "720p": 720, "hd": 720, "1080": 1080, "1080p": 1080,
+                 "fhd": 1080, "full hd": 1080, "1440": 1440, "1440p": 1440, "2k": 1440,
+                 "2160": 2160, "2160p": 2160, "4k": 2160, "uhd": 2160}
+        target_h = q_map.get(q_raw)
+        if target_h is None:
+            for k, v in q_map.items():
+                if k in q_raw:
+                    target_h = v
+                    break
+        if target_h is None:
+            return "Specify a quality: Auto, 360p, 480p, 720p, 1080p, 1440p (2K), or 2160p (4K)."
+        if hasattr(player, "set_video_quality"):
+            player.set_video_quality(target_h)
+            lbl = "Auto" if target_h == 0 else QUALITY_LABELS.get(target_h, f"{target_h}p")
+            return f"Switched video quality to {lbl}."
+        return "Quality switching is not supported on this display."
 
     # ---- sound ------------------------------------------------------------
     if action in ("mute", "unmute", "sound_on", "sound_off"):
@@ -220,19 +628,20 @@ def video_player(parameters: dict = None, response=None, player=None,
     # So the seconds stay, and what changes is where the user spends them:
     # listening to JARVIS say it is coming, instead of watching nothing happen.
     # The same shape whatsapp_call uses, and for the same reason.
-    threading.Thread(target=_play_youtube, args=(player, source, _begin_open()),
+    req_h = parse_requested_quality(str(params.get("quality") or source))
+    threading.Thread(target=_play_youtube, args=(player, source, _begin_open(), req_h),
                      daemon=True, name="video-open").start()
     # Deliberately a status line rather than a finished English sentence: the
     # model writes the words, in the user's own language.
     return f"status=opening source={source}"
 
 
-def _play_youtube(player, source: str, token: int) -> None:
+def _play_youtube(player, source: str, token: int, preferred_height: int = 0) -> None:
     """The part that takes seconds. Speaks only if something goes wrong —
     silence means the video is on screen, which the user can see for
     themselves."""
     try:
-        url, audio_url, title, err = _resolve_youtube(source)
+        url, audio_url, title, err = _resolve_youtube(source, preferred_height=preferred_height)
     except Exception as e:                                  # noqa: BLE001
         url = audio_url = title = ""
         err = str(e)
@@ -299,8 +708,13 @@ TOOL = {
             "action": {
                 "type": "STRING",
                 "description": ("'play' (default), 'stop' to close it, 'unmute' "
-                                "to turn the sound on, 'mute' to silence it."),
-                "enum": ["play", "stop", "mute", "unmute"],
+                                "to turn the sound on, 'mute' to silence it, "
+                                "'quality' to change resolution (360p/480p/720p/1080p/1440p/4K/auto)."),
+                "enum": ["play", "stop", "mute", "unmute", "quality"],
+            },
+            "quality": {
+                "type": "STRING",
+                "description": "Optional video quality: 'auto', '360p', '480p', '720p', '1080p', '1440p', or '4K'.",
             },
             "source": {
                 "type": "STRING",

@@ -131,21 +131,43 @@ def open_quick_folder(folder_name: str) -> str:
     name = (folder_name or "downloads").lower().strip()
     home = Path.home()
 
-    folder_map = {
-        "downloads": home / "Downloads",
-        "download": home / "Downloads",
-        "documents": home / "Documents",
-        "document": home / "Documents",
-        "desktop": home / "Desktop",
-        "pictures": home / "Pictures",
-        "photos": home / "Pictures",
-        "music": home / "Music",
-        "videos": home / "Videos",
-        "appdata": Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")),
-        "temp": Path(os.environ.get("TEMP", "C:\\Windows\\Temp")),
-        "c": Path("C:\\"),
-        "root": Path("C:\\"),
-    }
+    try:
+        from core.app_registry import get_known_folder
+        folder_map = {
+            "downloads": get_known_folder("downloads"),
+            "download":  get_known_folder("downloads"),
+            "documents": get_known_folder("documents"),
+            "document":  get_known_folder("documents"),
+            "desktop":   get_known_folder("desktop"),
+            "pictures":  get_known_folder("pictures"),
+            "photos":    get_known_folder("pictures"),
+            "music":     get_known_folder("music"),
+            "videos":    get_known_folder("videos"),
+            "appdata":   Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")),
+            "temp":      Path(os.environ.get("TEMP", "C:\\Windows\\Temp")),
+            "c":         Path("C:\\"),
+            "root":      Path("C:\\"),
+        }
+    except Exception:
+        folder_map = {
+            "downloads": home / "Downloads",
+            "download": home / "Downloads",
+            "documents": home / "Documents",
+            "document": home / "Documents",
+            "desktop": home / "Desktop",
+            "pictures": home / "Pictures",
+            "photos": home / "Pictures",
+            "music": home / "Music",
+            "videos": home / "Videos",
+            "appdata": Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")),
+            "temp": Path(os.environ.get("TEMP", "C:\\Windows\\Temp")),
+            "c": Path("C:\\"),
+            "root": Path("C:\\"),
+        }
+
+    if name in ("recycle bin", "trash", "recyclebin"):
+        from core.app_registry import open_application
+        return open_application("recycle bin")
 
     if name in folder_map:
         target_path = folder_map[name]
@@ -173,7 +195,17 @@ def system_utility_handler(parameters: dict, **kwargs) -> str:
     action = str(parameters.get("action", "")).lower().strip()
     folder = parameters.get("folder", "")
 
+    if "open" in action and ("recycle" in action or "bin" in action):
+        from core.app_registry import open_application
+        return open_application("recycle bin")
     if "recycle" in action or "bin" in action:
+        from core import confirm
+        if not confirm.ask(
+            "Empty Recycle Bin?",
+            "This will permanently delete ALL items inside the Windows Recycle Bin. Proceed?",
+            timeout=30,
+        ):
+            return "Empty Recycle Bin cancelled (confirmation required)."
         return empty_recycle_bin()
     elif action in ("lock", "lock_screen", "lock_pc"):
         return lock_workstation()

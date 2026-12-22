@@ -66,26 +66,9 @@ def _undo_write(target: Path, previous: str | None):
 
 
 def _restore_from_trash(original: Path) -> str:
-    """Best-effort undelete.
-
-    delete_file uses send2trash, which is the right call: the file lands in the
-    Recycle Bin / Trash where the person can also find it themselves. Getting it
-    back out again is shell work and only reliable on Windows, where pywin32 is
-    already a dependency. Everywhere else this says where the file is instead of
-    pretending it failed — the file is not lost either way."""
+    """Best-effort undelete using extension-hidden aware Recycle Bin restore."""
     if _OS == "Windows":
-        try:
-            import win32com.client
-            shell = win32com.client.Dispatch("Shell.Application")
-            bin_folder = shell.NameSpace(10)      # ssfBITBUCKET
-            for item in bin_folder.Items():
-                if str(bin_folder.GetDetailsOf(item, 1)).strip().lower() == \
-                        str(original.parent).strip().lower():
-                    if str(item.Name).strip().lower() == original.name.strip().lower():
-                        item.InvokeVerb("UNDELETE")
-                        return f"'{original.name}' restored from the Recycle Bin."
-        except Exception as e:
-            print(f"[file] Recycle Bin restore failed: {e}")
+        return restore_from_recycle_bin(original.name, original_folder=str(original.parent))
     return (f"'{original.name}' is in the Recycle Bin — I could not pull it back "
             f"automatically, but it is there and can be restored by hand.")
 
@@ -105,57 +88,118 @@ def _is_safe_path(target: Path) -> bool:
     except Exception:
         return False
 
+_WIN_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+_WIN_INVALID_CHARS = set('<>:"/\\|?*')
+
+# Stateful staging slot for natural "Cut/Copy this file" -> "Paste it into Downloads"
+_FILE_CLIPBOARD: dict[str, object] = {"mode": "", "paths": []}
+
+
+def _validate_windows_name(raw: str) -> tuple[bool, str]:
+    nm = (raw or "").strip()
+    if not nm:
+        return False, "Name is empty."
+    if any(ch in _WIN_INVALID_CHARS for ch in nm):
+        return False, f"'{nm}' contains invalid Windows filename characters (< > : \" / \\ | ? *)."
+    if nm.endswith(".") or nm.endswith(" "):
+        return False, f"'{nm}' cannot end with a period or space on Windows."
+    stem = nm.split(".")[0].upper()
+    if stem in _WIN_RESERVED_NAMES:
+        return False, f"'{nm}' is a reserved Windows device name."
+    return True, nm
+
+
 def _get_desktop() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DESKTOP_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Desktop"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("desktop")
+    except Exception:
+        return Path.home() / "Desktop"
+
 
 def _get_downloads() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOWNLOAD_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Downloads"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("downloads")
+    except Exception:
+        return Path.home() / "Downloads"
+
 
 def _get_documents() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_DOCUMENTS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Documents"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("documents")
+    except Exception:
+        return Path.home() / "Documents"
+
 
 def _get_pictures() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_PICTURES_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Pictures"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("pictures")
+    except Exception:
+        return Path.home() / "Pictures"
+
 
 def _get_music() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_MUSIC_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Music"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("music")
+    except Exception:
+        return Path.home() / "Music"
+
 
 def _get_videos() -> Path:
-    if _OS == "Linux":
-        xdg = os.environ.get("XDG_VIDEOS_DIR", "")
-        if xdg and Path(xdg).exists():
-            return Path(xdg)
-    return Path.home() / "Videos"
+    try:
+        from core.app_registry import get_known_folder
+        return get_known_folder("videos")
+    except Exception:
+        return Path.home() / "Videos"
+
+
+def _user_search_roots() -> list[Path]:
+    """Safe user library roots (skips protected system folders)."""
+    roots = [
+        _get_desktop(), _get_downloads(), _get_documents(),
+        _get_pictures(), _get_videos(), _get_music(),
+    ]
+    # Include legacy non-OneDrive Desktop/Documents/Pictures only if different & exist
+    for sub in ("Desktop", "Documents", "Pictures"):
+        leg = Path.home() / sub
+        if leg.exists():
+            roots.append(leg)
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for r in roots:
+        try:
+            rr = r.resolve()
+            if rr not in seen and r.exists():
+                seen.add(rr)
+                unique.append(r)
+        except Exception:
+            continue
+    return unique
 
 
 def _resolve_path(raw: str) -> Path:
     shortcuts: dict[str, Path] = {
         "desktop":   _get_desktop(),
         "downloads": _get_downloads(),
+        "download":  _get_downloads(),
         "documents": _get_documents(),
+        "document":  _get_documents(),
+        "docs":      _get_documents(),
         "pictures":  _get_pictures(),
+        "picture":   _get_pictures(),
+        "photos":    _get_pictures(),
+        "images":    _get_pictures(),
         "music":     _get_music(),
         "videos":    _get_videos(),
+        "video":     _get_videos(),
         "home":      Path.home(),
     }
     raw   = raw.strip().strip('"').strip("'")
@@ -163,12 +207,6 @@ def _resolve_path(raw: str) -> Path:
     if lower in shortcuts:
         return shortcuts[lower]
 
-    # "desktop/notes/a.md" and "desktop\notes\a.md" — a shortcut followed by a
-    # sub-path.  Without this branch the whole string falls through to the
-    # relative-path return below and is resolved against the process CWD instead
-    # of the real Desktop: an "Access denied" when the project lives outside the
-    # home directory, or — worse — a silent write into a stray "desktop" folder
-    # inside the project when it lives inside it.
     head, sep, rest = raw.replace("\\", "/").partition("/")
     if sep and head.lower() in shortcuts:
         rest = rest.strip("/")
@@ -226,14 +264,24 @@ def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
         return f"Error listing files: {e}"
 
 
-def create_file(path: str, name: str = "", content: str = "") -> str:
+def create_file(path: str, name: str = "", content: str = "", overwrite: bool = False) -> str:
     try:
         base   = _resolve_path(path)
+        if name:
+            ok, msg = _validate_windows_name(name)
+            if not ok:
+                return f"Invalid file name: {msg}"
+            name = msg
         target = (base / name) if name else base
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
         existed = target.exists()
+        if existed and not overwrite:
+            return (
+                f"CONFLICT: A file named '{target.name}' already exists at {target}. "
+                f"Ask the user whether to overwrite it, rename it, or cancel."
+            )
         previous = None
         if existed:
             try:
@@ -241,9 +289,11 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
             except Exception:
                 previous = None
         target.write_text(content, encoding="utf-8")
+        if not (target.exists() and target.is_file()):
+            return f"Failed to verify file creation at {target}."
         push_undo(f"created {target.name}",
                   _undo_write(target, previous) if existed else _undo_create(target))
-        return f"File created: {target.name}"
+        return f"File created and verified: {target}"
     except Exception as e:
         return f"Could not create file: {e}"
 
@@ -251,29 +301,38 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
 def create_folder(path: str, name: str = "") -> str:
     try:
         base   = _resolve_path(path)
+        if name:
+            ok, msg = _validate_windows_name(name)
+            if not ok:
+                return f"Invalid folder name: {msg}"
+            name = msg
         target = (base / name) if name else base
         if not _is_safe_path(target):
             return f"Access denied: {target}"
-        already = target.exists()
-        target.mkdir(parents=True, exist_ok=True)
-        # Only offer to undo a folder we actually made. "mkdir -p" on something
-        # that was already there is not a change, and undoing it would delete a
-        # directory the user has had for years.
-        if not already:
-            push_undo(f"created folder {target.name}", _undo_create(target))
-        return f"Folder created: {target.name}"
+        if target.exists():
+            if target.is_dir():
+                return (
+                    f"ALREADY_EXISTS: A folder named '{target.name}' already exists at {target}. "
+                    f"Ask whether to use the existing folder or choose a different name."
+                )
+            return f"CONFLICT: A file named '{target.name}' already exists at {target}."
+        target.mkdir(parents=True, exist_ok=False)
+        if not (target.exists() and target.is_dir()):
+            return f"Failed to verify folder creation at {target}."
+        push_undo(f"created folder {target.name}", _undo_create(target))
+        return f"Folder created and verified: {target}"
     except Exception as e:
         return f"Could not create folder: {e}"
 
 
-def delete_file(path: str, name: str = "") -> str:
+def delete_file(path: str, name: str = "", permanent: bool = False) -> str:
     try:
         base   = _resolve_path(path)
         target = (base / name) if name else base
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
-            return f"Not found: {target.name}"
+            return f"Not found: {target}"
 
         # Safe-directory check — protect critical user folders
         protected = {
@@ -283,11 +342,20 @@ def delete_file(path: str, name: str = "") -> str:
         if target.resolve() in {p.resolve() for p in protected}:
             return f"Protected directory, cannot delete: {target.name}"
 
+        if permanent:
+            return (
+                f"Permanent deletion is blocked by default for safety. "
+                f"Confirm explicitly or move '{target.name}' to the Recycle Bin instead."
+            )
+
         original = target.resolve()
         result   = _safe_trash(target)
         if result.startswith("Moved to Trash"):
+            if target.exists():
+                return f"Delete requested for '{target.name}', but it still exists at {target}."
             push_undo(f"deleted {original.name}",
                       lambda p=original: _restore_from_trash(p))
+            return f"Moved to Recycle Bin and verified: '{original.name}' (from {original.parent})."
         return result
 
     except PermissionError:
@@ -296,14 +364,14 @@ def delete_file(path: str, name: str = "") -> str:
         return f"Could not delete: {e}"
 
 
-def move_file(path: str, name: str = "", destination: str = "") -> str:
+def move_file(path: str, name: str = "", destination: str = "", conflict: str = "ask") -> str:
     try:
         base   = _resolve_path(path)
         src    = (base / name) if name else base
         dst    = _resolve_path(destination) if destination else None
 
         if not src.exists():
-            return f"Source not found: {src.name}"
+            return f"Source not found: {src}"
         if dst is None:
             return "No destination specified."
         if not _is_safe_path(src):
@@ -311,28 +379,47 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
         if not _is_safe_path(dst):
             return f"Access denied (destination): {dst}"
 
-        if dst.is_dir():
+        if dst.is_dir() or (not dst.exists() and not dst.suffix):
+            dst.mkdir(parents=True, exist_ok=True)
             dst = dst / src.name
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
 
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.resolve() == dst.resolve():
+            return f"'{src.name}' is already at {dst}."
+
+        if dst.exists():
+            mode = (conflict or "ask").lower()
+            if mode == "cancel":
+                return f"Move cancelled — '{dst.name}' already exists at {dst.parent}."
+            if mode == "rename":
+                dst = _unique_path(dst)
+            elif mode != "overwrite":
+                return (
+                    f"CONFLICT: '{dst.name}' already exists at {dst.parent}. "
+                    f"Ask the user whether to replace, rename, or cancel."
+                )
+
         origin = src.resolve()
         shutil.move(str(src), str(dst))
+        if not dst.exists() or origin.exists():
+            return f"Move verification failed for '{src.name}' → {dst}."
         push_undo(f"moved {origin.name} to {dst.parent.name}/",
                   _undo_move(origin, dst.resolve()))
-        return f"Moved: {src.name} → {dst.parent.name}/"
+        return f"Moved and verified: {origin.name} → {dst}"
 
     except Exception as e:
         return f"Could not move: {e}"
 
 
-def copy_file(path: str, name: str = "", destination: str = "") -> str:
+def copy_file(path: str, name: str = "", destination: str = "", conflict: str = "ask") -> str:
     try:
         base = _resolve_path(path)
         src  = (base / name) if name else base
         dst  = _resolve_path(destination) if destination else None
 
         if not src.exists():
-            return f"Source not found: {src.name}"
+            return f"Source not found: {src}"
         if dst is None:
             return "No destination specified."
         if not _is_safe_path(src):
@@ -340,17 +427,32 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
         if not _is_safe_path(dst):
             return f"Access denied (destination): {dst}"
 
-        if dst.is_dir():
+        if dst.is_dir() or (not dst.exists() and not dst.suffix):
+            dst.mkdir(parents=True, exist_ok=True)
             dst = dst / src.name
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
 
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            mode = (conflict or "ask").lower()
+            if mode == "cancel":
+                return f"Copy cancelled — '{dst.name}' already exists at {dst.parent}."
+            if mode == "rename":
+                dst = _unique_path(dst)
+            elif mode != "overwrite":
+                return (
+                    f"CONFLICT: '{dst.name}' already exists at {dst.parent}. "
+                    f"Ask the user whether to replace, rename, or cancel."
+                )
 
         if src.is_dir():
-            shutil.copytree(str(src), str(dst))
+            shutil.copytree(str(src), str(dst), dirs_exist_ok=(conflict == "overwrite"))
         else:
             shutil.copy2(str(src), str(dst))
 
-        # The undo for a copy is deleting the copy — never the original.
+        if not dst.exists():
+            return f"Copy verification failed: destination missing at {dst}."
+
         _copy = dst.resolve()
         def _undo_copy():
             if not _copy.exists():
@@ -362,10 +464,31 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
             return f"Removed the copy in {_copy.parent.name}/."
         push_undo(f"copied {src.name} to {dst.parent.name}/", _undo_copy)
 
-        return f"Copied: {src.name} → {dst.parent.name}/"
+        return f"Copied and verified: {src.name} → {dst}"
 
     except Exception as e:
         return f"Could not copy: {e}"
+
+
+def _unique_path(target: Path) -> Path:
+    stem, suffix = (target.name, "") if target.is_dir() else (target.stem, target.suffix)
+    n = 1
+    cand = target.parent / f"{stem}_copy{suffix}"
+    while cand.exists():
+        n += 1
+        cand = target.parent / f"{stem}_copy_{n}{suffix}"
+    return cand
+
+
+def duplicate_item(path: str, name: str = "") -> str:
+    base = _resolve_path(path)
+    src = (base / name) if name else base
+    if not _is_safe_path(src):
+        return f"Access denied: {src}"
+    if not src.exists():
+        return f"Not found: {src}"
+    dst = _unique_path(src)
+    return copy_file(str(src.parent), name=src.name, destination=str(dst), conflict="rename")
 
 
 def rename_file(path: str, name: str = "", new_name: str = "") -> str:
@@ -375,19 +498,25 @@ def rename_file(path: str, name: str = "", new_name: str = "") -> str:
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
-            return f"Not found: {target.name}"
+            return f"Not found: {target}"
         if not new_name:
             return "No new name provided."
+        ok, msg = _validate_windows_name(new_name)
+        if not ok:
+            return f"Invalid new name: {msg}"
+        new_name = msg
 
         new_path = target.parent / new_name
         if new_path.exists():
-            return f"A file named '{new_name}' already exists here."
+            return f"CONFLICT: An item named '{new_name}' already exists in {target.parent}."
 
         old_path = target.resolve()
         target.rename(new_path)
+        if not new_path.exists() or old_path.exists():
+            return f"Rename verification failed for '{old_path.name}' → '{new_name}'."
         push_undo(f"renamed {old_path.name} to {new_name}",
                   _undo_move(old_path, new_path.resolve()))
-        return f"Renamed: {target.name} → {new_name}"
+        return f"Renamed and verified: {old_path.name} → {new_path}"
 
     except Exception as e:
         return f"Could not rename: {e}"
@@ -451,43 +580,394 @@ def write_file(path: str, name: str = "", content: str = "",
 
 
 def find_files(name: str = "", extension: str = "",
-               path: str = "home", max_results: int = 20) -> str:
+               path: str = "auto", max_results: int = 25,
+               include_folders: bool = True) -> str:
     try:
-        search_path = _resolve_path(path)
-        if not _is_safe_path(search_path):
-            return f"Access denied: {search_path}"
-        if not search_path.exists():
-            return f"Search path not found: {path}"
+        ext_norm = extension.strip().lower()
+        if ext_norm and not ext_norm.startswith("."):
+            ext_norm = "." + ext_norm
 
-        results    = []
-        dir_count  = 0
-        max_dirs   = 500  # performance + safety limit
+        p_low = (path or "auto").strip().lower()
+        if p_low in ("auto", "user", "all", ""):
+            roots = _user_search_roots()
+        else:
+            sp = _resolve_path(path)
+            if not _is_safe_path(sp):
+                return f"Access denied: {sp}"
+            if not sp.exists():
+                return f"Search path not found: {sp}"
+            roots = [sp]
 
-        for item in search_path.rglob("*"):
-            if item.is_dir():
+        q_low = (name or "").strip().lower()
+        exact_matches: list[Path] = []
+        partial_matches: list[Path] = []
+        seen_resolved: set[Path] = set()
+        skip_dirs = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata"}
+
+        for root in roots:
+            dir_count = 0
+            for cur_root, dirs, files in os.walk(str(root)):
+                dirs[:] = [d for d in dirs if d.lower() not in skip_dirs and not d.startswith("$")]
                 dir_count += 1
-                if dir_count > max_dirs:
+                if dir_count > 600:
                     break
-                continue
-            if not item.is_file():
-                continue
-            if extension and item.suffix.lower() != extension.lower():
-                continue
-            if name and name.lower() not in item.name.lower():
-                continue
-            size = _format_size(item.stat().st_size)
-            results.append(f"📄 {item.name} ({size}) — {item.parent}")
-            if len(results) >= max_results:
-                break
+                cur_p = Path(cur_root)
+                if include_folders and not ext_norm:
+                    for d in dirs:
+                        if q_low and q_low not in d.lower():
+                            continue
+                        fp = cur_p / d
+                        try:
+                            rp = fp.resolve()
+                            if rp in seen_resolved:
+                                continue
+                            seen_resolved.add(rp)
+                        except Exception:
+                            continue
+                        if q_low and d.lower() == q_low:
+                            exact_matches.append(fp)
+                        else:
+                            partial_matches.append(fp)
+                for fn in files:
+                    fp = cur_p / fn
+                    if ext_norm and fp.suffix.lower() != ext_norm:
+                        continue
+                    if q_low and q_low not in fn.lower():
+                        continue
+                    try:
+                        rp = fp.resolve()
+                        if rp in seen_resolved:
+                            continue
+                        seen_resolved.add(rp)
+                    except Exception:
+                        continue
+                    if q_low and (fn.lower() == q_low or fp.stem.lower() == q_low):
+                        exact_matches.append(fp)
+                    else:
+                        partial_matches.append(fp)
+                if len(exact_matches) + len(partial_matches) >= max_results * 2:
+                    break
 
-        if not results:
-            query = name or extension or "files"
-            return f"No {query} found in {search_path.name}/"
+        combined = (exact_matches + partial_matches)[:max_results]
+        if not combined:
+            query = name or ext_norm or "items"
+            where = ", ".join(r.name for r in roots[:4])
+            return f"No {query} found in {where}."
 
-        return f"Found {len(results)} file(s):\n" + "\n".join(results)
+        lines = []
+        for item in combined:
+            try:
+                if item.is_dir():
+                    lines.append(f"📁 {item.name}/ — {item}")
+                else:
+                    lines.append(f"📄 {item.name} ({_format_size(item.stat().st_size)}) — {item}")
+            except Exception:
+                lines.append(f"• {item}")
+        return f"Found {len(combined)} match(es):\n" + "\n".join(lines)
 
     except Exception as e:
         return f"Search error: {e}"
+
+
+def open_item(path: str = "auto", name: str = "") -> str:
+    """Open a named folder or file accurately (refuses to guess when ambiguous)."""
+    try:
+        p_low = (path or "auto").strip().lower()
+        target: Path | None = None
+
+        if p_low == "recycle bin":
+            from core.app_registry import open_application
+            return open_application("recycle bin")
+
+        if name:
+            if p_low not in ("auto", "user", ""):
+                base = _resolve_path(path)
+                cand = base / name
+                if cand.exists():
+                    target = cand
+            if target is None:
+                # Search exact/case-insensitive across user folders
+                roots = _user_search_roots() if p_low in ("auto", "user", "") else [_resolve_path(path)]
+                exact, partial = [], []
+                nl = name.strip().lower()
+                skip_dirs = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata"}
+                for root in roots:
+                    if not root.exists():
+                        continue
+                    count = 0
+                    for cur_root, dirs, files in os.walk(str(root)):
+                        dirs[:] = [d for d in dirs if d.lower() not in skip_dirs and not d.startswith("$")]
+                        count += 1
+                        if count > 400:
+                            break
+                        for entry in (*dirs, *files):
+                            el = entry.lower()
+                            ep = Path(cur_root) / entry
+                            if el == nl or Path(entry).stem.lower() == nl:
+                                exact.append(ep)
+                            elif nl in el:
+                                partial.append(ep)
+                # Deduplicate by resolved path
+                def _dedup(lst):
+                    seen, out = set(), []
+                    for x in lst:
+                        rx = x.resolve()
+                        if rx not in seen:
+                            seen.add(rx)
+                            out.append(x)
+                    return out
+                exact = _dedup(exact)
+                partial = _dedup(partial)
+                if len(exact) == 1:
+                    target = exact[0]
+                elif len(exact) > 1:
+                    opts = "\n".join(f"• {x}" for x in exact[:6])
+                    return f"AMBIGUOUS: Multiple items match '{name}'. Ask which one to open:\n{opts}"
+                elif len(partial) == 1:
+                    target = partial[0]
+                elif len(partial) > 1:
+                    opts = "\n".join(f"• {x}" for x in partial[:6])
+                    return f"AMBIGUOUS: Multiple similar items match '{name}'. Ask which one to open:\n{opts}"
+                else:
+                    return f"Could not find '{name}' in user folders."
+        else:
+            target = _resolve_path(path or "desktop")
+
+        if target is None or not target.exists():
+            return f"Not found: {name or path}"
+        if not _is_safe_path(target):
+            return f"Access denied: {target}"
+
+        if _OS == "Windows":
+            os.startfile(str(target))
+        else:
+            import subprocess
+            subprocess.Popen(["open" if _OS == "Darwin" else "xdg-open", str(target)])
+        kind = "folder" if target.is_dir() else "file"
+        return f"Opened {kind}: {target}"
+    except Exception as e:
+        return f"Could not open item: {e}"
+
+
+def stage_file_op(mode: str, path: str, name: str = "") -> str:
+    """Stage a file/folder for natural 'Cut/Copy this file' → 'Paste into Downloads'."""
+    base = _resolve_path(path)
+    target = (base / name) if name else base
+    if not target.exists():
+        return f"Not found: {target}"
+    if not _is_safe_path(target):
+        return f"Access denied: {target}"
+    _FILE_CLIPBOARD["mode"] = mode
+    _FILE_CLIPBOARD["paths"] = [str(target.resolve())]
+    verb = "Cut (ready to move)" if mode == "cut" else "Copied (ready to paste)"
+    return f"{verb}: {target.name} ({target})"
+
+
+def paste_staged_op(destination: str, conflict: str = "ask") -> str:
+    mode = str(_FILE_CLIPBOARD.get("mode") or "")
+    paths = list(_FILE_CLIPBOARD.get("paths") or [])
+    if not mode or not paths:
+        return "Nothing is currently cut or copied in the file staging buffer."
+    results = []
+    for p_str in paths:
+        src = Path(p_str)
+        if mode == "cut":
+            res = move_file(str(src.parent), name=src.name, destination=destination, conflict=conflict)
+        else:
+            res = copy_file(str(src.parent), name=src.name, destination=destination, conflict=conflict)
+        results.append(res)
+    if mode == "cut" and all("verified" in r for r in results):
+        _FILE_CLIPBOARD["mode"] = ""
+        _FILE_CLIPBOARD["paths"] = []
+    return "\n".join(results)
+
+
+def restore_from_recycle_bin(name: str, original_folder: str = "") -> str:
+    """Restore a named item from the Windows Recycle Bin and verify it returned.
+
+    Handles Windows Explorer's 'hide extensions for known file types' behavior
+    where item.Name is 'ultron_renamed' even when the file was 'ultron_renamed.txt'.
+    """
+    if _OS != "Windows":
+        return f"Recycle Bin restore is not supported on {_OS}."
+    raw_target = (name or "").strip()
+    if not raw_target:
+        return "No file or folder name provided to restore."
+    target_low = raw_target.lower()
+    target_stem = Path(raw_target).stem.lower()
+    target_ext = Path(raw_target).suffix.lower()
+    orig_dir_low = str(_resolve_path(original_folder)).lower() if original_folder else ""
+    try:
+        import win32com.client
+        shell = win32com.client.Dispatch("Shell.Application")
+        bin_folder = shell.NameSpace(10)
+        matches = []
+        for item in bin_folder.Items():
+            iname = str(item.Name).strip()
+            iname_low = iname.lower()
+            istem_low = Path(iname).stem.lower()
+            iorig = str(bin_folder.GetDetailsOf(item, 1)).strip()
+            # Match full name, extension-hidden display name, or stem
+            name_hit = (
+                iname_low == target_low
+                or istem_low == target_low
+                or iname_low == target_stem
+                or istem_low == target_stem
+            )
+            if name_hit and (not orig_dir_low or iorig.lower() == orig_dir_low):
+                matches.append((item, iname, iorig))
+        if not matches:
+            return f"Could not find '{name}' in the Recycle Bin."
+        if len(matches) > 1:
+            unique_dirs = {orig.lower() for _, _, orig in matches}
+            if len(unique_dirs) > 1:
+                opts = "\n".join(f"• {nm} (from {orig})" for _, nm, orig in matches[:6])
+                return f"AMBIGUOUS: Multiple items named '{name}' in Recycle Bin:\n{opts}"
+            # Same filename & same original folder → restore the most recently deleted entry
+            matches.sort(key=lambda t: str(bin_folder.GetDetailsOf(t[0], 2)), reverse=True)
+        item, iname, iorig = matches[0]
+        # Build likely restored path (preserving requested extension when hidden by Explorer)
+        orig_dir = Path(iorig)
+        expected_name = raw_target if (target_ext and not Path(iname).suffix) else iname
+        restored_path = orig_dir / expected_name
+        item.InvokeVerb("UNDELETE")
+        import time
+        for _ in range(20):
+            if restored_path.exists():
+                return f"Restored from Recycle Bin and verified: {restored_path}"
+            # Also handle case where extension was hidden and target didn't supply it
+            if orig_dir.exists():
+                hits = list(orig_dir.glob(f"{iname}.*")) + ([orig_dir / iname] if (orig_dir / iname).exists() else [])
+                if hits:
+                    return f"Restored from Recycle Bin and verified: {hits[0]}"
+            time.sleep(0.15)
+        return f"Sent restore command for '{iname}' (original location: {iorig})."
+    except Exception as e:
+        return f"Recycle Bin restore failed: {e}"
+
+
+def list_recycle_bin() -> str:
+    if _OS != "Windows":
+        return f"Recycle Bin inspection is not supported on {_OS}."
+    try:
+        import win32com.client
+        shell = win32com.client.Dispatch("Shell.Application")
+        bin_folder = shell.NameSpace(10)
+        items = list(bin_folder.Items())
+        if not items:
+            return "Recycle Bin is empty."
+        lines = [f"Recycle Bin ({len(items)} item(s)):"]
+        for item in items[:20]:
+            orig = str(bin_folder.GetDetailsOf(item, 1)).strip()
+            lines.append(f"• {item.Name} (from {orig})")
+        return "\n".join(lines)
+    except Exception as e:
+        return f"Could not list Recycle Bin: {e}"
+
+
+def empty_recycle_bin_safe() -> str:
+    if _OS != "Windows":
+        return f"Emptying Recycle Bin is not supported on {_OS}."
+    from core import confirm
+    ok = confirm.ask(
+        "Empty Recycle Bin?",
+        "This will permanently delete ALL items inside the Windows Recycle Bin. Proceed?",
+        timeout=30,
+    )
+    if not ok:
+        return "Empty Recycle Bin cancelled (confirmation required)."
+    from actions.system_utility import empty_recycle_bin
+    return empty_recycle_bin()
+
+
+def refresh_desktop_or_explorer(target: str = "explorer") -> str:
+    if _OS != "Windows":
+        return f"Refresh is not supported on {_OS}."
+    t = (target or "explorer").lower().strip()
+    try:
+        if t == "desktop":
+            import ctypes
+            # SHCNE_ASSOCCHANGED = 0x08000000, SHCNF_IDLIST = 0x0000
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+            return "Desktop refreshed."
+        import win32com.client
+        shell = win32com.client.Dispatch("Shell.Application")
+        refreshed = 0
+        for win in shell.Windows():
+            try:
+                win.Refresh()
+                refreshed += 1
+            except Exception:
+                continue
+        if refreshed:
+            return f"Refreshed {refreshed} File Explorer window(s)."
+        return "No open File Explorer windows to refresh."
+    except Exception as e:
+        return f"Refresh failed: {e}"
+
+
+def open_properties(path: str, name: str = "") -> str:
+    if _OS != "Windows":
+        return get_file_info(path, name=name)
+    base = _resolve_path(path)
+    target = (base / name) if name else base
+    if not _is_safe_path(target):
+        return f"Access denied: {target}"
+    if not target.exists():
+        return f"Not found: {target}"
+    try:
+        import ctypes, ctypes.wintypes
+        class SHELLEXECUTEINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.wintypes.DWORD),
+                ("fMask", ctypes.c_ulong),
+                ("hwnd", ctypes.wintypes.HWND),
+                ("lpVerb", ctypes.c_wchar_p),
+                ("lpFile", ctypes.c_wchar_p),
+                ("lpParameters", ctypes.c_wchar_p),
+                ("lpDirectory", ctypes.c_wchar_p),
+                ("nShow", ctypes.c_int),
+                ("hInstApp", ctypes.wintypes.HINSTANCE),
+                ("lpIDList", ctypes.c_void_p),
+                ("lpClass", ctypes.c_wchar_p),
+                ("hkeyClass", ctypes.wintypes.HKEY),
+                ("dwHotKey", ctypes.wintypes.DWORD),
+                ("hIcon", ctypes.wintypes.HANDLE),
+                ("hProcess", ctypes.wintypes.HANDLE),
+            ]
+        sei = SHELLEXECUTEINFO()
+        sei.cbSize = ctypes.sizeof(SHELLEXECUTEINFO)
+        sei.fMask = 0x0000000C  # SEE_MASK_INVOKEIDLIST
+        sei.lpVerb = "properties"
+        sei.lpFile = str(target)
+        sei.nShow = 5
+        ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei))
+        return f"Opened Properties dialog for: {target}"
+    except Exception as e:
+        return f"Could not open Properties: {e}"
+
+
+def sort_directory(path: str = "desktop", sort_by: str = "name", descending: bool = False) -> str:
+    target = _resolve_path(path)
+    if not _is_safe_path(target) or not target.exists() or not target.is_dir():
+        return f"Invalid directory: {target}"
+    key_name = (sort_by or "name").lower().strip()
+    entries = [x for x in target.iterdir() if not x.name.startswith(".")]
+    if key_name in ("size", "largest"):
+        entries.sort(key=lambda x: x.stat().st_size if x.is_file() else 0, reverse=descending)
+    elif key_name in ("date", "modified", "newest", "time"):
+        entries.sort(key=lambda x: x.stat().st_mtime, reverse=descending)
+    elif key_name in ("type", "ext", "extension"):
+        entries.sort(key=lambda x: (x.is_file(), x.suffix.lower(), x.name.lower()), reverse=descending)
+    else:
+        entries.sort(key=lambda x: (x.is_file(), x.name.lower()), reverse=descending)
+    lines = [f"Sorted {target.name}/ by {key_name} ({'desc' if descending else 'asc'}):"]
+    for item in entries[:30]:
+        if item.is_dir():
+            lines.append(f"📁 {item.name}/")
+        else:
+            lines.append(f"📄 {item.name} ({_format_size(item.stat().st_size)})")
+    return "\n".join(lines)
 
 
 def get_largest_files(path: str = "downloads", count: int = 10) -> str:
@@ -743,23 +1223,87 @@ def file_controller(
         if action == "list":
             return list_files(path)
 
+        elif action == "open":
+            return open_item(path=params.get("path", "auto"), name=name)
+
         elif action == "create_file":
-            return create_file(path, name=name, content=params.get("content", ""))
+            return create_file(
+                path, name=name,
+                content=params.get("content", ""),
+                overwrite=bool(params.get("overwrite", False)),
+            )
 
         elif action == "create_folder":
             return create_folder(path, name=name)
 
         elif action == "delete":
-            return delete_file(path, name=name)
+            return delete_file(path, name=name, permanent=bool(params.get("permanent", False)))
+
+        elif action == "restore":
+            return restore_from_recycle_bin(name=name, original_folder=params.get("destination", "") or (path if path not in ("auto", "recycle bin") else ""))
+
+        elif action == "list_recycle_bin":
+            return list_recycle_bin()
+
+        elif action == "empty_recycle_bin":
+            return empty_recycle_bin_safe()
 
         elif action == "move":
-            return move_file(path, name=name, destination=params.get("destination", ""))
+            return move_file(
+                path, name=name,
+                destination=params.get("destination", ""),
+                conflict=params.get("conflict", "ask"),
+            )
 
         elif action == "copy":
-            return copy_file(path, name=name, destination=params.get("destination", ""))
+            dest = params.get("destination", "")
+            if not dest:
+                return stage_file_op("copy", path, name=name)
+            return copy_file(
+                path, name=name,
+                destination=dest,
+                conflict=params.get("conflict", "ask"),
+            )
+
+        elif action == "cut":
+            return stage_file_op("cut", path, name=name)
+
+        elif action == "paste":
+            return paste_staged_op(
+                destination=params.get("destination", "") or path,
+                conflict=params.get("conflict", "ask"),
+            )
+
+        elif action == "duplicate":
+            return duplicate_item(path, name=name)
 
         elif action == "rename":
             return rename_file(path, name=name, new_name=params.get("new_name", ""))
+
+        elif action == "refresh":
+            return refresh_desktop_or_explorer(params.get("target", "") or path or "explorer")
+
+        elif action == "properties":
+            return open_properties(path, name=name)
+
+        elif action == "sort":
+            return sort_directory(
+                path=path,
+                sort_by=params.get("sort_by", "name"),
+                descending=bool(params.get("descending", False)),
+            )
+
+        elif action == "select_all":
+            if _OS == "Windows":
+                from core.app_registry import resolve_app_spec, find_app_windows, _force_foreground, _send_hotkey_vk
+                import win32con
+                wins = find_app_windows(resolve_app_spec("file explorer"))
+                if wins:
+                    _force_foreground(wins[0].hwnd)
+                    _send_hotkey_vk([win32con.VK_CONTROL], ord("A"))
+                    return f"Selected all items in '{wins[0].title}'."
+                return "No open File Explorer window to select items in."
+            return "Select all is only supported on Windows."
 
         elif action == "read":
             return read_file(path, name=name)
@@ -778,12 +1322,12 @@ def file_controller(
                 name=name or params.get("filename", "")
             )
 
-        elif action == "find":
+        elif action in ("find", "search"):
             return find_files(
                 name=name or params.get("name", ""),
                 extension=params.get("extension", ""),
-                path=path,
-                max_results=min(int(params.get("max_results", 20)), 50),
+                path=params.get("path", "auto"),
+                max_results=min(int(params.get("max_results", 25)), 50),
             )
 
         elif action == "largest":
@@ -811,17 +1355,17 @@ def file_controller(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_controller",
-    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, download, find, disk usage.",
+    "description": "Complete Windows File Manager & Recycle Bin controller: list, open, create_file, create_folder, delete (to Recycle Bin), restore, list_recycle_bin, empty_recycle_bin (confirmed), move, copy, cut, paste, duplicate, rename, read, write, download, find/search (files & folders across OneDrive Desktop, Downloads, Documents, Pictures), refresh, properties, sort, select_all, largest, disk_usage, organize_desktop.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "list | create_file | create_folder | delete | move | copy | rename | read | write | download | find | largest | disk_usage | organize_desktop | info"
+                "description": "list | open | create_file | create_folder | delete | restore | list_recycle_bin | empty_recycle_bin | move | copy | cut | paste | duplicate | rename | read | write | download | find | refresh | properties | sort | select_all | largest | disk_usage | organize_desktop | info"
             },
             "path": {
                 "type": "STRING",
-                "description": "File/folder path or shortcut: desktop, downloads, documents, home"
+                "description": "File/folder path or shortcut: desktop, downloads, documents, pictures, videos, music, home, auto"
             },
             "url": {
                 "type": "STRING",

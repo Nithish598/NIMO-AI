@@ -106,6 +106,37 @@ _GREEK = {
     "φ": "f", "χ": "h", "ψ": "s", "ω": "o",
 }
 
+# Tamil Unicode phonetic-to-viseme tables (covers Tamil + Tanglish speech accurately!)
+_TAMIL_VOWELS = {
+    "அ": "AA", "ஆ": "AA",
+    "இ": "I", "ஈ": "I", "ஐ": "I",
+    "உ": "U", "ஊ": "U",
+    "எ": "E", "ஏ": "E",
+    "ஒ": "O", "ஓ": "O", "ஔ": "O",
+}
+_TAMIL_CONSONANTS = {
+    "ப": "MBP", "ம": "MBP",
+    "வ": "FV",
+    "ச": "S", "ஸ": "S", "ஷ": "S", "ஜ": "S",
+    "த": "TD", "ட": "TD", "ந": "TD", "ன": "TD", "ண": "TD",
+    "ல": "L", "ள": "L", "ழ": "L",
+    "க": "K", "ங": "K", "ஞ": "TD", "ஹ": "K", "ஃ": "K",
+    "ர": "R", "ற": "R",
+    "ய": "I",
+}
+_TAMIL_VOWEL_SIGNS = {
+    "ா": "AA",
+    "ி": "I", "ீ": "I",
+    "ு": "U", "ூ": "U",
+    "ெ": "E", "ே": "E", "ை": "I",
+    "ொ": "O", "ோ": "O", "ௌ": "O",
+}
+_TAMIL_PULLI = "்"
+
+
+def _is_tamil_char(ch: str) -> bool:
+    return "\u0B80" <= ch <= "\u0BFF"
+
 # Below this share of mappable letters the text is in a script we cannot read
 # phonetically, and forcing shapes onto it would be worse than not trying.
 _MIN_COVERAGE = 0.55
@@ -149,18 +180,22 @@ def to_latin(ch: str) -> str:
 
 
 def coverage(text: str) -> float:
-    """Fraction of the letters in `text` we can reduce to a Latin sound."""
-    letters = [c for c in (text or "") if c.isalpha()]
+    """Fraction of the letters in `text` we can reduce to a phonetic viseme (Latin/Cyrillic/Greek/Tamil)."""
+    letters = [c for c in (text or "") if c.isalpha() or _is_tamil_char(c)]
     if not letters:
         return 0.0
-    return sum(1 for c in letters if to_latin(c)) / len(letters)
+    mappable = sum(
+        1 for c in letters
+        if to_latin(c) or c in _TAMIL_VOWELS or c in _TAMIL_CONSONANTS or c in _TAMIL_VOWEL_SIGNS or c == _TAMIL_PULLI
+    )
+    return mappable / len(letters)
 
 
 def text_to_visemes(text: str) -> list[tuple[str, float]]:
     """Split a line of speech into (viseme, duration-weight) pairs.
 
-    Returns [] for scripts whose written form does not reveal pronunciation, so
-    the caller falls back to the audio-only mouth instead of miming nonsense.
+    Supports English, Tanglish, Tamil Unicode, Latin, Cyrillic, and Greek.
+    Returns [] only for unmapped scripts so callers fall back cleanly to audio-only.
     """
     s = (text or "").lower()
     if coverage(s) < _MIN_COVERAGE:
@@ -179,6 +214,33 @@ def text_to_visemes(text: str) -> list[tuple[str, float]]:
             # word makes the avatar look like it is chewing.
             if out and out[-1][0] != "REST":
                 out.append((out[-1][0], 0.35))
+            i += 1
+            continue
+
+        # Tamil Unicode syllable decoding (consonant + optional pulli or vowel sign)
+        if ch in _TAMIL_VOWELS:
+            v = _TAMIL_VOWELS[ch]
+            if not out or out[-1][0] != v:
+                out.append((v, _DUR[v]))
+            i += 1
+            continue
+        if ch in _TAMIL_CONSONANTS:
+            cv = _TAMIL_CONSONANTS[ch]
+            nxt = s[i + 1] if i + 1 < n else ""
+            if not out or out[-1][0] != cv:
+                out.append((cv, _DUR[cv]))
+            if nxt == _TAMIL_PULLI:
+                i += 2  # Pure consonant (no inherent vowel)
+            elif nxt in _TAMIL_VOWEL_SIGNS:
+                vv = _TAMIL_VOWEL_SIGNS[nxt]
+                out.append((vv, _DUR[vv]))
+                i += 2
+            else:
+                # Inherent 'a' vowel in Tamil uyirmei
+                out.append(("AA", _DUR["AA"] * 0.82))
+                i += 1
+            continue
+        if ch in _TAMIL_VOWEL_SIGNS or ch == _TAMIL_PULLI:
             i += 1
             continue
 
@@ -262,6 +324,7 @@ class VisemeStream:
                 self._carry = 1.0          # queue empty — hold the last shape
 
             t_open, t_wide, closure = VISEMES.get(self._cur[0], VISEMES["REST"])
+            vtag = self._cur[0]
             if self._q or self._cur[0] != "REST":
                 # Text leads the shape; the audio keeps it honest so a bad
                 # transcript alignment still tracks the real voice.
@@ -270,6 +333,7 @@ class VisemeStream:
             else:
                 o, w = a_open, a_wide
                 closure = 0.0
+                vtag = ""
             o *= 1.0 - closure
-            out.append((level, max(0.0, min(1.0, o)), max(-1.0, min(1.0, w))))
+            out.append((level, max(0.0, min(1.0, o)), max(-1.0, min(1.0, w)), closure, vtag))
         return out

@@ -117,8 +117,12 @@ def _broadcast_dashboard_breach(reason: str, photo_name: str) -> None:
 
 
 def _speak_alert(player=None) -> None:
-    """Speak the imposing Ultron intruder warning."""
-    warning = "You are interfering with things you cannot begin to understand. Step away from this workstation, or I will deal with you myself."
+    """Speak the imposing Ultron intruder warning in the active response language."""
+    try:
+        from core.language_manager import get_system_msg
+        warning = get_system_msg("sentry_warning")
+    except Exception:
+        warning = "You are interfering with things you cannot begin to understand. Step away from this workstation, or I will deal with you myself."
     if player and hasattr(player, "speak"):
         try:
             threading.Thread(target=lambda: player.speak(warning), daemon=True).start()
@@ -126,13 +130,12 @@ def _speak_alert(player=None) -> None:
         except Exception:
             pass
 
-    # Direct EdgeTTS fallback
+    # Centralized single-voice manager (never bypasses selected voice or falls back to SAPI5)
     try:
-        from core.tts import create_tts_player
-        p = create_tts_player({"tts_engine": "edgetts"})
-        threading.Thread(target=lambda: p.speak(warning), daemon=True).start()
+        from core.voice_manager import get_voice_manager
+        get_voice_manager().enqueue(warning)
     except Exception as e:
-        print(f"[Sentry] TTS speech warning error: {e}")
+        print(f"[Sentry] Unified voice warning error: {e}")
 
 
 # ── Surveillance Worker ─────────────────────────────────────────────────────

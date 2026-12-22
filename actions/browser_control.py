@@ -947,12 +947,41 @@ def browser_control(
 
     if action == "close_all":
         result = _registry.close_all()
+        if _OS == "Windows" and (not browser or "chrome" in browser):
+            from core.app_registry import close_application
+            result = close_application("chrome", force=bool(params.get("force", False)))
         _log(player, result)
         return result
 
     if action == "close":
-        target = browser or _registry._active_browser
-        result = _registry.close_one(target) if target else "No browser specified."
+        target = browser or _registry._active_browser or "chrome"
+        if _registry.has(target):
+            result = _registry.close_one(target)
+        elif _OS == "Windows":
+            from core.app_registry import close_application
+            result = close_application(target, force=bool(params.get("force", False)))
+        else:
+            result = _registry.close_one(target)
+        _log(player, result)
+        return result
+
+    # ── Native Windows Chrome tab management (works on real Chrome windows!) ──
+    if _OS == "Windows" and not _registry.has(browser) and action in (
+        "close_tab", "close_all_tabs", "close_website", "next_tab", "prev_tab",
+        "previous_tab", "reload", "refresh", "list_tabs",
+    ):
+        from core.app_registry import chrome_tab_action, OFFICIAL_WEBSITES
+        norm_act = "prev_tab" if action == "previous_tab" else ("reload" if action == "refresh" else action)
+        site_name = str(params.get("site") or params.get("website") or params.get("query") or params.get("url") or "").strip()
+        title_pats: tuple[str, ...] = ()
+        if site_name.lower() in OFFICIAL_WEBSITES:
+            title_pats = tuple(OFFICIAL_WEBSITES[site_name.lower()]["title_patterns"])
+        result = chrome_tab_action(
+            norm_act,
+            url=params.get("url", ""),
+            website_name=site_name,
+            title_patterns=title_pats,
+        )
         _log(player, result)
         return result
 
@@ -985,9 +1014,31 @@ def browser_control(
                                           _SEARCH_ENGINES["google"])
             nav_url = base + params.get("query", "").replace(" ", "+")
         else:
-            nav_url = params.get("url", "").strip()
+            raw_url = params.get("url", "").strip()
+            # Resolve official website names directly (no arbitrary search ads!)
+            if _OS == "Windows" and raw_url:
+                from core.app_registry import OFFICIAL_WEBSITES, open_website_in_chrome
+                low_u = raw_url.lower()
+                if low_u in OFFICIAL_WEBSITES:
+                    spec = OFFICIAL_WEBSITES[low_u]
+                    ok, result = open_website_in_chrome(
+                        str(spec["url"]),
+                        tuple(spec["title_patterns"]),
+                        str(spec["display_name"]),
+                    )
+                    if ok:
+                        _registry.note_native_url(str(spec["url"]))
+                    _log(player, result)
+                    return result
+            nav_url = raw_url
 
-        result = _open_native(nav_url, browser)
+        if _OS == "Windows" and action == "new_tab" and not nav_url:
+            from core.app_registry import chrome_tab_action
+            result = chrome_tab_action("new_tab")
+            _log(player, result)
+            return result
+
+        result = _open_native(nav_url, browser or ("chrome" if _OS == "Windows" else None))
         if result.startswith("Opened") and nav_url:
             _registry.note_native_url(_normalize_url(nav_url))
         _log(player, result)
@@ -1069,7 +1120,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "go_to | search | click | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | press | new_tab | close_tab | screenshot | back | forward | reload | switch | list_browsers | close | close_all"
+                "description": "go_to | search | click | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | press | new_tab | close_tab | close_website | close_all_tabs | next_tab | prev_tab | reload | list_tabs | screenshot | back | forward | reload | switch | list_browsers | close | close_all"
             },
             "browser": {
                 "type": "STRING",

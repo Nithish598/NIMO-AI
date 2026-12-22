@@ -1,6 +1,25 @@
 import json
+import os
 import sys
 from pathlib import Path
+
+_ENV_LOADED = False
+
+
+def _load_env_once() -> None:
+    """Safely load local .env files once without overriding real OS environment variables."""
+    global _ENV_LOADED
+    if _ENV_LOADED:
+        return
+    _ENV_LOADED = True
+    try:
+        from dotenv import load_dotenv
+        for env_path in (BASE_DIR / ".env", BASE_DIR.parent / ".env"):
+            if env_path.exists():
+                load_dotenv(env_path, override=False)
+    except Exception:
+        pass
+
 
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -194,6 +213,13 @@ def save_telegram_config(token: str, chat_id: str = "", enabled: bool = True) ->
 
 # ── Assistant voice & speech options ─────────────────────────────────────────
 VOICE_OPTIONS = {
+    "Leda (Kawaii)": {
+        "label": "Leda (Cute Youthful Kawaii)",
+        "edge_voice": "ta-IN-PallaviNeural",
+        "live_voice": "Leda",
+        "pitch": "+0Hz",
+        "desc": "Soft, youthful, bright, sweet & naturally expressive Gemini Live voice for Kawaii ULTRON",
+    },
     "Ultron": {
         "label": "Ultron (James Spader MCU)",
         "edge_voice": "en-US-ChristopherNeural",
@@ -264,12 +290,28 @@ VOICE_OPTIONS = {
         "pitch": "+0Hz",
         "desc": "Natural, articulate, modern assistant",
     },
+    "Ultron (Tamil)": {
+        "label": "Ultron Tamil (வள்ளுவர் - Command Male)",
+        "edge_voice": "ta-IN-ValluvarNeural",
+        "live_voice": "Charon",
+        "pitch": "-12Hz",
+        "desc": "Authoritative Tamil neural voice with Ultron cadence",
+    },
+    "FRIDAY (Tamil)": {
+        "label": "FRIDAY Tamil (பல்லவி - AI Female)",
+        "edge_voice": "ta-IN-PallaviNeural",
+        "live_voice": "Kore",
+        "pitch": "+0Hz",
+        "desc": "Clear, natural Tamil neural female voice",
+    },
 }
 
 AVAILABLE_VOICES = list(VOICE_OPTIONS.keys())
-DEFAULT_VOICE    = "Ultron"
+DEFAULT_VOICE    = "Leda (Kawaii)"
 
 _LEGACY_VOICES = {
+    "leda": "Leda (Kawaii)",
+    "kawaii": "Leda (Kawaii)",
     "charon": "Ultron",
     "puck": "Vision",
     "fenrir": "Apex",
@@ -324,8 +366,8 @@ def get_live_voice(voice_name: str | None = None) -> str:
 
 
 def get_voice_rate() -> str:
-    """Return the configured speech rate (default '+15%' for brisk authoritative delivery)."""
-    return load_api_keys().get("voice_rate", "+15%")
+    """Return the configured speech rate (default '+0%' for natural conversational pacing)."""
+    return load_api_keys().get("voice_rate", "+0%")
 
 
 def save_voice_rate(rate: str) -> None:
@@ -338,7 +380,7 @@ def get_voice_pitch(voice_name: str | None = None) -> str:
     if v.lower() in _LEGACY_VOICES:
         v = _LEGACY_VOICES[v.lower()]
     entry = VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE])
-    return load_api_keys().get("voice_pitch") or entry.get("pitch", "-18Hz")
+    return load_api_keys().get("voice_pitch") or entry.get("pitch", "+0Hz")
 
 
 def save_voice_pitch(pitch: str) -> None:
@@ -346,8 +388,8 @@ def save_voice_pitch(pitch: str) -> None:
 
 
 def get_ultron_voice_warp() -> bool:
-    """Return whether the MCU robotic metallic vocoder filter is active (default True)."""
-    return bool(load_api_keys().get("ultron_voice_warp", True))
+    """Return whether the legacy metallic vocoder filter is active (default False for natural Kawaii voice)."""
+    return bool(load_api_keys().get("ultron_voice_warp", False))
 
 
 def save_ultron_voice_warp(enabled: bool) -> None:
@@ -370,6 +412,200 @@ def save_voice_warp_intensity(intensity: float) -> None:
     _save_flag("voice_warp_intensity", clamped)
 
 
+# ── Primary Voice Configuration (Gemini Voice Design 2 + ElevenLabs Fallback) ─
+DEFAULT_TTS_BACKEND = "gemini_tts"
+DEFAULT_GEMINI_TTS_VOICE_ID = "voice_mznpkpibx47j"
+DEFAULT_GEMINI_TTS_MODEL_ID = "models/gemini-3.8-flash-tts"
+DEFAULT_GEMINI_TTS_FALLBACK_MODEL_ID = "models/gemini-3.8-flash-lite-tts"
+_VALID_TTS_BACKENDS = ("gemini_tts", "elevenlabs", "gemini_live", "edgetts")
+
+DEFAULT_ELEVENLABS_VOICE_ID = "NVKYqXqaAutNSnFBtuk6"
+DEFAULT_ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
+DEFAULT_ELEVENLABS_VOICE_SETTINGS = {
+    "stability": 0.45,
+    "similarity_boost": 0.85,
+    "style": 0.25,
+    "use_speaker_boost": True,
+}
+
+
+def get_speak_pre_action_announcements() -> bool:
+    """Whether pre-action status messages ('ஒரு நிமிடம்...', 'WhatsApp திறக்கிறேன்...', 'Searching...') are spoken.
+
+    Default False: pre-action status messages are displayed as TEXT ONLY and never sent to ElevenLabs.
+    """
+    return bool(load_api_keys().get("speak_pre_action_announcements", False))
+
+
+def save_speak_pre_action_announcements(enabled: bool) -> None:
+    _save_flag("speak_pre_action_announcements", bool(enabled))
+
+
+def _read_windows_env_var(name: str) -> str:
+    """Read a User/Machine Windows registry environment variable (picks up `setx` immediately)."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+        locations = (
+            (winreg.HKEY_CURRENT_USER, r"Environment"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        )
+        for root, subkey in locations:
+            try:
+                with winreg.OpenKey(root, subkey) as key:
+                    val, _ = winreg.QueryValueEx(key, name)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def get_elevenlabs_api_key() -> str:
+    """Read ElevenLabs API key strictly from environment variables (or local .env).
+
+    SECURITY: Never hardcoded in source code and never written to config/api_keys.json.
+    """
+    _load_env_once()
+    key = (os.environ.get("ELEVENLABS_API_KEY") or "").strip()
+    if key:
+        return key
+    reg_key = _read_windows_env_var("ELEVENLABS_API_KEY")
+    if reg_key:
+        os.environ["ELEVENLABS_API_KEY"] = reg_key
+        return reg_key
+    return ""
+
+
+def get_tts_backend() -> str:
+    """Return active primary speech backend ('gemini_tts', 'elevenlabs', 'gemini_live', or 'edgetts')."""
+    _load_env_once()
+    env_backend = (os.environ.get("ULTRON_TTS_BACKEND") or "").strip().lower()
+    if env_backend in _VALID_TTS_BACKENDS:
+        return env_backend
+    val = str(load_api_keys().get("tts_backend", DEFAULT_TTS_BACKEND) or DEFAULT_TTS_BACKEND).strip().lower()
+    if val in _VALID_TTS_BACKENDS:
+        return val
+    return DEFAULT_TTS_BACKEND
+
+
+def save_tts_backend(backend: str) -> None:
+    b = str(backend or DEFAULT_TTS_BACKEND).strip().lower()
+    if b not in _VALID_TTS_BACKENDS:
+        b = DEFAULT_TTS_BACKEND
+    _save_flag("tts_backend", b)
+
+
+def is_gemini_tts_primary() -> bool:
+    """Return True when Gemini Voice Design (voice_mznpkpibx47j) is ULTRON's primary voice backend."""
+    return get_tts_backend() == "gemini_tts"
+
+
+def is_elevenlabs_primary() -> bool:
+    """Return True when ElevenLabs is ULTRON's configured primary voice backend."""
+    return get_tts_backend() == "elevenlabs"
+
+
+def is_external_tts_primary() -> bool:
+    """Return True when ULTRON speaks via an external single-voice TTS engine (Gemini Voice Design or ElevenLabs)
+    rather than Gemini Live's built-in audio output."""
+    return get_tts_backend() in ("gemini_tts", "elevenlabs")
+
+
+def get_gemini_tts_voice_id() -> str:
+    """Return the configured Gemini Voice Design ID (defaults to Design 2: voice_mznpkpibx47j)."""
+    _load_env_once()
+    env_vid = (os.environ.get("GEMINI_TTS_VOICE_ID") or "").strip()
+    if env_vid:
+        return env_vid
+    cfg_vid = str(load_api_keys().get("gemini_tts_voice_id", "") or "").strip()
+    return cfg_vid or DEFAULT_GEMINI_TTS_VOICE_ID
+
+
+def save_gemini_tts_voice_id(voice_id: str) -> None:
+    vid = (voice_id or "").strip() or DEFAULT_GEMINI_TTS_VOICE_ID
+    _save_flag("gemini_tts_voice_id", vid)
+
+
+def get_gemini_tts_model_id() -> str:
+    """Return the configured Gemini Custom TTS synthesis model (defaults to models/gemini-3.8-flash-tts)."""
+    _load_env_once()
+    env_mid = (os.environ.get("GEMINI_TTS_MODEL_ID") or "").strip()
+    if env_mid:
+        return env_mid
+    cfg_mid = str(load_api_keys().get("gemini_tts_model_id", "") or "").strip()
+    return cfg_mid or DEFAULT_GEMINI_TTS_MODEL_ID
+
+
+def save_gemini_tts_model_id(model_id: str) -> None:
+    mid = (model_id or "").strip() or DEFAULT_GEMINI_TTS_MODEL_ID
+    _save_flag("gemini_tts_model_id", mid)
+
+
+def get_gemini_tts_fallback_model_id() -> str:
+    """Return same-voice fallback Gemini TTS model (models/gemini-3.8-flash-lite-tts)."""
+    _load_env_once()
+    env_fb = (os.environ.get("GEMINI_TTS_FALLBACK_MODEL_ID") or "").strip()
+    if env_fb:
+        return env_fb
+    cfg_fb = str(load_api_keys().get("gemini_tts_fallback_model_id", "") or "").strip()
+    return cfg_fb or DEFAULT_GEMINI_TTS_FALLBACK_MODEL_ID
+
+
+def get_elevenlabs_voice_id() -> str:
+    """Return the configured ElevenLabs Voice ID (defaults to NVKYqXqaAutNSnFBtuk6)."""
+    _load_env_once()
+    env_vid = (os.environ.get("ELEVENLABS_VOICE_ID") or "").strip()
+    if env_vid:
+        return env_vid
+    cfg_vid = str(load_api_keys().get("elevenlabs_voice_id", "") or "").strip()
+    return cfg_vid or DEFAULT_ELEVENLABS_VOICE_ID
+
+
+def save_elevenlabs_voice_id(voice_id: str) -> None:
+    vid = (voice_id or "").strip() or DEFAULT_ELEVENLABS_VOICE_ID
+    _save_flag("elevenlabs_voice_id", vid)
+
+
+def get_elevenlabs_model_id() -> str:
+    """Return the configured ElevenLabs TTS model ID (multilingual Tamil/Tanglish/English)."""
+    _load_env_once()
+    env_mid = (os.environ.get("ELEVENLABS_MODEL_ID") or "").strip()
+    if env_mid:
+        return env_mid
+    cfg_mid = str(load_api_keys().get("elevenlabs_model_id", "") or "").strip()
+    return cfg_mid or DEFAULT_ELEVENLABS_MODEL_ID
+
+
+def save_elevenlabs_model_id(model_id: str) -> None:
+    mid = (model_id or "").strip() or DEFAULT_ELEVENLABS_MODEL_ID
+    _save_flag("elevenlabs_model_id", mid)
+
+
+def get_elevenlabs_voice_settings() -> dict:
+    """Return tuned ElevenLabs voice_settings for expressive, natural Tamil/Tanglish/English."""
+    saved = load_api_keys().get("elevenlabs_voice_settings")
+    merged = dict(DEFAULT_ELEVENLABS_VOICE_SETTINGS)
+    if isinstance(saved, dict):
+        merged.update(saved)
+
+    def _clamp(val, default):
+        try:
+            return max(0.0, min(1.0, float(val)))
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "stability": _clamp(merged.get("stability"), 0.45),
+        "similarity_boost": _clamp(merged.get("similarity_boost"), 0.85),
+        "style": _clamp(merged.get("style"), 0.25),
+        "use_speaker_boost": bool(merged.get("use_speaker_boost", True)),
+    }
+
+
 def get_wake_word_enabled() -> bool:
     """Whether local wake-word gating is on (assistant sleeps until 'Hey Jarvis')."""
     return load_api_keys().get("wake_word_enabled", False)
@@ -385,6 +621,56 @@ def save_wake_word_enabled(enabled: bool) -> None:
             data = {}
     data["wake_word_enabled"] = bool(enabled)
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+DEFAULT_AUTO_SLEEP_TIMEOUT: float = 10.0
+
+
+def get_auto_sleep_enabled() -> bool:
+    """Whether the Kawaii companion automatically enters sleeping animation after inactivity (default True)."""
+    return bool(load_api_keys().get("auto_sleep_enabled", True))
+
+
+def save_auto_sleep_enabled(enabled: bool) -> None:
+    _save_flag("auto_sleep_enabled", bool(enabled))
+
+
+def get_auto_sleep_timeout() -> float:
+    """Inactivity seconds before the Kawaii companion smoothly enters sleeping mode (default 10.0s)."""
+    try:
+        raw = load_api_keys().get("auto_sleep_timeout", DEFAULT_AUTO_SLEEP_TIMEOUT)
+        val = float(DEFAULT_AUTO_SLEEP_TIMEOUT if raw is None else raw)
+    except (TypeError, ValueError):
+        val = DEFAULT_AUTO_SLEEP_TIMEOUT
+    return max(3.0, min(3600.0, val))
+
+
+def save_auto_sleep_timeout(seconds: float) -> None:
+    try:
+        val = max(3.0, min(3600.0, float(seconds)))
+    except (TypeError, ValueError):
+        val = DEFAULT_AUTO_SLEEP_TIMEOUT
+    _save_flag("auto_sleep_timeout", round(val, 2))
+
+
+def get_ui_theme() -> str:
+    """Return minimalist glass UI theme ('dark' or 'light', default 'dark')."""
+    v = str(load_api_keys().get("ui_theme", "dark") or "dark").strip().lower()
+    return "light" if v == "light" else "dark"
+
+
+def save_ui_theme(theme: str) -> None:
+    t = "light" if str(theme or "").strip().lower() == "light" else "dark"
+    _save_flag("ui_theme", t)
+
+
+def get_memory_enabled() -> bool:
+    """Whether persistent long-term memory is active (default True)."""
+    return bool(load_api_keys().get("memory_enabled", True))
+
+
+def save_memory_enabled(enabled: bool) -> None:
+    _save_flag("memory_enabled", bool(enabled))
 
 
 def get_push_to_talk_enabled() -> bool:
@@ -460,12 +746,12 @@ def get_turn_tuning() -> dict:
             return default
 
     return {
-        "enabled":    bool(cfg.get("enabled", False)),
-        "silence_ms": _int("silence_ms", 550, 200, 3000),
-        "prefix_ms":  _int("prefix_ms", 150, 0, 1000),
-        # "high" = quicker to decide speech has ended.
+        "enabled":    bool(cfg.get("enabled", True)),
+        "silence_ms": _int("silence_ms", 700, 200, 3000),
+        "prefix_ms":  _int("prefix_ms", 300, 0, 1000),
+        # "high" = quicker to detect speech start and end.
         "end_sensitivity":   str(cfg.get("end_sensitivity", "high")).lower(),
-        "start_sensitivity": str(cfg.get("start_sensitivity", "default")).lower(),
+        "start_sensitivity": str(cfg.get("start_sensitivity", "high")).lower(),
     }
 
 
@@ -494,11 +780,81 @@ def get_proactive_audio_enabled() -> bool:
     sentence as not addressed to it, and only changing its mind once the next
     one arrives.
     """
-    return bool(load_api_keys().get("proactive_audio", True))
+    return bool(load_api_keys().get("proactive_audio", False))
 
 
 def save_proactive_audio_enabled(enabled: bool) -> None:
     _save_flag("proactive_audio", enabled)
+
+
+def get_mic_gain() -> float:
+    """Return software microphone preamp multiplier (default 2.5, clamped 0.5–8.0)."""
+    try:
+        val = float(load_api_keys().get("mic_gain", 2.5))
+    except (TypeError, ValueError):
+        val = 2.5
+    return max(0.5, min(8.0, val))
+
+
+def save_mic_gain(gain: float) -> None:
+    try:
+        clamped = max(0.5, min(8.0, float(gain)))
+    except (TypeError, ValueError):
+        clamped = 2.5
+    _save_flag("mic_gain", clamped)
+
+
+def get_gesture_config() -> dict:
+    """Return tunable settings for Project Minority MediaPipe hand/cursor control."""
+    cfg = load_api_keys().get("gesture_config")
+    cfg = cfg if isinstance(cfg, dict) else {}
+
+    def _flt(key: str, default: float, lo: float, hi: float) -> float:
+        try:
+            return max(lo, min(hi, float(cfg.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "cursor_speed":       _flt("cursor_speed", 1.15, 0.3, 2.5),
+        "smoothing_strength": _flt("smoothing_strength", 0.25, 0.0, 1.0),
+        "min_cutoff":         _flt("min_cutoff", 0.85, 0.1, 5.0),
+        "beta":               _flt("beta", 20.0, 0.0, 40.0),
+        "d_cutoff":           _flt("d_cutoff", 0.7, 0.1, 10.0),
+        "deadzone_enter_px":  _flt("deadzone_enter_px", 3.0, 0.5, 20.0),
+        "deadzone_exit_px":   _flt("deadzone_exit_px", 6.0, 1.0, 35.0),
+        "outlier_jump_norm":  _flt("outlier_jump_norm", 0.065, 0.02, 0.40),
+        "max_jump_norm":      _flt("max_jump_norm", 0.35, 0.05, 1.0),
+        "roi_x_min":          _flt("roi_x_min", 0.16, 0.02, 0.45),
+        "roi_x_max":          _flt("roi_x_max", 0.84, 0.55, 0.98),
+        "roi_y_min":          _flt("roi_y_min", 0.16, 0.02, 0.45),
+        "roi_y_max":          _flt("roi_y_max", 0.80, 0.50, 0.98),
+        "dwell_time_s":       _flt("dwell_time_s", 1.0, 0.4, 5.0),
+        "dwell_settle_s":     _flt("dwell_settle_s", 0.10, 0.0, 0.5),
+        "dwell_radius_px":    _flt("dwell_radius_px", 26.0, 8.0, 80.0),
+        "dwell_rearm_px":     _flt("dwell_rearm_px", 42.0, 15.0, 140.0),
+        "dwell_cooldown_s":   _flt("dwell_cooldown_s", 0.55, 0.1, 3.0),
+        "scroll_speed":       _flt("scroll_speed", 42.0, 5.0, 120.0),
+        "gesture_cooldown":   _flt("gesture_cooldown", 1.2, 0.3, 5.0),
+        "debug_overlay":      bool(cfg.get("debug_overlay", True)),
+        "camera_index":       int(load_api_keys().get("camera_index", 0) or 0),
+    }
+
+
+def save_gesture_config(values: dict) -> None:
+    """Merge gesture/cursor settings into api_keys.json['gesture_config']."""
+    ensure_config_dir()
+    data: dict = {}
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    cur = data.get("gesture_config")
+    cur = dict(cur) if isinstance(cur, dict) else {}
+    cur.update(values or {})
+    data["gesture_config"] = cur
+    CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 
 MEDIA_RESOLUTIONS = ("default", "low", "medium", "high")
@@ -587,6 +943,185 @@ def get_output_device() -> str:
 
 def save_output_device(name: str) -> None:
     _patch_config(output_device=(name or "").strip())
+
+
+# ── Persistent Response Language Lock (Tamil-first default) ──────────────────
+
+DEFAULT_RESPONSE_LANGUAGE = "ta"
+
+SUPPORTED_RESPONSE_LANGUAGES: dict[str, dict[str, str]] = {
+    "ta": {
+        "code": "ta-IN",
+        "name": "Tamil",
+        "native_name": "தமிழ்",
+        "edge_voice_male": "ta-IN-ValluvarNeural",
+        "edge_voice_female": "ta-IN-PallaviNeural",
+        "stt_code": "ta-IN",
+    },
+    "en": {
+        "code": "en-IN",
+        "name": "English",
+        "native_name": "English",
+        "edge_voice_male": "en-US-AndrewNeural",
+        "edge_voice_female": "en-US-AriaNeural",
+        "stt_code": "en-IN",
+    },
+    "hi": {
+        "code": "hi-IN",
+        "name": "Hindi",
+        "native_name": "हिन्दी",
+        "edge_voice_male": "hi-IN-MadhurNeural",
+        "edge_voice_female": "hi-IN-SwaraNeural",
+        "stt_code": "hi-IN",
+    },
+    "te": {
+        "code": "te-IN",
+        "name": "Telugu",
+        "native_name": "తెలుగు",
+        "edge_voice_male": "te-IN-MohanNeural",
+        "edge_voice_female": "te-IN-ShrutiNeural",
+        "stt_code": "te-IN",
+    },
+}
+
+_LANGUAGE_ALIASES: dict[str, str] = {
+    "ta": "ta",
+    "ta-in": "ta",
+    "ta_in": "ta",
+    "tamil": "ta",
+    "தமிழ்": "ta",
+    "தமிழ": "ta",
+    "tamizh": "ta",
+    "en": "en",
+    "en-in": "en",
+    "en_in": "en",
+    "en-us": "en",
+    "en_us": "en",
+    "en-gb": "en",
+    "english": "en",
+    "ஆங்கிலம்": "en",
+    "अंग्रेजी": "en",
+    "hi": "hi",
+    "hi-in": "hi",
+    "hi_in": "hi",
+    "hindi": "hi",
+    "hinglish": "hi",
+    "हिन्दी": "hi",
+    "हिंदी": "hi",
+    "இந்தி": "hi",
+    "te": "te",
+    "te-in": "te",
+    "te_in": "te",
+    "telugu": "te",
+    "తెలుగు": "te",
+    "தெலுங்கு": "te",
+}
+
+
+def normalize_response_language(lang: str | None) -> str | None:
+    """Normalize a language name/tag to canonical short code ('ta','en','hi','te'), or None."""
+    if not lang:
+        return None
+    raw = str(lang).strip().lower()
+    if raw in _LANGUAGE_ALIASES:
+        return _LANGUAGE_ALIASES[raw]
+    for alias, code in _LANGUAGE_ALIASES.items():
+        if alias and len(alias) > 2 and alias in raw:
+            return code
+    return None
+
+
+def get_response_language() -> str:
+    """Return the persisted active response language code (defaults permanently to 'ta')."""
+    cfg = load_api_keys()
+    raw = cfg.get("response_language")
+    norm = normalize_response_language(raw)
+    if norm:
+        return norm
+    return DEFAULT_RESPONSE_LANGUAGE
+
+
+def get_response_language_info(lang: str | None = None) -> dict[str, str]:
+    """Return full metadata dict for the specified or active response language."""
+    code = normalize_response_language(lang) or get_response_language()
+    info = dict(SUPPORTED_RESPONSE_LANGUAGES.get(code, SUPPORTED_RESPONSE_LANGUAGES[DEFAULT_RESPONSE_LANGUAGE]))
+    info["key"] = code
+    return info
+
+
+def ensure_default_response_language() -> str:
+    """Initialize 'response_language' to Tamil ('ta') in api_keys.json if missing or invalid."""
+    cfg = load_api_keys()
+    norm = normalize_response_language(cfg.get("response_language"))
+    if norm:
+        return norm
+    _patch_config(
+        response_language=DEFAULT_RESPONSE_LANGUAGE,
+        response_language_name=SUPPORTED_RESPONSE_LANGUAGES[DEFAULT_RESPONSE_LANGUAGE]["name"],
+        response_language_code=SUPPORTED_RESPONSE_LANGUAGES[DEFAULT_RESPONSE_LANGUAGE]["code"],
+    )
+    return DEFAULT_RESPONSE_LANGUAGE
+
+
+def save_response_language(lang: str) -> str:
+    """Persist an explicit response language selection and sync identity memory."""
+    norm = normalize_response_language(lang)
+    if not norm or norm not in SUPPORTED_RESPONSE_LANGUAGES:
+        raise ValueError(f"Unsupported response language: {lang!r}")
+    info = SUPPORTED_RESPONSE_LANGUAGES[norm]
+    _patch_config(
+        response_language=norm,
+        response_language_name=info["name"],
+        response_language_code=info["code"],
+    )
+    try:
+        from memory.memory_manager import update_memory
+        update_memory({
+            "identity": {
+                "language": {"value": info["name"]},
+                "language_preference": {"value": info["name"]},
+            }
+        })
+    except Exception:
+        pass
+    return norm
+
+
+def get_stt_min_confidence() -> float:
+    """Return minimum speech-recognition confidence threshold (default 0.48)."""
+    try:
+        val = float(load_api_keys().get("stt_min_confidence", 0.48))
+        return max(0.1, min(0.95, val))
+    except Exception:
+        return 0.48
+
+
+def save_stt_min_confidence(val: float) -> None:
+    _patch_config(stt_min_confidence=round(max(0.1, min(0.95, float(val))), 2))
+
+
+def get_whatsapp_confirm_before_send() -> bool:
+    """When True, show recipient + exact message preview on HUD and require confirmation (default False)."""
+    return bool(load_api_keys().get("whatsapp_confirm_before_send", False))
+
+
+def save_whatsapp_confirm_before_send(enabled: bool) -> None:
+    _save_flag("whatsapp_confirm_before_send", bool(enabled))
+
+
+def get_whatsapp_input_method() -> str:
+    """Preferred Unicode text-entry method for WhatsApp ('auto', 'win32_sendinput_unicode', 'clipboard_ctrl_v')."""
+    v = str(load_api_keys().get("whatsapp_input_method", "auto")).strip().lower()
+    if v in ("auto", "win32_sendinput_unicode", "clipboard_ctrl_v"):
+        return v
+    return "auto"
+
+
+def save_whatsapp_input_method(method: str) -> None:
+    m = str(method or "auto").strip().lower()
+    if m not in ("auto", "win32_sendinput_unicode", "clipboard_ctrl_v"):
+        m = "auto"
+    _save_flag("whatsapp_input_method", m)
 
 
 def get_plugin_enabled(plugin_name: str) -> bool:

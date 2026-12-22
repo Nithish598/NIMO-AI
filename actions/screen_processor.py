@@ -155,21 +155,35 @@ def _capture_camera() -> tuple[bytes, str]:
     if not _CV2:
         raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
 
-    index   = _get_camera_index()
-    backend = _cv2_backend()
-    cap     = cv2.VideoCapture(index, backend)
+    frame = None
+    try:
+        from actions.gesture_control import get_latest_frame, is_gesture_running
+        if is_gesture_running():
+            import time as _t
+            for _ in range(130):
+                frame = get_latest_frame(max_age_s=1.0)
+                if frame is not None or not is_gesture_running():
+                    break
+                _t.sleep(0.1)
+    except Exception:
+        frame = None
 
-    if not cap.isOpened():
-        raise RuntimeError(f"Camera index {index} could not be opened.")
+    if frame is None:
+        index   = _get_camera_index()
+        backend = _cv2_backend()
+        cap     = cv2.VideoCapture(index, backend)
 
-    for _ in range(10):
-        cap.read()
+        if not cap.isOpened():
+            raise RuntimeError(f"Camera index {index} could not be opened.")
 
-    ret, frame = cap.read()
-    cap.release()
+        for _ in range(10):
+            cap.read()
 
-    if not ret or frame is None:
-        raise RuntimeError("Camera returned no frame.")
+        ret, frame = cap.read()
+        cap.release()
+
+        if not ret or frame is None:
+            raise RuntimeError("Camera returned no frame.")
 
     if _PIL:
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -215,10 +229,20 @@ def screen_mind_read(
     except Exception:
         pass
 
-    # 1. Grab screen frame
+    # 0. Primary structured Win32 process/window/dialog recognition (Module 15)
+    win_context = ""
+    try:
+        from core.app_registry import format_window_snapshot
+        win_context = format_window_snapshot()
+    except Exception:
+        win_context = ""
+
+    # 1. Grab screen frame (supplementary visual context)
     try:
         img_bytes, mime = _capture_screen()
     except Exception as e:
+        if win_context:
+            return f"Win32 Window Context:\n{win_context}\n\n(Optical screen capture fault: {e})"
         return f"Optical screen capture fault: {e}"
 
     directive = prompt.strip() or (
@@ -229,6 +253,11 @@ def screen_mind_read(
         "If it is a document, article, or dashboard, deliver a high-value executive intelligence briefing. "
         "Adopt James Spader's chilling, authoritative Ultron persona."
     )
+    if win_context:
+        directive = (
+            f"PRIMARY WIN32 PROCESS/WINDOW/DIALOG STATE (authoritative — do not claim an app isn't running if listed here):\n"
+            f"{win_context}\n\nUSER DIRECTIVE:\n{directive}"
+        )
 
     # 2. Multimodal AI Vision
     analysis = ""
