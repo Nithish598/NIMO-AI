@@ -211,128 +211,99 @@ def save_telegram_config(token: str, chat_id: str = "", enabled: bool = True) ->
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 
-# ── Assistant voice & speech options ─────────────────────────────────────────
+# ── Official Gemini Live Prebuilt Voice Catalog (All 30 Verified on gemini-3.1-flash-live-preview) ──
+GEMINI_LIVE_VOICES: dict[str, dict[str, object]] = {
+    # Female Voices (14 verified)
+    "Leda": {"label": "Leda — Youthful • Cute Kawaii", "gender": "female", "style": "Youthful", "tags": ("youthful", "soft", "kawaii"), "edge_voice": "ta-IN-PallaviNeural", "live_voice": "Leda", "pitch": "+0Hz", "desc": "Youthful, bright, sweet & expressive Gemini Live voice (default Kawaii ULTRON)"},
+    "Zephyr": {"label": "Zephyr — Bright • Cheerful", "gender": "female", "style": "Bright", "tags": ("youthful", "bright"), "edge_voice": "en-US-JennyNeural", "live_voice": "Zephyr", "pitch": "+0Hz", "desc": "Bright, airy, cheerful female Gemini Live voice"},
+    "Kore": {"label": "Kore — Firm • Clear AI", "gender": "female", "style": "Firm", "tags": ("firm", "clear"), "edge_voice": "en-US-AriaNeural", "live_voice": "Kore", "pitch": "+0Hz", "desc": "Firm, crisp, confident female Gemini Live voice"},
+    "Aoede": {"label": "Aoede — Breezy • Natural", "gender": "female", "style": "Breezy", "tags": ("breezy", "natural"), "edge_voice": "en-US-JennyNeural", "live_voice": "Aoede", "pitch": "+0Hz", "desc": "Breezy, articulate, conversational female Gemini Live voice"},
+    "Callirrhoe": {"label": "Callirrhoe — Easy-going • Relaxed", "gender": "female", "style": "Easy-going", "tags": ("relaxed", "soft"), "edge_voice": "en-US-JennyNeural", "live_voice": "Callirrhoe", "pitch": "+0Hz", "desc": "Easy-going, calm, relaxed female Gemini Live voice"},
+    "Autonoe": {"label": "Autonoe — Bright • Lively", "gender": "female", "style": "Bright", "tags": ("youthful", "bright"), "edge_voice": "en-US-AriaNeural", "live_voice": "Autonoe", "pitch": "+0Hz", "desc": "Bright, lively female Gemini Live voice"},
+    "Despina": {"label": "Despina — Smooth • Elegant", "gender": "female", "style": "Smooth", "tags": ("smooth", "soft"), "edge_voice": "en-US-AriaNeural", "live_voice": "Despina", "pitch": "+0Hz", "desc": "Smooth, polished female Gemini Live voice"},
+    "Erinome": {"label": "Erinome — Clear • Articulate", "gender": "female", "style": "Clear", "tags": ("clear",), "edge_voice": "en-US-AriaNeural", "live_voice": "Erinome", "pitch": "+0Hz", "desc": "Clear, articulate female Gemini Live voice"},
+    "Laomedeia": {"label": "Laomedeia — Upbeat • Energetic", "gender": "female", "style": "Upbeat", "tags": ("youthful", "upbeat"), "edge_voice": "en-US-JennyNeural", "live_voice": "Laomedeia", "pitch": "+0Hz", "desc": "Upbeat, energetic female Gemini Live voice"},
+    "Achernar": {"label": "Achernar — Soft • Gentle", "gender": "female", "style": "Soft", "tags": ("soft",), "edge_voice": "ta-IN-PallaviNeural", "live_voice": "Achernar", "pitch": "+0Hz", "desc": "Soft, gentle, soothing female Gemini Live voice"},
+    "Gacrux": {"label": "Gacrux — Mature • Poised", "gender": "female", "style": "Mature", "tags": ("mature",), "edge_voice": "en-US-AriaNeural", "live_voice": "Gacrux", "pitch": "+0Hz", "desc": "Mature, composed, poised female Gemini Live voice"},
+    "Pulcherrima": {"label": "Pulcherrima — Forward • Expressive", "gender": "female", "style": "Forward", "tags": ("expressive",), "edge_voice": "en-US-AriaNeural", "live_voice": "Pulcherrima", "pitch": "+0Hz", "desc": "Forward, lively, expressive female Gemini Live voice"},
+    "Vindemiatrix": {"label": "Vindemiatrix — Gentle • Calm", "gender": "female", "style": "Gentle", "tags": ("soft", "gentle"), "edge_voice": "ta-IN-PallaviNeural", "live_voice": "Vindemiatrix", "pitch": "+0Hz", "desc": "Gentle, soft-spoken female Gemini Live voice"},
+    "Sulafat": {"label": "Sulafat — Warm • Friendly", "gender": "female", "style": "Warm", "tags": ("soft", "warm"), "edge_voice": "en-US-JennyNeural", "live_voice": "Sulafat", "pitch": "+0Hz", "desc": "Warm, friendly, welcoming female Gemini Live voice"},
+    # Male Voices (16 verified)
+    "Charon": {"label": "Charon — Informative • Deep Male", "gender": "male", "style": "Informative", "tags": ("mature", "informative"), "edge_voice": "en-US-ChristopherNeural", "live_voice": "Charon", "pitch": "+0Hz", "desc": "Deep, informative, authoritative male Gemini Live voice"},
+    "Puck": {"label": "Puck — Upbeat • Youthful Male", "gender": "male", "style": "Upbeat", "tags": ("youthful", "upbeat"), "edge_voice": "en-GB-RyanNeural", "live_voice": "Puck", "pitch": "+0Hz", "desc": "Upbeat, bright, youthful male Gemini Live voice"},
+    "Fenrir": {"label": "Fenrir — Excitable • Energetic", "gender": "male", "style": "Excitable", "tags": ("energetic",), "edge_voice": "en-US-GuyNeural", "live_voice": "Fenrir", "pitch": "+0Hz", "desc": "Excitable, assertive, dynamic male Gemini Live voice"},
+    "Orus": {"label": "Orus — Firm • Confident", "gender": "male", "style": "Firm", "tags": ("firm", "mature"), "edge_voice": "en-US-AndrewNeural", "live_voice": "Orus", "pitch": "+0Hz", "desc": "Firm, steady, confident male Gemini Live voice"},
+    "Enceladus": {"label": "Enceladus — Breathy • Soft Male", "gender": "male", "style": "Breathy", "tags": ("soft",), "edge_voice": "en-US-BrianNeural", "live_voice": "Enceladus", "pitch": "+0Hz", "desc": "Breathy, gentle, soft-spoken male Gemini Live voice"},
+    "Iapetus": {"label": "Iapetus — Clear • Crisp", "gender": "male", "style": "Clear", "tags": ("clear",), "edge_voice": "en-US-BrianNeural", "live_voice": "Iapetus", "pitch": "+0Hz", "desc": "Clear, crisp, studio-style male Gemini Live voice"},
+    "Umbriel": {"label": "Umbriel — Easy-going • Relaxed", "gender": "male", "style": "Easy-going", "tags": ("relaxed",), "edge_voice": "en-US-BrianNeural", "live_voice": "Umbriel", "pitch": "+0Hz", "desc": "Easy-going, calm, relaxed male Gemini Live voice"},
+    "Algieba": {"label": "Algieba — Smooth • Warm", "gender": "male", "style": "Smooth", "tags": ("smooth", "soft"), "edge_voice": "en-US-AndrewNeural", "live_voice": "Algieba", "pitch": "+0Hz", "desc": "Smooth, rich, warm male Gemini Live voice"},
+    "Algenib": {"label": "Algenib — Gravelly • Mature", "gender": "male", "style": "Gravelly", "tags": ("mature", "gravelly"), "edge_voice": "en-US-ChristopherNeural", "live_voice": "Algenib", "pitch": "+0Hz", "desc": "Gravelly, textured, mature male Gemini Live voice"},
+    "Rasalgethi": {"label": "Rasalgethi — Informative • Measured", "gender": "male", "style": "Informative", "tags": ("mature", "informative"), "edge_voice": "en-US-ChristopherNeural", "live_voice": "Rasalgethi", "pitch": "+0Hz", "desc": "Informative, measured, clear male Gemini Live voice"},
+    "Alnilam": {"label": "Alnilam — Firm • Strong", "gender": "male", "style": "Firm", "tags": ("firm",), "edge_voice": "en-US-GuyNeural", "live_voice": "Alnilam", "pitch": "+0Hz", "desc": "Firm, strong, decisive male Gemini Live voice"},
+    "Schedar": {"label": "Schedar — Even • Balanced", "gender": "male", "style": "Even", "tags": ("balanced",), "edge_voice": "en-US-BrianNeural", "live_voice": "Schedar", "pitch": "+0Hz", "desc": "Even, neutral, balanced male Gemini Live voice"},
+    "Achird": {"label": "Achird — Friendly • Warm", "gender": "male", "style": "Friendly", "tags": ("friendly", "warm"), "edge_voice": "en-IN-PrabhatNeural", "live_voice": "Achird", "pitch": "+0Hz", "desc": "Friendly, approachable, warm male Gemini Live voice"},
+    "Zubenelgenubi": {"label": "Zubenelgenubi — Casual • Natural", "gender": "male", "style": "Casual", "tags": ("casual",), "edge_voice": "en-US-BrianNeural", "live_voice": "Zubenelgenubi", "pitch": "+0Hz", "desc": "Casual, natural everyday male Gemini Live voice"},
+    "Sadachbia": {"label": "Sadachbia — Lively • Expressive", "gender": "male", "style": "Lively", "tags": ("youthful", "lively"), "edge_voice": "en-US-GuyNeural", "live_voice": "Sadachbia", "pitch": "+0Hz", "desc": "Lively, expressive male Gemini Live voice"},
+    "Sadaltager": {"label": "Sadaltager — Knowledgeable • Mature", "gender": "male", "style": "Knowledgeable", "tags": ("mature",), "edge_voice": "en-US-ChristopherNeural", "live_voice": "Sadaltager", "pitch": "+0Hz", "desc": "Knowledgeable, mature, articulate male Gemini Live voice"},
+}
+
 VOICE_OPTIONS = {
-    "Leda (Kawaii)": {
-        "label": "Leda (Cute Youthful Kawaii)",
-        "edge_voice": "ta-IN-PallaviNeural",
-        "live_voice": "Leda",
-        "pitch": "+0Hz",
-        "desc": "Soft, youthful, bright, sweet & naturally expressive Gemini Live voice for Kawaii ULTRON",
-    },
-    "Ultron": {
-        "label": "Ultron (James Spader MCU)",
-        "edge_voice": "en-US-ChristopherNeural",
-        "live_voice": "Charon",
-        "pitch": "-18Hz",
-        "desc": "Authentic James Spader MCU delivery with deep pitch drop & metallic vocoder",
-    },
-    "Ultron (Hindi)": {
-        "label": "Ultron Hindi (मधुर - Deep Cinematic)",
-        "edge_voice": "hi-IN-MadhurNeural",
-        "live_voice": "Charon",
-        "pitch": "-15Hz",
-        "desc": "Marvel Hindi Dub Ultron with deep pitch drop & metallic vocoder",
-    },
-    "Vision": {
-        "label": "Vision (British AI)",
-        "edge_voice": "en-GB-RyanNeural",
-        "live_voice": "Puck",
-        "pitch": "+0Hz",
-        "desc": "Articulate, sophisticated British intelligence",
-    },
-    "Apex": {
-        "label": "Apex (Resonant Commander)",
-        "edge_voice": "en-US-GuyNeural",
-        "live_voice": "Fenrir",
-        "pitch": "-10Hz",
-        "desc": "Crisp, assertive, resonant American male",
-    },
-    "Titan": {
-        "label": "Titan (Heavy Bass)",
-        "edge_voice": "en-US-AndrewNeural",
-        "live_voice": "Charon",
-        "pitch": "-15Hz",
-        "desc": "Deep, powerful, resonant presence",
-    },
-    "Prabhat": {
-        "label": "Prabhat (Indian Bilingual)",
-        "edge_voice": "en-IN-PrabhatNeural",
-        "live_voice": "Puck",
-        "pitch": "+0Hz",
-        "desc": "Smooth Indian English and Hindi bilingual specialist",
-    },
-    "Brian": {
-        "label": "Brian (Studio Core)",
-        "edge_voice": "en-US-BrianNeural",
-        "live_voice": "Puck",
-        "pitch": "+0Hz",
-        "desc": "Clean, precise, studio-grade assistant",
-    },
-    "FRIDAY": {
-        "label": "FRIDAY (Tactical AI)",
-        "edge_voice": "en-US-AriaNeural",
-        "live_voice": "Kore",
-        "pitch": "+0Hz",
-        "desc": "Sharp, futuristic, alert AI female",
-    },
-    "FRIDAY (Hindi)": {
-        "label": "FRIDAY Hindi (स्वरा - AI Female)",
-        "edge_voice": "hi-IN-SwaraNeural",
-        "live_voice": "Kore",
-        "pitch": "+0Hz",
-        "desc": "Articulate, natural Hindi & English female neural voice (Swara)",
-    },
-    "Nova": {
-        "label": "Nova (Sleek Synthetic)",
-        "edge_voice": "en-US-JennyNeural",
-        "live_voice": "Aoede",
-        "pitch": "+0Hz",
-        "desc": "Natural, articulate, modern assistant",
-    },
-    "Ultron (Tamil)": {
-        "label": "Ultron Tamil (வள்ளுவர் - Command Male)",
-        "edge_voice": "ta-IN-ValluvarNeural",
-        "live_voice": "Charon",
-        "pitch": "-12Hz",
-        "desc": "Authoritative Tamil neural voice with Ultron cadence",
-    },
-    "FRIDAY (Tamil)": {
-        "label": "FRIDAY Tamil (பல்லவி - AI Female)",
-        "edge_voice": "ta-IN-PallaviNeural",
-        "live_voice": "Kore",
-        "pitch": "+0Hz",
-        "desc": "Clear, natural Tamil neural female voice",
-    },
+    k: {
+        "label": str(v["label"]),
+        "gender": str(v["gender"]),
+        "style": str(v["style"]),
+        "tags": tuple(v.get("tags", ())),
+        "edge_voice": str(v["edge_voice"]),
+        "live_voice": str(v["live_voice"]),
+        "pitch": str(v["pitch"]),
+        "desc": str(v["desc"]),
+    }
+    for k, v in GEMINI_LIVE_VOICES.items()
 }
 
 AVAILABLE_VOICES = list(VOICE_OPTIONS.keys())
-DEFAULT_VOICE    = "Leda (Kawaii)"
+DEFAULT_VOICE    = "Leda"
 
 _LEGACY_VOICES = {
-    "leda": "Leda (Kawaii)",
-    "kawaii": "Leda (Kawaii)",
-    "charon": "Ultron",
-    "puck": "Vision",
-    "fenrir": "Apex",
-    "kore": "FRIDAY",
-    "aoede": "Nova",
-    "madhur": "Ultron (Hindi)",
-    "swara": "FRIDAY (Hindi)",
-    "prabhat": "Prabhat",
+    "leda (kawaii)": "Leda", "leda": "Leda", "kawaii": "Leda", "led": "Leda",
+    "ultron": "Charon", "ultron (hindi)": "Charon", "ultron (tamil)": "Charon",
+    "titan": "Charon", "charon": "Charon", "sharon": "Charon", "madhur": "Charon",
+    "vision": "Puck", "prabhat": "Puck", "puck": "Puck", "brian": "Iapetus",
+    "apex": "Fenrir", "fenrir": "Fenrir",
+    "friday": "Kore", "friday (hindi)": "Kore", "friday (tamil)": "Kore", "kore": "Kore", "swara": "Kore",
+    "nova": "Aoede", "aoede": "Aoede",
 }
+for _vk in GEMINI_LIVE_VOICES:
+    _LEGACY_VOICES[_vk.lower()] = _vk
+
+
+def normalize_voice_name(voice_name: str | None) -> str:
+    v = (voice_name or "").strip()
+    if not v:
+        return DEFAULT_VOICE
+    if v in VOICE_OPTIONS:
+        return v
+    return _LEGACY_VOICES.get(v.lower(), DEFAULT_VOICE)
+
+
+def get_gemini_live_voices_by_gender(gender: str) -> list[tuple[str, dict[str, object]]]:
+    g = (gender or "").strip().lower()
+    if g in ("male", "female"):
+        return [(k, v) for k, v in VOICE_OPTIONS.items() if str(v.get("gender", "")).lower() == g]
+    return list(VOICE_OPTIONS.items())
+
+
+def get_voice_gender(voice_name: str | None = None) -> str:
+    v = normalize_voice_name(voice_name or get_voice())
+    return str(VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE]).get("gender", "female"))
 
 
 def get_voice() -> str:
-    """Return the configured assistant voice name."""
-    v = (load_api_keys().get("voice_name") or DEFAULT_VOICE).strip()
-    if v.lower() in _LEGACY_VOICES:
-        return _LEGACY_VOICES[v.lower()]
-    return v if v in AVAILABLE_VOICES else DEFAULT_VOICE
+    raw = (load_api_keys().get("voice_name") or DEFAULT_VOICE).strip()
+    return normalize_voice_name(raw)
 
 
 def save_voice(voice_name: str) -> None:
-    """Persist the chosen assistant voice."""
     ensure_config_dir()
     data: dict = {}
     if CONFIG_FILE.exists():
@@ -340,29 +311,18 @@ def save_voice(voice_name: str) -> None:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             data = {}
-    v = (voice_name or "").strip()
-    if v.lower() in _LEGACY_VOICES:
-        v = _LEGACY_VOICES[v.lower()]
-    data["voice_name"] = v if v in AVAILABLE_VOICES else DEFAULT_VOICE
+    data["voice_name"] = normalize_voice_name(voice_name)
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 
 def get_edge_voice(voice_name: str | None = None) -> str:
-    """Return the EdgeTTS neural voice code for the specified (or active) voice."""
-    v = voice_name or get_voice()
-    if v.lower() in _LEGACY_VOICES:
-        v = _LEGACY_VOICES[v.lower()]
-    entry = VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE])
-    return entry["edge_voice"]
+    v = normalize_voice_name(voice_name or get_voice())
+    return str(VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE])["edge_voice"])
 
 
 def get_live_voice(voice_name: str | None = None) -> str:
-    """Return the Gemini Live prebuilt voice for the specified (or active) voice."""
-    v = voice_name or get_voice()
-    if v.lower() in _LEGACY_VOICES:
-        v = _LEGACY_VOICES[v.lower()]
-    entry = VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE])
-    return entry["live_voice"]
+    v = normalize_voice_name(voice_name or get_voice())
+    return str(VOICE_OPTIONS.get(v, VOICE_OPTIONS[DEFAULT_VOICE])["live_voice"])
 
 
 def get_voice_rate() -> str:
@@ -985,36 +945,10 @@ SUPPORTED_RESPONSE_LANGUAGES: dict[str, dict[str, str]] = {
 }
 
 _LANGUAGE_ALIASES: dict[str, str] = {
-    "ta": "ta",
-    "ta-in": "ta",
-    "ta_in": "ta",
-    "tamil": "ta",
-    "தமிழ்": "ta",
-    "தமிழ": "ta",
-    "tamizh": "ta",
-    "en": "en",
-    "en-in": "en",
-    "en_in": "en",
-    "en-us": "en",
-    "en_us": "en",
-    "en-gb": "en",
-    "english": "en",
-    "ஆங்கிலம்": "en",
-    "अंग्रेजी": "en",
-    "hi": "hi",
-    "hi-in": "hi",
-    "hi_in": "hi",
-    "hindi": "hi",
-    "hinglish": "hi",
-    "हिन्दी": "hi",
-    "हिंदी": "hi",
-    "இந்தி": "hi",
-    "te": "te",
-    "te-in": "te",
-    "te_in": "te",
-    "telugu": "te",
-    "తెలుగు": "te",
-    "தெலுங்கு": "te",
+    "ta": "ta", "ta-in": "ta", "ta_in": "ta", "tamil": "ta", "தமிழ்": "ta", "தமிழ": "ta", "tamizh": "ta",
+    "en": "en", "en-in": "en", "en_in": "en", "en-us": "en", "en_us": "en", "en-gb": "en", "english": "en", "ஆங்கிலம்": "en", "अंग्रेजी": "en",
+    "hi": "hi", "hi-in": "hi", "hi_in": "hi", "hindi": "hi", "hinglish": "hi", "हिन्दी": "hi", "हिंदी": "hi", "இந்தி": "hi",
+    "te": "te", "te-in": "te", "te_in": "te", "telugu": "te", "తెలుగు": "te", "தெலுங்கு": "te",
 }
 
 
@@ -1101,7 +1035,7 @@ def save_stt_min_confidence(val: float) -> None:
 
 
 def get_whatsapp_confirm_before_send() -> bool:
-    """When True, show recipient + exact message preview on HUD and require confirmation (default False)."""
+    """When True, show recipient + exact message preview on HUD and require confirmation (default False for direct verified WhatsApp sends)."""
     return bool(load_api_keys().get("whatsapp_confirm_before_send", False))
 
 

@@ -1,0 +1,92 @@
+{
+  "version": 2,
+  "servers": [
+    {
+      "id": "ultron_workspace",
+      "name": "ULTRON Workspace MCP (Filesystem, Git, SQLite, Shell, Web Research)",
+      "transport": "stdio",
+      "command": ["${PYTHON}", "core/mcp_servers/ultron_workspace_mcp.py"],
+      "cwd": "${ULTRON_ROOT}",
+      "enabled": true,
+      "permission": "workspace_write",
+      "tags": ["filesystem", "files", "git", "sqlite", "database", "terminal", "shell", "powershell", "coding", "tests", "research", "docs"],
+      "verify_tool": "fs_list_dir",
+      "verify_args": {"path": "${ULTRON_ROOT}", "limit": 5},
+      "notes": "Verified built-in MCP server guarded by ULTRON SafetyGate."
+    },
+    {
+      "id": "ultron_desktop",
+      "name": "ULTRON Desktop MCP (Windows 11 OpenSky UIA, ChangeGate, SendInput)",
+      "transport": "stdio",
+      "command": ["${PYTHON}", "core/mcp_servers/ultron_desktop_mcp.py"],
+      "cwd": "${ULTRON_ROOT}",
+      "enabled": true,
+      "permission": "desktop_control",
+      "tags": ["desktop", "windows", "uia", "controls", "mouse", "keyboard", "apps", "explorer", "drives", "settings", "automation"],
+      "verify_tool": "desktop_drives",
+      "verify_args": {},
+      "notes": "Verified built-in Windows 11 desktop MCP server backed by OpenSky UIA helper + Freefall ChangeGate + SafetyGate."
+    },
+    {
+      "id": "ultron_windows_system",
+      "name": "ULTRON Windows 11 System, Store, App Readiness & Local Media MCP",
+      "transport": "stdio",
+      "command": ["${PYTHON}", "core/mcp_servers/ultron_windows_mcp.py"],
+      "cwd": "${ULTRON_ROOT}",
+      "enabled": true,
+      "permission": "desktop_control",
+      "tags": ["windows", "settings", "store", "winget", "install", "uninstall", "updates", "apps", "catalogue", "downloads", "media", "vlc", "explorer", "readiness"],
+      "verify_tool": "win_system_info",
+      "verify_args": {},
+      "notes": "Verified Windows 11 OS, Settings URIs, winget/Microsoft Store, 12-category App Catalogue, Readiness Manager & Local Media MCP server."
+    },
+    {
+      "id": "ultron_dev_apps",
+      "name": "ULTRON Apps & Dev MCP (VS Code, Antigravity, Chrome Profiles, YouTube, AI Apps, Adobe/Blender, Paint, WhatsApp, Chess)",
+      "transport": "stdio",
+      "command": ["${PYTHON}", "core/mcp_servers/ultron_apps_mcp.py"],
+      "cwd": "${ULTRON_ROOT}",
+      "enabled": true,
+      "permission": "desktop_control",
+      "tags": ["vscode", "antigravity", "chrome", "profiles", "youtube", "chatgpt", "claude", "gemini", "copilot", "adobe", "photoshop", "premiere", "blender", "capcut", "whatsapp", "paint", "chess"],
+      "verify_tool": "antigravity_control",
+      "verify_args": {"action": "status"},
+      "notes": "Verified specialized application-control MCP server using official CLIs, Chrome Local State profiles, Photoshop COM / Blender scripting, Paint color/tool control, and WhatsApp dual-window OCR/UIA."
+    },
+    {
+      "id": "ultron_comms_research",
+      "name": "ULTRON Gmail, Outlook, Microsoft Office, SEO & Google Services MCP",
+      "transport": "stdio",
+      "command": ["${PYTHON}", "core/mcp_servers/ultron_comms_mcp.py"],
+      "cwd": "${ULTRON_ROOT}",
+      "enabled": true,
+      "permission": "desktop_control",
+      "tags": ["gmail", "email", "spam", "trash", "subscriptions", "outlook", "office", "word", "excel", "seo", "google", "drive", "docs", "sheets", "calendar", "research"],
+      "verify_tool": "google_services_control",
+      "verify_args": {"service": "search", "action": "url"},
+      "notes": "Verified MCP server for OAuth2 Gmail API, Outlook/Office COM, legitimate public SEO auditing, and Google Services."
+    },
+    {
+      "id": "freefall_desktop",
+      "name": "External Freefall MCP (Optional — Requires Python 3.11-3.13 venv + FREEFALL_MCP_TOKEN)",
+      "transport": "http",
+      "url": "http://127.0.0.1:8766/mcp",
+      "bearer_token_env": "FREEFALL_MCP_TOKEN",
+      "enabled": false,
+      "permission": "desktop_control",
+      "tags": ["freefall", "desktop", "external"],
+      "notes": "Disabled by default: Freefall requires Python 3.11-3.13 and runs dry-run only standalone on Windows without an external Freefall brain."
+    },
+    {
+      "id": "official_filesystem",
+      "name": "Official Node Filesystem MCP (Optional — Opt-in @modelcontextprotocol/server-filesystem)",
+      "transport": "stdio",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "${WORKSPACE_ROOT}"],
+      "cwd": "${WORKSPACE_ROOT}",
+      "enabled": false,
+      "permission": "workspace_write",
+      "tags": ["filesystem", "node", "external"],
+      "notes": "Optional external Node MCP server; disabled by default until explicitly enabled by user."
+    }
+  ]
+}

@@ -222,6 +222,39 @@ def _execute_whatsapp_verified(record: WhatsAppCommandRecord) -> str:
             f"verified WhatsApp driver is unavailable ({e}). Blind typing is disabled for safety."
         )
 
+    # Phase 4: Event-driven Application Readiness check — ensure WhatsApp Desktop
+    # is genuinely loaded & responsive BEFORE searching contacts (fixes slow-load misses!)
+    try:
+        from core.app_readiness import wait_for_window_ready
+        _wa_ready = wait_for_window_ready(
+            "WhatsApp",
+            process_names=("whatsapp.root.exe", "whatsapp.exe"),
+            title_patterns=("whatsapp",),
+            timeout_s=0.6,
+            focus=True,
+        )
+        if not _wa_ready.ready:
+            try:
+                subprocess.Popen(["explorer.exe", "shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"], shell=False)
+            except Exception:
+                pass
+            _wa_ready = wait_for_window_ready(
+                "WhatsApp",
+                process_names=("whatsapp.root.exe", "whatsapp.exe"),
+                title_patterns=("whatsapp",),
+                timeout_s=15.0,
+                focus=True,
+                verify_uia=True,
+            )
+            if not _wa_ready.ready:
+                guard.release_on_failure("whatsapp", record.recipient, record.extracted_message, command_id=record.command_id, keep_command_id=True)
+                record.execution_result = _wa_ready.error
+                record.success = False
+                write_whatsapp_audit_log(record)
+                return f"The message to {record.recipient} was NOT sent because WhatsApp did not finish loading: {_wa_ready.error}"
+    except Exception:
+        pass
+
     input_method = get_whatsapp_input_method()
     try:
         res = driver.send_text_message(

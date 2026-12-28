@@ -78,7 +78,7 @@ _SAFE_ROOTS: list[Path] = [
 ]
 
 def _is_safe_path(target: Path) -> bool:
-    """Is the given path inside _SAFE_ROOTS? If not, reject the operation."""
+    """Is the given path inside _SAFE_ROOTS? Enforced strictly on ALL write/modify/delete operations."""
     try:
         resolved = target.resolve()
         return any(
@@ -87,6 +87,26 @@ def _is_safe_path(target: Path) -> bool:
         )
     except Exception:
         return False
+
+
+def _is_safe_browse_path(target: Path) -> bool:
+    """Read-only navigation/listing allowance: permits _SAFE_ROOTS plus existing local Windows drives
+    (e.g. C:\\, D:\\, E:\\) for read-only open/list ONLY. NEVER used for create/write/move/delete!"""
+    if _is_safe_path(target):
+        return True
+    if _OS != "Windows":
+        return False
+    try:
+        resolved = target.resolve()
+        s = str(resolved)
+        # Reject UNC network paths (\\server\share); allow local mounted drive paths (e.g. C:\, D:\...)
+        if s.startswith("\\\\"):
+            return False
+        if len(s) >= 2 and s[0].isalpha() and s[1] == ":" and resolved.exists() and resolved.is_dir():
+            return True
+    except Exception:
+        return False
+    return False
 
 _WIN_RESERVED_NAMES = frozenset({
     "CON", "PRN", "AUX", "NUL",
@@ -207,6 +227,12 @@ def _resolve_path(raw: str) -> Path:
     if lower in shortcuts:
         return shortcuts[lower]
 
+    # Recognize natural local Windows drive references ('local disk c', 'c drive', 'c:', 'd drive')
+    import re as _re_drv
+    m_drv = _re_drv.match(r"^(?:local\s+disk\s+|new\s+volume\s+|drive\s+)?\(?([a-z])(?::|\\|\))?(?:\s+drive)?$", lower)
+    if m_drv and _OS == "Windows":
+        return Path(f"{m_drv.group(1).upper()}:\\")
+
     head, sep, rest = raw.replace("\\", "/").partition("/")
     if sep and head.lower() in shortcuts:
         rest = rest.strip("/")
@@ -236,7 +262,7 @@ def _safe_trash(target: Path) -> str:
 def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
     try:
         target = _resolve_path(path)
-        if not _is_safe_path(target):
+        if not _is_safe_browse_path(target):
             return f"Access denied: {target}"
         if not target.exists():
             return f"Path not found: {target}"
@@ -679,6 +705,13 @@ def open_item(path: str = "auto", name: str = "") -> str:
             from core.app_registry import open_application
             return open_application("recycle bin")
 
+        if p_low in ("this pc", "my computer", "computer"):
+            if _OS == "Windows":
+                import subprocess as _sp
+                _sp.Popen(["explorer.exe", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"], shell=False)
+                return "Opened This PC in File Explorer."
+            return "This PC is only available on Windows."
+
         if name:
             if p_low not in ("auto", "user", ""):
                 base = _resolve_path(path)
@@ -735,7 +768,7 @@ def open_item(path: str = "auto", name: str = "") -> str:
 
         if target is None or not target.exists():
             return f"Not found: {name or path}"
-        if not _is_safe_path(target):
+        if not _is_safe_browse_path(target):
             return f"Access denied: {target}"
 
         if _OS == "Windows":

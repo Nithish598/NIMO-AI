@@ -273,7 +273,7 @@ def download_image(url: str, title: str = "ultron_image") -> tuple[bool, str]:
 def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
     q = (query or "").strip()
     if not q:
-        return {"query": "", "summary": "", "articles": [], "images": [], "status": "EMPTY", "verification": "", "error": "Empty query."}
+        return {"query": "", "summary": "", "articles": [], "images": [], "videos": [], "status": "EMPTY", "verification": "", "error": "Empty query."}
 
     intel_mode = "news" if mode == "news" else "research"
     ck = f"info:{intel_mode}:{q.lower()}"
@@ -289,9 +289,13 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
     def _run_imgs():
         return search_images(q, max_results=6)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    def _run_vids():
+        return search_videos(q, max_results=4)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_intel = pool.submit(_run_intel)
         f_imgs = pool.submit(_run_imgs)
+        f_vids = pool.submit(_run_vids)
         try:
             intel = f_intel.result(timeout=18.0)
         except Exception as e:
@@ -300,6 +304,10 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
             img_res = f_imgs.result(timeout=12.0)
         except Exception:
             img_res = {"items": []}
+        try:
+            vid_res = f_vids.result(timeout=10.0)
+        except Exception:
+            vid_res = {"items": []}
 
     articles: list[dict[str, Any]] = []
     raw_sources = intel.get("sources") or []
@@ -342,9 +350,10 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
         "verification": verification,
         "articles": articles,
         "images": img_res.get("items") or [],
-        "error": "" if (articles or summary) else "No verified results found.",
+        "videos": vid_res.get("items") or [],
+        "error": "" if (articles or summary or (vid_res.get("items") or [])) else "No verified results found.",
     }
-    if articles or out["images"]:
+    if articles or out["images"] or out["videos"]:
         _cache_set(ck, out)
     return out
 
@@ -382,6 +391,7 @@ def search_videos(query: str, max_results: int = 8) -> dict[str, Any]:
             thumbs = e.get("thumbnails") or []
             thumb = thumbs[-1].get("url", "") if thumbs else (f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else "")
             if url:
+                desc = str(e.get("description") or "").strip().replace("\n", " ")
                 items.append({
                     "title": str(e.get("title") or "Untitled video").strip(),
                     "url": url,
@@ -389,6 +399,7 @@ def search_videos(query: str, max_results: int = 8) -> dict[str, Any]:
                     "channel": str(e.get("uploader") or e.get("channel") or "YouTube").strip(),
                     "duration": _fmt_duration(e.get("duration")),
                     "source": "YouTube",
+                    "description": desc[:160],
                 })
     except Exception as e:
         err = f"yt-dlp search failed: {e}"
@@ -401,6 +412,7 @@ def search_videos(query: str, max_results: int = 8) -> dict[str, Any]:
             for r in raw:
                 u = str(r.get("content") or r.get("url") or "").strip()
                 if u:
+                    desc = str(r.get("description") or "").strip().replace("\n", " ")
                     items.append({
                         "title": str(r.get("title") or "Video").strip(),
                         "url": u,
@@ -408,6 +420,7 @@ def search_videos(query: str, max_results: int = 8) -> dict[str, Any]:
                         "channel": str(r.get("publisher") or _domain_name(u) or "Web").strip(),
                         "duration": str(r.get("duration") or ""),
                         "source": str(r.get("provider") or "Web"),
+                        "description": desc[:160],
                     })
             err = "" if items else err
         except Exception as e2:
@@ -436,6 +449,7 @@ def search_music(query: str, max_results: int = 6) -> dict[str, Any]:
             "thumb_url": it["thumb_url"],
             "duration": it["duration"],
             "source": it["source"],
+            "description": it.get("description", ""),
         })
     return {"query": q, "items": items, "error": res.get("error", "")}
 

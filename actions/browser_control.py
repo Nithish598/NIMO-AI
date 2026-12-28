@@ -5,9 +5,11 @@ import asyncio
 import concurrent.futures
 import os
 import platform
+import re
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -923,16 +925,992 @@ class _SessionRegistry:
 
 _registry = _SessionRegistry()
 
+# ── Native Windows Chrome Context & Phase 8 + 10.4 Smart-Wait Input Helpers ──
+_CHROME_CTX: dict = {
+    "active_site": "",   # "chatgpt" | "google" | "chrome_address_bar" | ""
+    "hwnd": 0,
+    "url": "",
+    "last_text": "",
+    "ts": 0.0,
+}
+
+
+def _is_navigated_url(text: str) -> bool:
+    """Return True if `text` is a browser URL (NOT an editable plain-text search draft)."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    low = t.lower()
+    if low.startswith(("http://", "https://", "chrome://", "edge://", "about:", "file://", "view-source:", "devtools://")):
+        return True
+    # Bare domain without spaces (e.g. "google.com", "www.youtube.com/watch?v=...")
+    if " " not in t and re.match(r"^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/.*)?$", low):
+        return True
+    return False
+
+
+def _read_chrome_omnibox_text(hwnd: int) -> str:
+    """Read the live text currently inside Chrome's address/search bar without modifying it."""
+    if _OS != "Windows" or not hwnd:
+        return str(_CHROME_CTX.get("last_text") or "")
+    from core.app_registry import _force_foreground, _send_hotkey_vk
+    import win32con
+    try:
+        import pyperclip
+        _force_foreground(hwnd)
+        time.sleep(0.06)
+        prev_clip = pyperclip.paste()
+        sentinel = "__ULTRON_OMNIBOX_READ__"
+        pyperclip.copy(sentinel)
+        time.sleep(0.03)
+        # Ctrl+L selects the full omnibox text without altering it; Ctrl+C copies it.
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+        time.sleep(0.08)
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("C"))
+        time.sleep(0.08)
+        got = pyperclip.paste()
+        # Restore user's clipboard cleanly
+        if isinstance(prev_clip, str):
+            pyperclip.copy(prev_clip)
+        if got and got != sentinel:
+            return got.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def get_chrome_context() -> dict:
+    return dict(_CHROME_CTX)
+
+
+def _probe_chrome_omnibox(hwnd: int) -> tuple[str, str]:
+    """Check whether Chrome's real address/search bar is ready without artificial delay."""
+    if _OS != "Windows" or not hwnd:
+        return "loading", "no Chrome window"
+    try:
+        import pywinauto
+        app = pywinauto.Application(backend="uia").connect(handle=hwnd)
+        win = app.window(handle=hwnd)
+        for ed in win.descendants(control_type="Edit"):
+            try:
+                nm = (ed.window_text() or "").lower()
+                if any(k in nm for k in ("address", "search", "omnibox", "url")):
+                    return "ready", "uia_omnibox_ready"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    try:
+        import win32gui
+        if win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd) and (win32gui.GetWindowText(hwnd) or "").strip():
+            return "ready", "window_visible_ready"
+    except Exception:
+        pass
+    return "loading", "waiting for Chrome UI"
+
+
+def _ensure_chrome_ready(timeout_s: float = 14.0) -> tuple[int, str]:
+    """Open Chrome if needed and wait adaptively until responsive & ready (0 delay if already ready!)."""
+    if _OS != "Windows":
+        return 0, "Native Chrome focus is Windows-only."
+    from core.app_registry import wait_for_app_ready
+    res = wait_for_app_ready(
+        "chrome",
+        ui_probe=_probe_chrome_omnibox,
+        launch_if_needed=True,
+        timeout_s=timeout_s,
+    )
+    if not res.ready:
+        return 0, res.reason
+    return res.hwnd, res.title or "Google Chrome"
+
+
+def _focus_chrome_address_bar(hwnd: int, *, select_all: bool = False) -> tuple[bool, str]:
+    """Focus Chrome's real Address & Search bar via UIA first, then guaranteed foreground Ctrl+L.
+    Does NOT blindly press Ctrl+A unless `select_all=True` so callers never wipe existing draft text."""
+    if _OS != "Windows" or not hwnd:
+        return False, "No Chrome window handle."
+    from core.app_registry import _force_foreground, _send_hotkey_vk
+    import ctypes
+    import win32con
+    import win32gui
+
+    # Ensure Windows allows foreground handoff from ULTRON's PyQt window to Chrome
+    if not _force_foreground(hwnd):
+        try:
+            # Brief Alt press unlocks SetForegroundWindow on Windows 11
+            ctypes.windll.user32.keybd_event(0x12, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(0x12, 0, 0x0002, 0)
+            time.sleep(0.04)
+            _force_foreground(hwnd)
+        except Exception:
+            pass
+
+    try:
+        import pywinauto
+        app = pywinauto.Application(backend="uia").connect(handle=hwnd)
+        win = app.window(handle=hwnd)
+        for ed in win.descendants(control_type="Edit"):
+            try:
+                nm = (ed.window_text() or "").lower()
+                if any(k in nm for k in ("address", "search", "omnibox", "url")):
+                    ed.click_input()
+                    time.sleep(0.06)
+                    if select_all:
+                        _send_hotkey_vk([win32con.VK_CONTROL], ord("A"))
+                        time.sleep(0.04)
+                    return True, "uia_omnibox"
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    try:
+        _force_foreground(hwnd)
+        time.sleep(0.08)
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+        time.sleep(0.10)
+        if select_all:
+            _send_hotkey_vk([win32con.VK_CONTROL], ord("A"))
+            time.sleep(0.04)
+        if win32gui.GetForegroundWindow() == hwnd:
+            return True, "foreground_ctrl_l"
+        # Even if focus check lags by a frame, Chrome received foreground + Ctrl+L
+        return True, "ctrl_l_sent"
+    except Exception as e:
+        return False, f"Could not focus Chrome address bar: {e}"
+
+
+def _sync_chrome_draft(text: str, hwnd: int, active_site: str = "chrome_address_bar") -> None:
+    """Keep `_CHROME_CTX` and `ChromeBrowserAgent._last_address_text` in sync across all Chrome tools."""
+    _CHROME_CTX.update({
+        "active_site": active_site,
+        "hwnd": int(hwnd or 0),
+        "last_text": text,
+        "ts": time.time(),
+    })
+    try:
+        from core.chrome_browser_agent import get_chrome_browser_agent
+        get_chrome_browser_agent()._last_address_text = text
+    except Exception:
+        pass
+
+
+def _native_chrome_search_or_type(
+    text: str,
+    submit: bool = True,
+    engine: str = "google",
+    new_tab_if_busy: bool = True,
+    clear_first: bool = False,
+    mode: str = "auto",   # "auto" | "append" | "replace" | "clear" | "submit_only"
+) -> str:
+    """Reliable Windows Chrome opening, NON-DESTRUCTIVE address/search typing, appending, and submission.
+    STRICT DEFAULT RULE:
+      - NEVER erases existing non-URL draft text unless `clear_first=True` or `mode='clear'`/`'replace'`!
+      - Empty `text` with `submit=True` (e.g. 'search pannu') presses Enter on the EXISTING bar text!
+      - Continuing phrases (e.g. 'and what is python') ALWAYS append cleanly with smart spacing!
+    """
+    from urllib.parse import quote_plus
+    from core.app_registry import _force_foreground, _send_hotkey_vk, open_website_in_chrome
+    from core.text_editing_agent import TextEditOp, apply_text_edit
+    from actions._whatsapp_driver import enter_unicode_text
+    import win32con
+    import win32gui
+
+    clean = (text or "").strip()
+    hwnd, cur_title = _ensure_chrome_ready()
+    if not hwnd:
+        return f"Could not open or focus Google Chrome: {cur_title}"
+
+    # Explicit clear ONLY when requested (e.g. "delete previous text" / "erase previous msg")
+    if mode == "clear":
+        ok_focus, _ = _focus_chrome_address_bar(hwnd, select_all=True)
+        if not ok_focus:
+            return "Opened Chrome, but could not focus the search bar to clear it."
+        _send_hotkey_vk([], win32con.VK_BACK)
+        time.sleep(0.06)
+        _sync_chrome_draft("", hwnd, "chrome_address_bar")
+        return "Cleared the Chrome search bar."
+
+    in_dictation_ctx = (
+        _CHROME_CTX.get("active_site") == "chrome_address_bar"
+        and (time.time() - float(_CHROME_CTX.get("ts", 0.0))) < 300.0
+    )
+
+    # Read existing omnibox text WITHOUT modifying it so we NEVER accidentally lose prior words!
+    def _current_draft() -> str:
+        live = _read_chrome_omnibox_text(hwnd)
+        if live and not _is_navigated_url(live):
+            return live
+        if live and _is_navigated_url(live):
+            return ""
+        # Fallback to recently typed draft if clipboard readback missed on a fresh omnibox
+        if in_dictation_ctx and _CHROME_CTX.get("last_text") and not _is_navigated_url(str(_CHROME_CTX["last_text"])):
+            return str(_CHROME_CTX["last_text"]).strip()
+        return ""
+
+    # Pure submit of whatever is already typed in Chrome's search bar ("search pannu", "press enter")!
+    if mode == "submit_only" or (submit and not clean):
+        draft = _current_draft()
+        _force_foreground(hwnd)
+        time.sleep(0.06)
+        # Focus omnibox (Ctrl+L) and press Enter directly — NEVER overwrites existing text!
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+        time.sleep(0.08)
+        _send_hotkey_vk([], win32con.VK_RETURN)
+        time.sleep(0.45)
+        new_title = (win32gui.GetWindowText(hwnd) or cur_title or "Google Chrome").strip()
+        _sync_chrome_draft("", hwnd, "google")
+        return f"Searched '{draft or 'current Chrome query'}' in Google Chrome (tab: '{new_title}')."
+
+    # Focus-only ("Open Chrome and type what I am saying") — keep any existing draft untouched!
+    if not submit and not clean:
+        ok_focus, focus_method = _focus_chrome_address_bar(hwnd, select_all=False)
+        if not ok_focus:
+            return f"Opened Chrome, but could not focus the address/search bar ({focus_method})."
+        draft = _current_draft()
+        _send_hotkey_vk([], win32con.VK_END)
+        _sync_chrome_draft(draft, hwnd, "chrome_address_bar")
+        if draft:
+            return f"Chrome search bar is ready with your existing text '{draft}'. Tell me what to add or say 'search' to submit."
+        return "Opened Chrome and focused the search bar. I'm ready — tell me what to type."
+
+    # Non-destructive typing & appending (DEFAULT whenever NOT explicitly cleared!)
+    if not submit or mode == "append" or (
+        in_dictation_ctx
+        and not clear_first
+        and re.match(r"^(?:and|plus|also|or|with|about|vs\.?|versus)\b", clean, re.I)
+    ):
+        existing = "" if (clear_first or mode == "replace") else _current_draft()
+        if existing:
+            ed = apply_text_edit(existing, TextEditOp.APPEND, text=clean, prevent_duplicate=True)
+            if ed.duplicate_prevented:
+                _sync_chrome_draft(existing, hwnd, "chrome_address_bar")
+                if submit:
+                    _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+                    time.sleep(0.06)
+                    _send_hotkey_vk([], win32con.VK_RETURN)
+                    time.sleep(0.45)
+                    new_title = (win32gui.GetWindowText(hwnd) or cur_title or "Google Chrome").strip()
+                    _sync_chrome_draft("", hwnd, "google")
+                    return f"Searched '{existing}' in Google Chrome (tab: '{new_title}')."
+                return f"'{clean}' is already at the end of Chrome's search bar ('{existing}'). Skipped duplicate text."
+            final_text = ed.after
+        else:
+            final_text = clean
+
+        ok_focus, focus_method = _focus_chrome_address_bar(hwnd, select_all=True)
+        if not ok_focus:
+            return f"Opened Chrome, but could not focus the address/search bar ({focus_method})."
+        ok_type, type_method = enter_unicode_text(final_text, method="clipboard_ctrl_v")
+        if not ok_type:
+            return f"Focused Chrome's search bar, but failed to type '{final_text}'."
+        time.sleep(0.06)
+        # Drop any inline omnibox autocomplete suffix without touching user text
+        _send_hotkey_vk([], win32con.VK_DELETE)
+        time.sleep(0.05)
+        _send_hotkey_vk([], win32con.VK_END)
+        # Verify both previous & new text remain in omnibox when appending
+        verified_txt = _read_chrome_omnibox_text(hwnd)
+        if verified_txt and not _is_navigated_url(verified_txt):
+            obs = verified_txt
+        else:
+            obs = final_text
+        _send_hotkey_vk([], win32con.VK_END)
+        _sync_chrome_draft(obs, hwnd, "chrome_address_bar")
+
+        if submit:
+            _send_hotkey_vk([], win32con.VK_RETURN)
+            time.sleep(0.45)
+            new_title = (win32gui.GetWindowText(hwnd) or cur_title or "Google Chrome").strip()
+            _sync_chrome_draft("", hwnd, "google")
+            return f"Typed and searched '{obs}' in Google Chrome (tab: '{new_title}')."
+
+        if existing:
+            return f"Continued writing in Chrome — now shows '{obs}' without erasing '{existing}' (input={type_method})."
+        return f"Typed '{obs}' into Chrome's search bar without submitting (focus={focus_method}, input={type_method})."
+
+    # Full search (new query with submit=True)
+    # If the user already typed a draft in dictation ctx and explicitly asks to search something that already matches:
+    existing_draft = _current_draft()
+    if in_dictation_ctx and existing_draft and not clear_first:
+        if clean.lower() == existing_draft.lower():
+            _force_foreground(hwnd)
+            _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+            time.sleep(0.06)
+            _send_hotkey_vk([], win32con.VK_RETURN)
+            time.sleep(0.45)
+            new_title = (win32gui.GetWindowText(hwnd) or cur_title or "Google Chrome").strip()
+            _sync_chrome_draft("", hwnd, "google")
+            return f"Searched '{existing_draft}' in Google Chrome (tab: '{new_title}')."
+
+    # Open a new tab if Chrome is currently showing an unrelated site (so we don't overwrite it),
+    # or reuse the active tab when already on New Tab / Google / freshly focused dictation bar!
+    low_t = (cur_title or "").lower()
+    use_new_tab = (
+        new_tab_if_busy
+        and not in_dictation_ctx
+        and bool(low_t)
+        and ("new tab" not in low_t)
+        and ("google" not in low_t or "google chrome" == low_t)
+    )
+
+    _force_foreground(hwnd)
+    time.sleep(0.08)
+    if use_new_tab:
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("T"))
+        time.sleep(0.22)
+        focus_method = "ctrl_t_new_tab"
+        ok_focus = True
+    else:
+        ok_focus, focus_method = _focus_chrome_address_bar(hwnd, select_all=True)
+
+    base = _SEARCH_ENGINES.get((engine or "google").lower(), _SEARCH_ENGINES["google"])
+    search_url = base + quote_plus(clean)
+
+    # Type cleanly into Chrome's real search/address bar and press Enter so the user
+    # sees their exact query typed and searched directly in Chrome!
+    if ok_focus:
+        if (engine or "google").lower() == "google":
+            ok_type, type_method = enter_unicode_text(clean, method="clipboard_ctrl_v")
+        else:
+            ok_type, type_method = enter_unicode_text(search_url, method="clipboard_ctrl_v")
+        if ok_type:
+            time.sleep(0.08)
+            _send_hotkey_vk([], win32con.VK_RETURN)
+            time.sleep(0.45)
+            new_title = (win32gui.GetWindowText(hwnd) or cur_title or "Google Chrome").strip()
+            _sync_chrome_draft("", hwnd, "google")
+            _CHROME_CTX["url"] = search_url
+            _registry.note_native_url(search_url)
+            return f"Typed and searched '{clean}' in Google Chrome (tab: '{new_title}', focus={focus_method}, input={type_method})."
+
+    # Fallback: open Google search URL directly in Chrome
+    ok_url, msg = open_website_in_chrome(
+        search_url,
+        title_patterns=(clean.lower()[:18], "google search", "google"),
+        display_name=f"Google Search: {clean}",
+    )
+    _sync_chrome_draft("", hwnd, "google")
+    _CHROME_CTX["url"] = search_url
+    if ok_url:
+        _registry.note_native_url(search_url)
+        return f"Searched '{clean}' in Google Chrome — {msg}"
+    return f"Could not complete Chrome search for '{clean}': {msg}"
+
+
+def _switch_to_chrome_tab(patterns: tuple[str, ...]) -> tuple[int, str]:
+    """Focus an already-open Chrome tab whose title matches any pattern."""
+    if _OS != "Windows":
+        return 0, ""
+    from core.app_registry import _SPECS_BY_KEY, _force_foreground, _get_chrome_tabs_uia, find_app_windows
+    wins = find_app_windows(_SPECS_BY_KEY["chrome"], include_invisible=False)
+    pats = tuple(p.lower() for p in patterns)
+    for w in wins:
+        if any(p in (w.title or "").lower() for p in pats):
+            _force_foreground(w.hwnd)
+            return w.hwnd, w.title
+        for tab in _get_chrome_tabs_uia(w.hwnd):
+            if any(p in tab["title"].lower() for p in pats):
+                try:
+                    _force_foreground(w.hwnd)
+                    tab["item"].select()
+                    time.sleep(0.18)
+                    return w.hwnd, tab["title"]
+                except Exception:
+                    pass
+    return 0, ""
+
+
+def _find_chatgpt_composer_uia(hwnd: int):
+    """Find ChatGPT's real prompt input element inside Chrome via UIA (returns (el, score) or (None, -1))."""
+    if _OS != "Windows" or not hwnd:
+        return None, -1
+    import win32gui
+    try:
+        import pywinauto
+        app = pywinauto.Application(backend="uia").connect(handle=hwnd)
+        win = app.window(handle=hwnd)
+        wrect = win32gui.GetWindowRect(hwnd)
+        wy_top, wy_bot = wrect[1], wrect[3]
+        content_top = wy_top + 120
+
+        best_el = None
+        best_score = -1
+        for ctype in ("Edit", "Document"):
+            try:
+                nodes = win.descendants(control_type=ctype)
+            except Exception:
+                nodes = []
+            for nd in nodes:
+                try:
+                    nm = (nd.window_text() or "").strip().lower()
+                    if any(bad in nm for bad in ("address", "omnibox", "search tabs", "find in page")):
+                        continue
+                    r = nd.rectangle()
+                    if r.top < content_top or (r.right - r.left) < 120 or (r.bottom - r.top) < 16:
+                        continue
+                    score = 10
+                    if any(good in nm for good in ("ask anything", "message chatgpt", "prompt", "message", "ask", "chat")):
+                        score += 50
+                    if ctype == "Edit":
+                        score += 20
+                    if r.top >= wy_top + int((wy_bot - wy_top) * 0.35):
+                        score += 15
+                    if score > best_score:
+                        best_score = score
+                        best_el = nd
+                except Exception:
+                    continue
+        return best_el, best_score
+    except Exception:
+        return None, -1
+
+
+def _wait_chatgpt_composer_ready(hwnd: int, timeout_s: float = 12.0) -> tuple[bool, str]:
+    """Adaptive Phase 10.4 wait until ChatGPT's prompt composer is actually mounted & focused (0 delay if ready!)."""
+    from core.app_registry import _force_foreground
+    _force_foreground(hwnd)
+    deadline = time.perf_counter() + max(2.0, float(timeout_s))
+    poll = 0.15
+    while time.perf_counter() < deadline:
+        el, score = _find_chatgpt_composer_uia(hwnd)
+        if el is not None:
+            try:
+                el.click_input()
+                time.sleep(0.10)
+                return True, f"uia_chatgpt_composer(score={score})"
+            except Exception:
+                pass
+        time.sleep(poll)
+        poll = min(0.45, poll * 1.2)
+    return False, f"ChatGPT prompt input did not become ready within {timeout_s:.0f}s (page may still be loading or require sign-in)."
+
+
+def _native_chrome_open_chatgpt() -> str:
+    """Open ChatGPT in Chrome, wait adaptively until page & composer are ready, and record context."""
+    from core.app_registry import open_website_in_chrome
+    existing_hwnd, existing_title = _switch_to_chrome_tab(("chatgpt",))
+    if existing_hwnd:
+        _CHROME_CTX.update({"active_site": "chatgpt", "hwnd": existing_hwnd, "url": "https://chatgpt.com/", "ts": time.time()})
+        return f"Focused existing ChatGPT tab in Chrome ('{existing_title}'). Ready for your prompt."
+
+    ok, detail = open_website_in_chrome("https://chatgpt.com/", ("chatgpt", "openai"), "ChatGPT")
+    hwnd, _title = _switch_to_chrome_tab(("chatgpt", "openai"))
+    if not hwnd:
+        hwnd, _title = _ensure_chrome_ready(timeout_s=8.0)
+    if ok and hwnd:
+        _registry.note_native_url("https://chatgpt.com/")
+        _CHROME_CTX.update({"active_site": "chatgpt", "hwnd": hwnd, "url": "https://chatgpt.com/", "ts": time.time()})
+        ready_ok, ready_info = _wait_chatgpt_composer_ready(hwnd, timeout_s=8.0)
+        if ready_ok:
+            return f"Opened ChatGPT in Chrome and verified prompt box ready ({detail})."
+        return f"Opened ChatGPT in Chrome ({detail}; {ready_info})."
+    return f"Could not open ChatGPT in Chrome: {detail}"
+
+
+def _native_chrome_chatgpt_type(text: str, submit: bool = False) -> str:
+    """Type exact text into ChatGPT's prompt box in Chrome; submit ONLY when explicitly requested."""
+    from core.app_registry import _send_hotkey_vk
+    from actions._whatsapp_driver import enter_unicode_text
+    import win32con
+
+    clean = (text or "").strip()
+    if not clean:
+        return _native_chrome_open_chatgpt()
+
+    hwnd, title = _switch_to_chrome_tab(("chatgpt",))
+    if not hwnd:
+        open_msg = _native_chrome_open_chatgpt()
+        hwnd, title = _switch_to_chrome_tab(("chatgpt", "openai"))
+        if not hwnd:
+            return f"Could not focus ChatGPT in Chrome: {open_msg}"
+
+    ok_focus, focus_info = _wait_chatgpt_composer_ready(hwnd, timeout_s=12.0)
+    if not ok_focus:
+        return (
+            f"ChatGPT tab ('{title}') is open in Chrome, but I could not verify focus on its prompt input box "
+            f"({focus_info})."
+        )
+
+    ok_type, type_method = enter_unicode_text(clean)
+    if not ok_type:
+        return f"Focused ChatGPT prompt box, but failed to enter text '{clean}'."
+
+    _CHROME_CTX.update({"active_site": "chatgpt", "hwnd": hwnd, "url": "https://chatgpt.com/", "ts": time.time()})
+
+    if submit:
+        time.sleep(0.10)
+        _send_hotkey_vk([], win32con.VK_RETURN)
+        return f"Entered and submitted '{clean}' in ChatGPT (Chrome tab: '{title}', focus={focus_info}, input={type_method})."
+
+    return f"Typed '{clean}' into ChatGPT's prompt box without submitting (Chrome tab: '{title}', focus={focus_info}, input={type_method})."
+
+
 def browser_control(
     parameters:    dict = None,
     response=None,
     player=None,
     session_memory=None,
 ) -> str:
-    params  = parameters or {}
-    action  = params.get("action", "").lower().strip()
-    browser = params.get("browser", "").lower().strip() or None
+    params  = dict(parameters or {})
+    action  = str(params.get("action") or "").lower().strip()
+    browser = str(params.get("browser") or "").lower().strip() or None
     result  = "Unknown action."
+
+    # ── Smart action inference when LLM omits `action` (prevents Playwright hijack!) ──
+    if not action:
+        raw_q = str(params.get("query") or "").strip()
+        raw_u = str(params.get("url") or "").strip()
+        raw_t = str(params.get("text") or "").strip()
+        if raw_u:
+            action = "go_to"
+        elif raw_q:
+            low_q = raw_q.lower()
+            try:
+                from core.app_registry import OFFICIAL_WEBSITES
+                _known_sites = set(OFFICIAL_WEBSITES.keys())
+            except Exception:
+                _known_sites = set()
+            _known_sites.update({
+                "youtube", "instagram", "whatsapp web", "chatgpt", "gmail",
+                "github", "google", "facebook", "linkedin", "reddit",
+                "netflix", "amazon", "flipkart", "twitter", "x", "canva", "claude", "gemini",
+            })
+            if low_q in _known_sites or re.match(r"^(?:https?://|www\.|[a-z0-9-]+\.(?:com|org|net|in|io|ai|dev)\b)", low_q):
+                action = "go_to"
+                params["url"] = raw_q
+            else:
+                action = "search"
+        elif raw_t:
+            action = "type_only"
+
+    # ── Phase 8 + Section 4/5 Context-Sensitive Search Composition & Real Chrome Native Handlers ──
+    # ALWAYS run natively on the user's REAL Chrome window on Windows.
+    # When active tab is YouTube (and user didn't request Chrome address bar), type_only/append/submit/clear_bar
+    # automatically use YouTube's in-page search bar via SearchCompositionManager!
+    _is_chrome_target = (not browser) or ("chrome" in browser)
+    if _OS == "Windows" and _is_chrome_target:
+        _explicit_search_target = str(params.get("search_target") or "").strip().lower()
+        if action in ("focus_search", "focus_search_bar", "click_search_bar", "search_ready", "prepare_search", "open_and_focus_search"):
+            from core.search_composition import get_search_composition_manager
+            t_app = str(params.get("target_app") or ("chrome" if "chrome" in browser else "auto")).strip().lower()
+            exp_t = _explicit_search_target or ("youtube" if action == "open_and_focus_search" else "")
+            r = get_search_composition_manager().focus_search_bar(
+                explicit_target=exp_t,
+                open_youtube=(action == "open_and_focus_search" or bool(params.get("open_youtube", False))),
+                target_app=t_app,
+                clear_first=bool(params.get("clear_first", False)),
+            )
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action in ("minimize_chrome", "restore_chrome", "switch_window", "switch_chrome_window", "close_chrome_window"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            cba = get_chrome_browser_agent()
+            if action == "minimize_chrome":
+                r = cba.minimize_chrome()
+            elif action == "restore_chrome":
+                r = cba.restore_chrome()
+            elif action in ("switch_window", "switch_chrome_window"):
+                r = cba.switch_chrome_window(target=str(params.get("target") or params.get("query") or ""))
+            else:
+                r = cba.close_active_window()
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action in ("type_only", "chrome_type"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().compose_type(
+                str(params.get("text") or params.get("query") or ""),
+                explicit_target=_explicit_search_target,
+                clear_first=bool(params.get("clear_first", False)),
+            )
+            res = r.get("message") or r.get("error") or str(r)
+            if isinstance(r, dict) and not r.get("ok") and not res.lower().startswith("failed"):
+                res = f"Failed: {res}"
+            if r.get("ok") and r.get("accumulated_text") is not None:
+                _sync_chrome_draft(str(r["accumulated_text"]), int(r.get("hwnd") or 0), str(r.get("target_kind") or "chrome_address_bar"))
+            _log(player, res)
+            return res
+
+        if action in ("append", "chrome_append", "continue_typing", "continue_writing"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().compose_append(
+                str(params.get("text") or params.get("query") or ""),
+                explicit_target=_explicit_search_target,
+                submit=bool(params.get("submit", False)),
+            )
+            res = r.get("message") or r.get("error") or str(r)
+            if isinstance(r, dict) and not r.get("ok") and not res.lower().startswith("failed"):
+                res = f"Failed: {res}"
+            if r.get("ok") and r.get("accumulated_text") is not None:
+                _sync_chrome_draft(str(r["accumulated_text"]), int(r.get("hwnd") or 0), str(r.get("target_kind") or "chrome_address_bar"))
+            _log(player, res)
+            return res
+
+        if action in ("submit", "chrome_submit", "submit_search"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().compose_submit(explicit_target=_explicit_search_target)
+            res = r.get("message") or r.get("error") or str(r)
+            if isinstance(r, dict) and not r.get("ok") and not res.lower().startswith("failed"):
+                res = f"Failed: {res}"
+            _log(player, res)
+            return res
+
+        if action in ("clear_bar", "chrome_clear", "clear_search"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().compose_clear(explicit_target=_explicit_search_target)
+            res = r.get("message") or r.get("error") or str(r)
+            if isinstance(r, dict) and not r.get("ok") and not res.lower().startswith("failed"):
+                res = f"Failed: {res}"
+            _log(player, res)
+            return res
+
+        if action in ("cancel_search", "cancel_compose"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().cancel()
+            res = r.get("message") or "Cancelled search composition."
+            _log(player, res)
+            return res
+
+        if action in ("replace_text", "chrome_replace", "replace_search"):
+            from core.search_composition import get_search_composition_manager
+            r = get_search_composition_manager().compose_replace(
+                str(params.get("text") or params.get("query") or ""),
+                old_text=str(params.get("target") or ""),
+                explicit_target=_explicit_search_target,
+                submit=bool(params.get("submit", False)),
+            )
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action in ("type_and_search", "search"):
+            query_str = str(params.get("query") or params.get("text") or "").strip()
+            from core.search_composition import get_search_composition_manager, is_placeholder_or_prep_text
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            scm = get_search_composition_manager()
+            if is_placeholder_or_prep_text(query_str):
+                if query_str:
+                    # User said 'search what I am saying' / 'naan soldradha search pannu' -> focus active search bar & WAIT!
+                    r = scm.focus_search_bar(
+                        explicit_target=_explicit_search_target,
+                        open_youtube=(_explicit_search_target == "youtube"),
+                        target_app="chrome" if "chrome" in browser else "auto",
+                    )
+                else:
+                    r = scm.compose_submit(explicit_target=_explicit_search_target)
+                res = r.get("message") or r.get("error") or str(r)
+                _log(player, res)
+                return res
+            ctx_now = get_chrome_browser_agent().get_active_page_context()
+            if _explicit_search_target in ("youtube", "website") or (not _explicit_search_target and ctx_now.get("site") == "youtube"):
+                from core.youtube_agent import get_youtube_agent
+                r = get_youtube_agent().search_in_youtube(query_str) if (ctx_now.get("site") == "youtube" or _explicit_search_target == "youtube") else scm.compose_replace(query_str, explicit_target="website", submit=True)
+                res = r.get("message") or r.get("error") or str(r)
+                _log(player, res)
+                return res
+            res = _native_chrome_search_or_type(
+                query_str,
+                submit=True,
+                engine=str(params.get("engine") or "google"),
+                clear_first=bool(params.get("clear_first", False)),
+                mode="submit_only" if not query_str else "auto",
+            )
+            _log(player, res)
+            return res
+
+        if action == "open_chatgpt":
+            res = _native_chrome_open_chatgpt()
+            _log(player, res)
+            return res
+
+        if action in ("chatgpt_type", "chatgpt_search"):
+            do_submit = (action == "chatgpt_search") or bool(params.get("submit", False))
+            res = _native_chrome_chatgpt_type(
+                str(params.get("text") or params.get("query") or ""),
+                submit=do_submit,
+            )
+            _log(player, res)
+            return res
+
+        if action in ("zoom_in", "zoom_out", "zoom_reset", "zoom_set"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            cba = get_chrome_browser_agent()
+            if action == "zoom_in":
+                r = cba.zoom_in(int(params.get("amount") or 1))
+            elif action == "zoom_out":
+                r = cba.zoom_out(int(params.get("amount") or 1))
+            elif action == "zoom_reset":
+                r = cba.reset_zoom()
+            else:
+                r = cba.set_zoom_percent(int(params.get("amount") or params.get("value") or 100))
+            res = r.get("message") or f"Chrome zoom: {r.get('zoom_percent')}%"
+            _log(player, res)
+            return res
+
+        if action in ("open_multiple", "open_websites", "open_tabs"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            sites_arg = params.get("websites") or params.get("urls") or params.get("url") or params.get("query") or ""
+            r = get_chrome_browser_agent().open_multiple_websites(
+                sites_arg,
+                reuse_existing=bool(params.get("reuse_existing", True)),
+                active_tab_policy=str(params.get("active_tab_policy") or "last"),
+            )
+            res = r.get("message") or str(r)
+            _log(player, res)
+            return res
+
+        if action in ("switch_tab", "select_tab", "goto_tab"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            target_tab = str(
+                params.get("target") or params.get("site") or params.get("website")
+                or params.get("url") or params.get("query") or params.get("text") or ""
+            ).strip()
+            r = get_chrome_browser_agent().switch_to_tab(target_tab)
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action == "switch_tab_index":
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            idx = int(params.get("amount") or params.get("number") or 1)
+            r = get_chrome_browser_agent().switch_to_tab_by_index(idx)
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action == "list_tabs_structured":
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            cba = get_chrome_browser_agent()
+            tabs = [cba._public_tab_dict(t) for t in cba.list_tabs_structured()]
+            res = f"Chrome open tabs ({len(tabs)}): " + " | ".join(
+                f"#{t['tab_index']} {'[ACTIVE] ' if t['selected'] else ''}{t['title'][:45]}" for t in tabs
+            ) if tabs else "No Chrome tabs detected."
+            _log(player, res)
+            return res
+
+        if action in ("click_video_number", "click_video_title", "click_pointed_video", "list_visible_videos"):
+            from core.youtube_video_clicker import get_youtube_video_clicker
+            yc = get_youtube_video_clicker()
+            if action == "list_visible_videos":
+                r = yc.list_visible_videos()
+            elif action == "click_video_number":
+                r = yc.click_video_by_number(int(params.get("number") or params.get("amount") or 1))
+            elif action == "click_video_title":
+                r = yc.click_video_by_title(str(params.get("title") or params.get("query") or params.get("text") or ""))
+            else:
+                r = yc.click_pointed_video()
+            res = r.get("message") or r.get("error") or str(r)
+            _log(player, res)
+            return res
+
+        if action in ("go_to", "new_tab", "open_tab", "switch_site"):
+            raw_url = str(params.get("url") or params.get("query") or "").strip()
+            want_new_tab = (action in ("new_tab", "open_tab")) or bool(params.get("new_tab", False))
+            if action == "go_to" and not raw_url:
+                res = _native_chrome_search_or_type("", submit=False)
+                _log(player, res)
+                return res
+            if want_new_tab and not raw_url:
+                from core.app_registry import chrome_tab_action
+                res = chrome_tab_action("new_tab")
+                _log(player, res)
+                return res
+            from core.app_registry import OFFICIAL_WEBSITES, open_website_in_chrome
+            low_u = raw_url.lower()
+            if (low_u == "chatgpt" or "chatgpt.com" in low_u) and not want_new_tab:
+                res = _native_chrome_open_chatgpt()
+                _log(player, res)
+                return res
+            if low_u in OFFICIAL_WEBSITES:
+                spec = OFFICIAL_WEBSITES[low_u]
+                ok, res = open_website_in_chrome(
+                    str(spec["url"]),
+                    tuple(spec["title_patterns"]),
+                    str(spec["display_name"]),
+                    new_tab=want_new_tab,
+                )
+                if ok:
+                    _registry.note_native_url(str(spec["url"]))
+                    _CHROME_CTX.update({"active_site": low_u, "url": str(spec["url"]), "ts": time.time()})
+                _log(player, res)
+                return res
+            # Direct Chrome navigation: reuse current tab unless new_tab=True (NEVER spawns unwanted extra tabs or Edge!)
+            norm_u = _normalize_url(raw_url)
+            ok, res = open_website_in_chrome(norm_u, (), raw_url, new_tab=want_new_tab)
+            if ok:
+                _registry.note_native_url(norm_u)
+            _log(player, res)
+            return res
+
+        if action in ("scroll", "scroll_until", "scroll_to"):
+            from core.input_control_agent import get_input_control_agent
+            inp = get_input_control_agent()
+            direction = str(params.get("direction") or "down").strip().lower()
+            until_target = str(params.get("target") or params.get("until") or params.get("text") or "").strip()
+            container = str(params.get("container") or params.get("region") or "").strip()
+            if until_target:
+                r = inp.scroll_until_visible(
+                    until_target,
+                    direction=direction,
+                    container=container,
+                    click_when_found=bool(params.get("click", False)),
+                )
+            else:
+                raw_amt = int(params.get("amount") or 5)
+                notches = max(1, min(20, raw_amt // 100 if raw_amt > 25 else raw_amt))
+                r = inp.scroll_smart(direction=direction, amount=notches, container=container)
+            res = r.message or "Scrolled."
+            _log(player, res)
+            return res
+
+        if action == "type" and not params.get("selector"):
+            ctx_site = _CHROME_CTX.get("active_site", "")
+            ctx_fresh = (time.time() - float(_CHROME_CTX.get("ts", 0.0))) < 300.0
+            cg_hwnd, _ = _switch_to_chrome_tab(("chatgpt",)) if (ctx_site == "chatgpt" and ctx_fresh) else (0, "")
+            if cg_hwnd:
+                res = _native_chrome_chatgpt_type(
+                    str(params.get("text") or ""),
+                    submit=bool(params.get("submit", False)),
+                )
+                _log(player, res)
+                return res
+            res = _native_chrome_search_or_type(
+                str(params.get("text") or params.get("query") or ""),
+                submit=bool(params.get("submit", False)),
+            )
+            _log(player, res)
+            return res
+
+        if action == "press":
+            ctx_fresh = (time.time() - float(_CHROME_CTX.get("ts", 0.0))) < 300.0
+            if ctx_fresh or not _registry.has(browser):
+                from core.app_registry import _force_foreground, _send_hotkey_vk
+                import win32con
+                hwnd, _t = _ensure_chrome_ready(timeout_s=5.0)
+                if hwnd:
+                    _force_foreground(hwnd)
+                    time.sleep(0.06)
+                    key_low = str(params.get("key") or "enter").strip().lower()
+                    vk_map = {
+                        "enter": win32con.VK_RETURN,
+                        "return": win32con.VK_RETURN,
+                        "escape": win32con.VK_ESCAPE,
+                        "esc": win32con.VK_ESCAPE,
+                        "tab": win32con.VK_TAB,
+                        "backspace": win32con.VK_BACK,
+                        "f5": win32con.VK_F5,
+                    }
+                    vk = vk_map.get(key_low, win32con.VK_RETURN)
+                    _send_hotkey_vk([], vk)
+                    res = f"Pressed '{key_low}' in Chrome."
+                    _log(player, res)
+                    return res
+
+        # ── Native Real-Chrome Interactive Actions (NEVER spawn Playwright for Windows Chrome!) ──
+        if action in ("back", "go_back", "forward", "go_forward", "reload", "refresh",
+                      "close_tab", "close_active_tab", "close_current_tab", "close_all_tabs", "close_website", "next_tab", "prev_tab",
+                      "previous_tab", "list_tabs"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            from core.app_registry import chrome_tab_action, OFFICIAL_WEBSITES
+            cba = get_chrome_browser_agent()
+            if action in ("back", "go_back"):
+                r = cba.browser_action("back")
+                res = r.get("message") or r.get("error") or "Navigated back in Chrome."
+            elif action in ("forward", "go_forward"):
+                r = cba.browser_action("forward")
+                res = r.get("message") or r.get("error") or "Navigated forward in Chrome."
+            elif action in ("reload", "refresh"):
+                r = cba.browser_action("reload")
+                res = r.get("message") or r.get("error") or "Reloaded active Chrome tab."
+            else:
+                norm_act = "prev_tab" if action == "previous_tab" else ("close_tab" if action in ("close_active_tab", "close_current_tab") else action)
+                site_name = str(params.get("site") or params.get("website") or params.get("query") or params.get("url") or "").strip()
+                title_pats: tuple[str, ...] = ()
+                if site_name.lower() in OFFICIAL_WEBSITES:
+                    title_pats = tuple(OFFICIAL_WEBSITES[site_name.lower()]["title_patterns"])
+                res = chrome_tab_action(
+                    norm_act,
+                    url=params.get("url", ""),
+                    website_name=site_name,
+                    title_patterns=title_pats,
+                )
+            _log(player, res)
+            return res
+
+        if action in ("click", "smart_click", "click_target", "click_visible", "click_element", "invoke_control"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            from core.input_control_agent import get_input_control_agent
+            # Skip ensure_open_and_ready overhead (~80-150ms) when Chrome is ALREADY foreground!
+            _fg_is_chrome = False
+            try:
+                import win32gui
+                _fg_t = (win32gui.GetWindowText(win32gui.GetForegroundWindow()) or "").lower()
+                if "google chrome" in _fg_t:
+                    _fg_is_chrome = True
+            except Exception:
+                pass
+            if not _fg_is_chrome:
+                cba = get_chrome_browser_agent()
+                cba.ensure_open_and_ready()
+            desc = str(params.get("description") or params.get("text") or params.get("target") or params.get("goal") or params.get("selector") or "").strip()
+            region = str(params.get("region") or "").strip()
+            _desc_low = desc.lower().strip(" .!?")
+            if _desc_low in (
+                "h3", "a h3", "first result", "first website", "first website result", "first link",
+                "that website", "the website", "website", "open that website", "click that website",
+                "website on screen", "open website", "click website", "that site", "this website",
+                "that link", "first web site",
+            ):
+                desc = "first visible website search result link"
+            # Fast YouTube Skip Ad redirect when LLM calls browser_control(click_target, 'Skip Ad button')
+            if any(k in desc.lower() for k in ("skip ad", "skip ads", "skip button")):
+                try:
+                    from core.youtube_agent import get_youtube_agent
+                    sr = get_youtube_agent().skip_ad()
+                    res = sr.get("message") or sr.get("error") or str(sr)
+                    _log(player, res)
+                    return res
+                except Exception:
+                    pass
+            if not desc:
+                res = "Could not click: specify what text, button, link, image, or thumbnail to click."
+                _log(player, res)
+                return res
+            inp = get_input_control_agent()
+            r = inp.find_and_interact_anywhere(desc, verify_change=True, region=region)
+            res = getattr(r, "message", None) or str(r)
+            if hasattr(r, "ok") and not r.ok:
+                err_msg = getattr(r, "error", None) or res
+                res = f"Failed: {err_msg}"
+            _log(player, res)
+            return res
+
+        if action in ("get_url", "get_text", "page_context"):
+            from core.chrome_browser_agent import get_chrome_browser_agent
+            cba = get_chrome_browser_agent()
+            ctx = cba.get_active_page_context()
+            if action == "get_url":
+                res = ctx.get("url") or ctx.get("title") or "Could not read active Chrome URL."
+            elif action == "page_context":
+                import json as _json
+                res = _json.dumps(ctx, ensure_ascii=False)
+            else:
+                from core.screen_intelligence_agent import get_screen_intelligence_agent
+                snap = get_screen_intelligence_agent().capture(mode="active_window", include_uia=True, include_ocr=True, include_cv=False)
+                res = snap.visible_text_joined(120) or ctx.get("title") or "No visible text captured."
+            _log(player, res)
+            return res
+
+        # Guard: never fall through to Playwright .jarvis_profiles/chrome for unrecognized Chrome actions
+        if action not in ("switch", "list_browsers", "close_all", "close_browser", "screenshot", "fill", "press", "wait", "eval", "pdf", "cookies"):
+            res = f"Failed: Unsupported Chrome action '{action}'. Use native Chrome/YouTube or desktop cursor tools."
+            _log(player, res)
+            return res
 
     if action == "switch":
         target = browser or params.get("target", "").lower().strip()
@@ -1010,15 +1988,27 @@ def browser_control(
             return result
 
         if action == "search":
+            query_str = str(params.get("query") or params.get("text") or "").strip()
+            if _OS == "Windows" and (not browser or "chrome" in browser.lower()):
+                result = _native_chrome_search_or_type(
+                    query_str,
+                    submit=True,
+                    engine=str(params.get("engine") or "google"),
+                )
+                _log(player, result)
+                return result
             base    = _SEARCH_ENGINES.get(params.get("engine", "google").lower(),
                                           _SEARCH_ENGINES["google"])
-            nav_url = base + params.get("query", "").replace(" ", "+")
+            nav_url = base + query_str.replace(" ", "+")
         else:
             raw_url = params.get("url", "").strip()
-            # Resolve official website names directly (no arbitrary search ads!)
             if _OS == "Windows" and raw_url:
                 from core.app_registry import OFFICIAL_WEBSITES, open_website_in_chrome
                 low_u = raw_url.lower()
+                if low_u == "chatgpt" or "chatgpt.com" in low_u:
+                    result = _native_chrome_open_chatgpt()
+                    _log(player, result)
+                    return result
                 if low_u in OFFICIAL_WEBSITES:
                     spec = OFFICIAL_WEBSITES[low_u]
                     ok, result = open_website_in_chrome(
@@ -1028,6 +2018,7 @@ def browser_control(
                     )
                     if ok:
                         _registry.note_native_url(str(spec["url"]))
+                        _CHROME_CTX.update({"active_site": low_u, "url": str(spec["url"]), "ts": time.time()})
                     _log(player, result)
                     return result
             nav_url = raw_url
@@ -1114,13 +2105,42 @@ def _log(player, text: str):
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "browser_control",
-    "description": "Controls any web browser. Use for: opening websites, searching the web, clicking elements, filling forms, scrolling, screenshots, navigation, any web-based task. Simple open/search requests launch the user's own browser normally (their real profile and logged-in accounts); interactive actions (click, type, fill_form...) attach an automation browser. Always pass the 'browser' parameter when the user specifies a browser (e.g. 'open in Edge', 'use Firefox', 'open Chrome'). Multiple browsers can run simultaneously.",
+    "description": (
+        "Controls Google Chrome (and other browsers) natively on Windows. "
+        "USE DIRECT SINGLE-CALL ACTIONS: "
+        "(1) Opening MULTIPLE websites in separate Chrome tabs concurrently: action='open_multiple', browser='chrome', websites=['youtube', 'whatsapp', 'instagram', 'chatgpt']. "
+        "(2) Switching to an existing Chrome tab: action='switch_tab', browser='chrome', target='youtube'. "
+        "(3) Typing into Chrome search bar WITHOUT erasing previous text (DEFAULT): action='type_only', browser='chrome', text='<X>', clear_first=false. Pass clear_first=true ONLY if the user explicitly says delete/erase/clear previous text! "
+        "(4) Continuing / appending text to what is ALREADY typed in Chrome (e.g. 'continue writing and what is python', 'add ...', 'and ...'): ALWAYS call action='append', browser='chrome', text='<X>' (optional submit=true if user also says search!). "
+        "(5) Submitting / searching whatever is ALREADY typed in Chrome ('search pannu', 'search it', 'submit', 'press enter'): call action='submit', browser='chrome'. "
+        "(6) Explicitly clearing/erasing Chrome's search bar ONLY when user asks to delete/erase: call action='clear_bar', browser='chrome'. "
+        "(7) Targeted single-word replacement in Chrome's search bar: action='replace_text', browser='chrome', target='<old>', text='<new>'. "
+        "(8) Full new search in Chrome: action='search', browser='chrome', query='<X>'. "
+        "(9) ChatGPT in Chrome: action='open_chatgpt', 'chatgpt_type', or 'chatgpt_search'."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "go_to | search | click | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | press | new_tab | close_tab | close_website | close_all_tabs | next_tab | prev_tab | reload | list_tabs | screenshot | back | forward | reload | switch | list_browsers | close | close_all"
+                "description": "open_multiple | switch_tab | switch_tab_index | list_tabs_structured | focus_search_bar | go_to | search | type_only | append | submit | clear_bar | replace_text | cancel_search | open_chatgpt | chatgpt_type | chatgpt_search | click_video_number | click_video_title | click_pointed_video | list_visible_videos | click | click_target | type | scroll | fill_form | smart_click | smart_type | get_text | get_url | press | new_tab | close_tab | close_website | close_all_tabs | close_chrome_window | minimize_chrome | restore_chrome | switch_chrome_window | next_tab | prev_tab | reload | list_tabs | screenshot | back | forward | switch | list_browsers | close | close_all"
+            },
+            "websites": {
+                "type": "ARRAY",
+                "items": {"type": "STRING"},
+                "description": "List of websites to open concurrently in separate Chrome tabs for action='open_multiple' (e.g. ['youtube', 'whatsapp', 'instagram', 'chatgpt'])."
+            },
+            "target": {
+                "type": "STRING",
+                "description": "Target website or tab title for action='switch_tab' (e.g. 'youtube', 'instagram', 'whatsapp', 'chatgpt')."
+            },
+            "number": {
+                "type": "INTEGER",
+                "description": "1-based visible video index for action='click_video_number' (e.g. 3 for 'third video')."
+            },
+            "title": {
+                "type": "STRING",
+                "description": "Exact or partial video title for action='click_video_title'."
             },
             "browser": {
                 "type": "STRING",
@@ -1172,7 +2192,11 @@ TOOL = {
             },
             "clear_first": {
                 "type": "BOOLEAN",
-                "description": "Clear field before typing (default: true)"
+                "description": "Clear existing text before typing. Defaults to FALSE for type_only/append so previous text is NEVER erased unless the user explicitly says delete/erase/clear."
+            },
+            "submit": {
+                "type": "BOOLEAN",
+                "description": "If true, presses Enter after appending/replacing text in Chrome."
             }
         },
         "required": [

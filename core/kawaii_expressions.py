@@ -944,6 +944,12 @@ _EXPRESSION_ALIASES: dict[str, str] = {
     "focused": "determined",
     "confident": "proud",
     "joyful": "cheerful",
+    "joy": "happy",
+    "empathetic": "worried",
+    "calm_nod": "calm",
+    "gentle": "calm",
+    "sweet": "cute_smile",
+    "warm": "happy",
     "peaceful": "relaxed",
 }
 
@@ -3216,16 +3222,16 @@ class KawaiiExpressionController:
 
         if not speaking:
             effective_lvl = 0.0
-            self._amp *= 0.45
+            self._amp *= 0.35
         elif v_seq is not None:
             effective_lvl = seq_lvl
         else:
             effective_lvl = self._amp
-        self._speech_active = bool(speaking and effective_lvl > 0.020)
+        self._speech_active = bool(speaking and effective_lvl > 0.024)
 
         if self._speech_active:
-            tgt_open = _clamp(max(seq_open * 0.95, effective_lvl * 1.15) * (1.0 - closure), 0.0, 1.0)
-            tgt_wide = _clamp(seq_wide, -1.0, 1.0)
+            tgt_open = _clamp(max(seq_open * 0.88, effective_lvl * 1.05) * (1.0 - closure), 0.0, 0.88)
+            tgt_wide = _clamp(seq_wide * 0.92, -0.92, 0.92)
             self.active_viseme = vtag or ("O" if tgt_wide < -0.25 else ("E" if tgt_wide > 0.25 else ("AA" if tgt_open > 0.45 else "TD")))
         else:
             tgt_open = 0.0
@@ -3233,11 +3239,15 @@ class KawaiiExpressionController:
             closure = 0.0
             self.active_viseme = "REST"
 
-        tau_m = 0.018 if tgt_open > self.mouth_open else (0.014 if self._speech_active else 0.036)
+        tau_m = 0.024 if tgt_open > self.mouth_open else (0.028 if self._speech_active else 0.044)
         r_m = 1.0 - math.exp(-dt / tau_m)
         self.mouth_open += (tgt_open - self.mouth_open) * r_m
-        self.mouth_wide += (tgt_wide - self.mouth_wide) * (1.0 - math.exp(-dt / 0.032))
-        self.mouth_closure += (closure - self.mouth_closure) * (1.0 - math.exp(-dt / 0.018))
+        self.mouth_wide += (tgt_wide - self.mouth_wide) * (1.0 - math.exp(-dt / 0.038))
+        self.mouth_closure += (closure - self.mouth_closure) * (1.0 - math.exp(-dt / 0.022))
+        if not self._speech_active and self.mouth_open < 0.008:
+            self.mouth_open = 0.0
+            self.mouth_wide = 0.0
+            self.mouth_closure = 0.0
 
         # ── Build Layered Target Shape-Key Dictionary ─────────────────────────
         targets: dict[str, float] = {k: 0.0 for k in ALL_SHAPE_KEYS}

@@ -273,21 +273,52 @@ def _sendinput_unicode(text: str) -> bool:
         class _INPUT(ctypes.Structure):
             _fields_ = [("type", ctypes.c_ulong), ("union", _INPUTUNION)]
 
-        # Break into safe chunks so huge messages never overflow SendInput limits
-        raw = text.encode("utf-16-le")
-        code_units = [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
-        chunk_size = 64
-        for start in range(0, len(code_units), chunk_size):
-            chunk = code_units[start:start + chunk_size]
-            events = []
-            for cu in chunk:
-                events.append(_INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(0, cu, KEYEVENTF_UNICODE, 0, 0))))
-                events.append(_INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(0, cu, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0))))
-            arr = (_INPUT * len(events))(*events)
-            dispatched = user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
-            if dispatched != len(events):
-                return False
-            time.sleep(0.015)
+        # Release any stuck modifier keys so SendInput never produces accidental shortcuts/random symbols
+        for vk_mod in (0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5):
+            if user32.GetAsyncKeyState(vk_mod) & 0x8000:
+                rel = (_INPUT * 1)(_INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(vk_mod, 0, KEYEVENTF_KEYUP, 0, 0))))
+                user32.SendInput(1, rel, ctypes.sizeof(_INPUT))
+
+        norm_text = text.replace("\r\n", "\n").replace("\r", "\n")
+        norm_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", norm_text)
+        if not norm_text:
+            return False
+
+        VK_RETURN, VK_TAB = 0x0D, 0x09
+        for part in re.split(r"(\n|\t)", norm_text):
+            if not part:
+                continue
+            if part == "\n":
+                ev = (_INPUT * 2)(
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(VK_RETURN, 0, 0, 0, 0))),
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, 0))),
+                )
+                if user32.SendInput(2, ev, ctypes.sizeof(_INPUT)) != 2:
+                    return False
+                time.sleep(0.015)
+                continue
+            if part == "\t":
+                ev = (_INPUT * 2)(
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(VK_TAB, 0, 0, 0, 0))),
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(VK_TAB, 0, KEYEVENTF_KEYUP, 0, 0))),
+                )
+                if user32.SendInput(2, ev, ctypes.sizeof(_INPUT)) != 2:
+                    return False
+                time.sleep(0.01)
+                continue
+
+            raw = part.encode("utf-16-le")
+            code_units = [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
+            # Send 1 code unit (keydown+keyup) per SendInput call with short pacing so
+            # Windows 11 TSF / WinUI RichEditD2DPT never drops or replaces bursts with dots.
+            for cu in code_units:
+                ev = (_INPUT * 2)(
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(0, cu, KEYEVENTF_UNICODE, 0, 0))),
+                    _INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=_KEYBDINPUT(0, cu, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0))),
+                )
+                if user32.SendInput(2, ev, ctypes.sizeof(_INPUT)) != 2:
+                    return False
+                time.sleep(0.005)
         return True
     except Exception:
         return False
@@ -296,7 +327,7 @@ def _sendinput_unicode(text: str) -> bool:
 def _clipboard_paste_unicode(text: str) -> bool:
     """Paste exact Unicode text via clipboard Ctrl+V, safely restoring the previous clipboard
     only AFTER the target window has had time to consume the paste event."""
-    if not (_PYPERCLIP and _PYAUTOGUI):
+    if not _PYPERCLIP:
         return False
     prev_clip = None
     try:
@@ -305,14 +336,18 @@ def _clipboard_paste_unicode(text: str) -> bool:
         prev_clip = None
     try:
         pyperclip.copy(text)
-        time.sleep(0.08)
+        time.sleep(0.09)
         try:
             if pyperclip.paste() != text:
                 return False
         except Exception:
             pass
-        pyautogui.hotkey("ctrl", "v")
-        time.sleep(0.22)
+        if _PYAUTOGUI:
+            pyautogui.hotkey("ctrl", "v")
+        else:
+            from core.app_registry import _send_hotkey_vk
+            _send_hotkey_vk([0x11], ord("V"))
+        time.sleep(0.24)
         if prev_clip is not None and prev_clip != text:
             import threading
 
@@ -324,7 +359,7 @@ def _clipboard_paste_unicode(text: str) -> bool:
                 except Exception:
                     pass
 
-            t = threading.Timer(0.75, _deferred_restore)
+            t = threading.Timer(1.2, _deferred_restore)
             t.daemon = True
             t.start()
         return True
@@ -479,7 +514,23 @@ def read_ocr_lines(
         except Exception:
             pass
 
-    # Windows native WinRT OcrEngine fallback (zero external dependencies)
+    # Fast in-process Windows 11 WinRT OCR (~40-110ms, zero PowerShell subprocess!)
+    try:
+        from core.universal_screen_grounder import run_fast_winrt_ocr
+        fast_lines = run_fast_winrt_ocr(bgr, origin=(int(ox), int(oy)), use_cache=True)
+        if fast_lines is not None:
+            return [
+                {
+                    "text": str(ln.get("text") or "").strip(),
+                    "rect": tuple(int(v) for v in ln["rect"]),
+                }
+                for ln in fast_lines
+                if str(ln.get("text") or "").strip() and len(ln.get("rect") or []) == 4
+            ]
+    except Exception:
+        pass
+
+    # Windows native WinRT OcrEngine subprocess fallback (only if in-process winrt unavailable)
     tmp_img = Path(tempfile.gettempdir()) / f"ultron_wa_ocr_{os.getpid()}.png"
     try:
         cv2.imwrite(str(tmp_img), bgr)
@@ -929,11 +980,19 @@ def match_contact_candidates(
 
     if len(prefix_or_token) == 1:
         # e.g. 'Nithish' -> 'Nithish Clg' ONLY when it is the single prefix/token match
-        # and shares the exact same leading character!
+        # and matches the FIRST token of the contact name (never a weak substring in a middle/last word!)
         cand = prefix_or_token[0]
-        c_canon = _canonical_contact_spelling(cand.name)
-        if q_lead and c_canon and c_canon[0] == q_lead:
+        c_tokens = _canonical_contact_spelling(cand.name).split()
+        first_tok = c_tokens[0] if c_tokens else ""
+        if q_lead and first_tok and first_tok[0] == q_lead and _safe_tok_prefix(q_canon_tokens[0], first_tok):
             return cand, similar_pool, "unique_prefix"
+
+    if len(prefix_or_token) > 1:
+        names = [c.name for c in prefix_or_token[:5]]
+        return None, prefix_or_token, (
+            f"Multiple contacts match '{query}': {', '.join(names)}. "
+            f"Ask the user which contact to {action_label} before proceeding."
+        )
 
     if len(similar_pool) == 1:
         cand = similar_pool[0]
@@ -1059,13 +1118,74 @@ def _is_wa_permission_denied(kind: str) -> bool:
 class WhatsAppAutomation:
     """Thread-safe controller for WhatsApp Desktop voice/video calls & call disconnection."""
 
-    def ensure_whatsapp_ready(self, purpose: str = "action") -> tuple[bool, int, Any, Any, str]:
-        """Ensure Internet, WhatsApp Desktop window, and logged-in state are ready."""
+    def _probe_whatsapp_ui_ready(self, hwnd: int) -> tuple[str, Any, Any, str]:
+        """Single non-blocking readiness probe for WhatsApp Desktop chat/search UI.
+
+        Returns (state, win, doc, detail) where state in {'ready', 'loading', 'login_required'}.
+        """
+        if _WIN32:
+            try:
+                if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+                    return "loading", None, None, "window not yet visible"
+                rect = win32gui.GetWindowRect(hwnd)
+                if (rect[2] - rect[0]) < 420 or (rect[3] - rect[1]) < 320:
+                    return "loading", None, None, "window still restoring"
+            except Exception:
+                return "loading", None, None, "window handle initializing"
+            w_rect = rect
+        else:
+            w_rect = (0, 0, 1280, 800)
+
+        win, doc = _get_uia_root_doc(hwnd, timeout=0.6)
+        if doc is None:
+            return "loading", win, None, "WebView2 / UIA tree still loading"
+
+        # 1. Ready immediately when left-pane Contact Search Box is present!
+        search_node = self._find_search_box(doc, w_rect)
+        if search_node is not None:
+            return "ready", win, doc, "search_box_ready"
+
+        # 2. Check UIA text for login screen vs loading spinner
+        loading_cues = ("loading your chats", "connecting", "downloading", "optimizing", "starting")
+        for _, node in _bfs_nodes(doc, max_depth=9, max_nodes=240):
+            try:
+                txt = (node.window_text() or "").lower()
+                if any(cue in txt for cue in _LOGIN_CUES):
+                    return "login_required", win, doc, "WhatsApp is not logged in. Please sign in or link your account first."
+                if any(lc in txt for lc in loading_cues):
+                    return "loading", win, doc, f"still loading ({txt[:40]})"
+                if node.element_info.control_type == "DataGrid" and "chat" in txt:
+                    return "ready", win, doc, "chat_list_ready"
+            except Exception:
+                continue
+
+        return "loading", win, doc, "waiting for WhatsApp chat/search interface"
+
+    def ensure_whatsapp_ready(self, purpose: str = "action", timeout_s: float = 24.0) -> tuple[bool, int, Any, Any, str]:
+        """Adaptive Phase 10.4 readiness controller for WhatsApp Desktop.
+
+        - If WhatsApp is ALREADY running & its chat/search UI is ready → proceeds IMMEDIATELY (0 delay!).
+        - If WhatsApp needs to launch or is still loading chats on a slow PC → waits adaptively
+          until the actual chat/search interface is ready (never launches duplicates, never types early!).
+        - Fails cleanly & honestly on offline, not-logged-in, or genuine timeout.
+        """
         if not check_internet():
             return False, 0, None, None, f"Internet connection is unavailable. Cannot complete WhatsApp {purpose}."
 
+        t_start = time.monotonic()
+        deadline = t_start + max(6.0, float(timeout_s))
         hwnd = _find_main_whatsapp_hwnd()
-        if hwnd is None:
+
+        # Fast-path check FIRST when already running: zero artificial sleep if UI is already ready!
+        if hwnd is not None:
+            _focus_hwnd(hwnd, maximize=True)
+            st, win, doc, detail = self._probe_whatsapp_ui_ready(hwnd)
+            if st == "ready":
+                return True, hwnd, win, doc, ""
+            if st == "login_required":
+                return False, hwnd, win, doc, detail
+        else:
+            # Launch once (never launch duplicate instances!)
             aumid = _discover_whatsapp_aumid()
             launched = False
             if aumid:
@@ -1083,41 +1203,50 @@ class WhatsAppAutomation:
             if not launched:
                 return False, 0, None, None, "WhatsApp Desktop is not installed or unavailable on this system."
 
-            deadline = time.monotonic() + 8.0
-            while time.monotonic() < deadline:
+        # Adaptive polling loop until WhatsApp window AND chat/search interface are genuinely ready
+        poll = 0.16
+        last_stage = "launching WhatsApp Desktop"
+        ocr_checked = False
+        while time.monotonic() < deadline:
+            if hwnd is None or (_WIN32 and not win32gui.IsWindow(hwnd)):
                 hwnd = _find_main_whatsapp_hwnd()
-                if hwnd is not None:
-                    break
-                time.sleep(0.35)
+                if hwnd is None:
+                    last_stage = "waiting for WhatsApp window"
+                    time.sleep(poll)
+                    poll = min(0.45, poll * 1.18)
+                    continue
+                _focus_hwnd(hwnd, maximize=True)
 
-        if hwnd is None:
-            return False, 0, None, None, "WhatsApp Desktop is not installed or could not be opened."
+            st, win, doc, detail = self._probe_whatsapp_ui_ready(hwnd)
+            if st == "ready":
+                return True, hwnd, win, doc, ""
+            if st == "login_required":
+                return False, hwnd, win, doc, detail
+            last_stage = detail
 
-        _focus_hwnd(hwnd, maximize=True)
-        time.sleep(0.55)
-        win, doc = _get_uia_root_doc(hwnd, timeout=4.5)
-        if doc is None:
-            return False, hwnd, win, None, "WhatsApp window did not finish loading its interface."
-
-        # Check logged-in state using UIA search box / sidebar + OCR fallback
-        w_rect = win32gui.GetWindowRect(hwnd) if _WIN32 else (0, 0, 1280, 800)
-        search_node = self._find_search_box(doc, w_rect)
-        if search_node is None:
-            bgr, used_rect = capture_region_bgr(w_rect)
-            ocr_lines = read_ocr_lines(bgr, (used_rect[0], used_rect[1])) if bgr is not None else []
-            joined = " ".join(l["text"].lower() for l in ocr_lines)
-            if any(cue in joined for cue in _LOGIN_CUES):
-                return False, hwnd, win, doc, "WhatsApp is not logged in. Please sign in or link your account first."
-            # Also inspect UIA text for login clues
-            for _, node in _bfs_nodes(doc, max_depth=10, max_nodes=250):
+            # After 5s without search box, run ONE OCR check to detect QR login screen promptly
+            if not ocr_checked and (time.monotonic() - t_start) >= 5.0 and _WIN32:
+                ocr_checked = True
                 try:
-                    txt = (node.window_text() or "").lower()
-                    if any(cue in txt for cue in _LOGIN_CUES):
+                    w_rect = win32gui.GetWindowRect(hwnd)
+                    bgr, used_rect = capture_region_bgr(w_rect)
+                    ocr_lines = read_ocr_lines(bgr, (used_rect[0], used_rect[1])) if bgr is not None else []
+                    joined = " ".join(l["text"].lower() for l in ocr_lines)
+                    if any(cue in joined for cue in _LOGIN_CUES):
                         return False, hwnd, win, doc, "WhatsApp is not logged in. Please sign in or link your account first."
                 except Exception:
                     pass
 
-        return True, hwnd, win, doc, ""
+            time.sleep(poll)
+            poll = min(0.45, poll * 1.15)
+
+        elapsed = time.monotonic() - t_start
+        if hwnd is None:
+            return False, 0, None, None, f"WhatsApp Desktop did not open within {elapsed:.0f}s."
+        return False, hwnd, None, None, (
+            f"WhatsApp opened, but its chat/search interface did not finish loading within {elapsed:.0f}s "
+            f"({last_stage}). Please wait until chats appear and try again."
+        )
 
     def _find_search_box(self, doc: Any, win_rect: Optional[tuple[int, int, int, int]] = None) -> Any:
         """Find left-pane Contact Search Edit even when existing text changed its UIA name."""

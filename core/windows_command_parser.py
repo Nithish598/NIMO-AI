@@ -71,6 +71,27 @@ _APP_PHRASES: list[tuple[str, str]] = [
     ("youtube", "youtube"),
     ("gmail", "gmail"),
     ("chatgpt", "chatgpt"),
+    ("instagram", "instagram"),
+    ("insta", "instagram"),
+    ("facebook", "facebook"),
+    ("twitter", "twitter"),
+    ("linkedin", "linkedin"),
+    ("reddit", "reddit"),
+    ("netflix", "netflix"),
+    ("amazon", "amazon"),
+    ("flipkart", "flipkart"),
+    ("canva", "canva"),
+    ("claude", "claude"),
+    ("gemini", "gemini"),
+    ("google maps", "google maps"),
+    ("google drive", "google drive"),
+    ("google docs", "google docs"),
+    ("google calendar", "google calendar"),
+    ("google meet", "google meet"),
+    ("pinterest", "pinterest"),
+    ("twitch", "twitch"),
+    ("wikipedia", "wikipedia"),
+    ("stackoverflow", "stackoverflow"),
     ("notepad", "notepad"),
     ("vscode", "vscode"),
     ("explorer", "file explorer"),
@@ -220,6 +241,39 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
     if not low:
         return None
 
+    # ── 0A. Intelligent MCP & Universal Application Router (Phases 12 & 13) ──
+    try:
+        from core.intelligent_router import route_intelligent_command
+        routed = route_intelligent_command(raw_text)
+        if routed is not None:
+            return ParsedWindowsCommand(
+                tool=routed.tool,
+                params=routed.params,
+                category=routed.category,
+                raw=raw_text,
+            )
+    except Exception:
+        pass
+
+    # ── 0. PHASE 7: Dedicated Read-Only Screen Reading (NEVER clicks/types/searches!) ──
+    if re.search(
+        r"(?:\b(?:read\s+(?:my\s+|the\s+)?screen|what(?:'s|\s+is)\s+on\s+(?:my\s+|the\s+)?screen|"
+        r"tell\s+me\s+what(?:\s+is|'s)\s+(?:displayed|visible|on\s+(?:my\s+)?screen)|"
+        r"explain\s+what(?:\s+is|'s)\s+(?:visible|displayed|on\s+(?:my\s+)?screen)|"
+        r"read\s+this\s+page|describe\s+(?:my\s+|the\s+)?screen|"
+        r"screen(?:[-\s]*la)?\s+(?:enna\s+irukku|read\s+pannu|paathu\s+sollu|padi)|"
+        r"intha\s+page\s+read\s+pannu)\b|"
+        r"ஸ்க்ரீன்(?:ல|ில்)?\s*(?:என்ன\s+இருக்கு|படி|பார்த்து\s+சொல்லு))",
+        raw_text,
+        flags=re.IGNORECASE,
+    ):
+        return ParsedWindowsCommand(
+            tool="screen_mind_read",
+            params={"prompt": raw_text.strip()},
+            category="screen_read",
+            raw=raw_text,
+        )
+
     # ── 1. Chrome Tab Management (must come before generic "close chrome") ──
     if re.search(r"\b(?:all\s+(?:the\s+)?tabs|ella\s+tabs?(?:-?um)?|every\s+tab)\b", low) and re.search(r"\b(?:close|moodu|exit|quit)\b", low):
         if "chrome" in low or "browser" in low or "tab" in low:
@@ -271,16 +325,125 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
             raw=raw_text,
         )
 
-    # ── 1b. Explicit "Open Chrome and search for X" (Smart Destination Control!) ──
-    m_chrome_search = re.search(
-        r"\b(?:open\s+(?:google\s+)?chrome\s+and\s+search(?:\s+for)?|search(?:\s+for)?\s+.+?\s+in\s+chrome)\s*(.*)$",
-        norm, flags=re.IGNORECASE,
+    # ── 1b. PHASE 8: Chrome Opening, Typing (no submit), Google Search & ChatGPT in Chrome ──
+    if ("chrome" in low) and re.search(r"\bchat\s*gpt\b", low) and re.search(r"\b(?:open|launch|start|thira)\b", low) and not re.search(r"\b(?:search|type|write|ask|send)\b", low):
+        return ParsedWindowsCommand(
+            tool="browser_control",
+            params={"action": "open_chatgpt", "browser": "chrome"},
+            category="browser",
+            raw=raw_text,
+        )
+
+    if re.search(r"\bchat\s*gpt\b", low) and re.search(r"\b(?:search|type|write|ask|send|submit|enter)\b", low):
+        do_submit = bool(re.search(r"\b(?:search|ask|send|submit)\b", low))
+        q_cg = ""
+        m_cg1 = re.search(r"^(.+?)\s*(?:nu|nnu|னு|ன்னு)?\s*chat\s*gpt(?:[-\s]*(?:la|ல|in))?\s+(?:search|type|write|ask|send|submit)\b", raw_text.strip(), flags=re.I)
+        if m_cg1:
+            q_cg = re.sub(r"^(?:ultron|hey ultron|ok ultron|in|on)\s+", "", m_cg1.group(1).strip(" \"'.,:-"), flags=re.I).strip()
+        if not q_cg:
+            m_cg2 = re.search(r"\bchat\s*gpt(?:[-\s]*(?:la|ல))?\s+(?:la\s+)?(.+?)\s+(?:search|type|write|ask|send|submit)(?:\s+pannu)?\s*$", raw_text.strip(), flags=re.I)
+            if m_cg2:
+                q_cg = m_cg2.group(1).strip(" \"'.,:-")
+        if not q_cg:
+            m_cg3 = re.search(r"\b(?:search|type|write|ask|enter)\s+(.+?)\s+(?:in|on|into)\s+chat\s*gpt\b", raw_text.strip(), flags=re.I)
+            if m_cg3:
+                q_cg = m_cg3.group(1).strip(" \"'.,:-")
+        if not q_cg:
+            m_cg4 = re.search(r"\bask\s+chat\s*gpt\s+(.+)$", raw_text.strip(), flags=re.I)
+            if m_cg4:
+                q_cg = m_cg4.group(1).strip(" \"'.,:-")
+        q_cg = re.sub(r"\s+(?:nu|nnu|னு|ன்னு)$", "", q_cg, flags=re.I).strip()
+        if q_cg:
+            return ParsedWindowsCommand(
+                tool="browser_control",
+                params={
+                    "action": "chatgpt_search" if do_submit else "chatgpt_type",
+                    "text": q_cg,
+                    "submit": do_submit,
+                    "browser": "chrome",
+                },
+                category="browser",
+                raw=raw_text,
+            )
+
+    if "chrome" in low and re.search(r"\b(?:type|write)\b", low) and not re.search(r"\b(?:search|submit|enter|google)\b", low):
+        if re.search(r"\b(?:naan\s+solratha|nan\s+solratha|what\s+i(?:\s+am|'m)?\s+say(?:ing)?|whatever\s+i(?:\s+am|'m)?\s+say(?:ing)?|my\s+text|நான்\s+சொல்றத)\b", raw_text, flags=re.I):
+            return ParsedWindowsCommand(
+                tool="browser_control",
+                params={"action": "type_only", "text": "", "browser": "chrome"},
+                category="browser",
+                raw=raw_text,
+            )
+        txt_ch = ""
+        m_ct1 = re.search(r"\bchrome\b.*?\b(?:open\s+panni|open\s+and|la)\s+(?:type|write)\s*[:,\-]?\s*(.+)$", raw_text.strip(), flags=re.I)
+        if m_ct1:
+            txt_ch = re.sub(r"\s*(?:type|write)?\s*(?:pannu|பண்ணு)\s*$", "", m_ct1.group(1), flags=re.I).strip(" \"'")
+        if not txt_ch:
+            m_ct2 = re.search(r"\bchrome\b.*?\b(?:open\s+panni|la)\s+(.+?)\s+(?:type|write)(?:\s+pannu)?\s*$", raw_text.strip(), flags=re.I)
+            if m_ct2:
+                txt_ch = m_ct2.group(1).strip(" \"'")
+        if not txt_ch:
+            m_ct3 = re.search(r"\b(?:type|write)\s+(.+?)\s+(?:in|on|into)\s+chrome\b", raw_text.strip(), flags=re.I)
+            if m_ct3:
+                txt_ch = m_ct3.group(1).strip(" \"'")
+        return ParsedWindowsCommand(
+            tool="browser_control",
+            params={"action": "type_only", "text": txt_ch, "browser": "chrome"},
+            category="browser",
+            raw=raw_text,
+        )
+
+    # "Type what is OpenAI and search" / "Type <X> and search in Chrome"
+    m_type_search = re.search(
+        r"^(?:ultron[,\s]+)?(?:in\s+chrome[,\s]+)?(?:open\s+chrome\s+and\s+)?(?:type|write|enter)\s+(.+?)\s+and\s+(?:search|submit|press\s+enter)(?:\s+(?:in|on)\s+(?:google\s+)?chrome)?\s*[.!?]*$",
+        raw_text.strip(),
+        flags=re.I,
     )
-    if m_chrome_search and "chrome" in low and "search" in low:
-        sq = m_chrome_search.group(1).strip()
+    if m_type_search and "notepad" not in low and "chatgpt" not in low:
+        q_ts = m_type_search.group(1).strip(" \"'.,")
+        if q_ts:
+            return ParsedWindowsCommand(
+                tool="browser_control",
+                params={"action": "search", "browser": "chrome", "query": q_ts, "engine": "google"},
+                category="browser",
+                raw=raw_text,
+            )
+
+    if "chrome" in low and re.search(r"\bsearch\b|தேடு", raw_text, flags=re.I):
+        sq = ""
+        m_cs1 = re.search(
+            r"\bchrome\b\s*(?:open)?\s*(?:panni|பண்ணி|and)\s+(?:(?:type|write)\s+)?(?:search(?:\s+for)?\s+)?(.+?)(?:\s+(?:and\s+)?(?:search|தேடு)(?:\s+(?:pannu|பண்ணு))?)?\s*[.!?]*$",
+            raw_text.strip(), flags=re.I,
+        )
+        if m_cs1:
+            cand = m_cs1.group(1).strip(" \"'.,")
+            cand = re.sub(r"\s+(?:and\s+)?(?:search|தேடு)(?:\s+(?:pannu|பண்ணு))?$", "", cand, flags=re.I).strip()
+            cand = re.sub(r"^(?:search(?:\s+for)?\s+)", "", cand, flags=re.I).strip()
+            if cand and "chrome" not in cand.lower():
+                sq = cand
         if not sq:
-            m2 = re.search(r"\bsearch(?:\s+for)?\s+(.+?)\s+(?:in|on)\s+chrome\b", norm, flags=re.IGNORECASE)
-            sq = m2.group(1).strip() if m2 else ""
+            # Matches: "What is OpenAI search in Chrome" / "What is OpenAI search on Google Chrome"
+            m_cs_eng = re.search(
+                r"^(.+?)\s+(?:and\s+)?(?:search|google)\s+(?:in|on)\s+(?:google\s+)?chrome\b",
+                raw_text.strip(), flags=re.I,
+            )
+            if m_cs_eng:
+                cand = re.sub(r"^(?:ultron|hey ultron|ok ultron|type|write)\s+", "", m_cs_eng.group(1).strip(" \"'.,"), flags=re.I).strip()
+                if cand:
+                    sq = cand
+        if not sq:
+            m_cs2 = re.search(
+                r"^(.+?)\s+(?:nu\s+)?(?:google\s+)?chrome(?:[-\s]*(?:la|ல))?\s+(?:search|தேடு)",
+                raw_text.strip(), flags=re.I,
+            )
+            if m_cs2:
+                cand = re.sub(r"^(?:ultron|hey ultron|ok ultron)\s+", "", m_cs2.group(1).strip(" \"'.,"), flags=re.I).strip()
+                if cand:
+                    sq = cand
+        if not sq:
+            m_cs3 = re.search(r"\bsearch(?:\s+for)?\s+(.+?)\s+(?:in|on)\s+(?:google\s+)?chrome\b", raw_text.strip(), flags=re.I)
+            if m_cs3:
+                sq = m_cs3.group(1).strip(" \"'.,")
         if sq:
             return ParsedWindowsCommand(
                 tool="browser_control",
@@ -437,7 +600,53 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
             raw=raw_text,
         )
 
-    # ── 3. Notepad Document Commands ─────────────────────────────────────────
+    # ── 3. PHASE 9: Notepad Dictation, Continuous Typing & Correction ────────
+    _raw_clean = re.sub(r"^(?:ultron|hey\s+ultron|ok\s+ultron)[,\s]+", "", raw_text.strip(), flags=re.I).strip()
+
+    m_np_dict = re.search(
+        r"^(?:(?:open\s+)?(?:notepad|நோட்பேட்)(?:\s+open|\s+ஓபன்)?\s*(?:and|panni|பண்ணி|la|-la)?\s*"
+        r"(?:type|write|dictate|டைப்)(?:\s+(?:this|pannu|பண்ணு))?)\s*[:,\-]?\s*(.+)$",
+        _raw_clean, flags=re.IGNORECASE | re.DOTALL,
+    )
+    if m_np_dict:
+        dictated = m_np_dict.group(1).strip()
+        if dictated:
+            return ParsedWindowsCommand(
+                tool="notepad_control",
+                params={"action": "write", "text": dictated},
+                category="notepad",
+                raw=raw_text,
+            )
+
+    m_np_cont = re.search(
+        r"^(?:continue\s+typing|continue\s+from\s+where\s+you\s+stopped|type\s+(?:the\s+)?next\s+sentence|"
+        r"add\s+this\s+below|add\s+below|keela\s+add\s+pannu|continue\s+pannu)\s*[:,\-]?\s*(.*)$",
+        _raw_clean, flags=re.IGNORECASE | re.DOTALL,
+    )
+    if m_np_cont:
+        want_nl = bool(re.search(r"\b(?:below|keela|next\s+line|new\s+line)\b", _raw_clean[:36], flags=re.I))
+        cont_txt = m_np_cont.group(1).strip()
+        return ParsedWindowsCommand(
+            tool="notepad_control",
+            params={"action": "continue_write", "text": cont_txt, "newline": want_nl},
+            category="notepad",
+            raw=raw_text,
+        )
+
+    m_np_corr = re.search(
+        r"^(?:correct|replace|fix|change)\s+(?:the\s+)?(?:previous|last)\s+(?:sentence|line)\s*(?:to|with|as)?\s*[:,\-]?\s*(.+)$",
+        _raw_clean, flags=re.IGNORECASE | re.DOTALL,
+    )
+    if m_np_corr:
+        corr_txt = m_np_corr.group(1).strip()
+        if corr_txt:
+            return ParsedWindowsCommand(
+                tool="notepad_control",
+                params={"action": "correct_last", "text": corr_txt},
+                category="notepad",
+                raw=raw_text,
+            )
+
     m_save_as = re.search(
         r"\bsave\s+(?:the\s+)?(?:file|document|notepad)?\s*as\s+([A-Za-z0-9_.\-\s]+?)(?:\s+(?:on|in|to)\s+(desktop|downloads|documents|pictures))?$",
         norm, flags=re.IGNORECASE,
@@ -460,8 +669,8 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
             raw=raw_text,
         )
 
-    m_write = re.match(r"^(?:write|type)\s+(.+)$", norm, flags=re.IGNORECASE)
-    if m_write and "message" not in low and "whatsapp" not in low:
+    m_write = re.match(r"^(?:write|type)\s*[:,\-]?\s*(.+)$", _raw_clean, flags=re.IGNORECASE | re.DOTALL)
+    if m_write and "message" not in low and "whatsapp" not in low and "chrome" not in low and "chatgpt" not in low:
         return ParsedWindowsCommand(
             tool="notepad_control",
             params={"action": "write", "text": m_write.group(1).strip()},
@@ -690,5 +899,35 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
                 category="app",
                 raw=raw_text,
             )
+
+    # ── 8. Dynamic Universal Application Open Fallback (Phase 10) ───────────
+    if not any(w in low for w in ("folder", "file", "tab", "search", "message", "whatsapp", "screen", "page")):
+        m_dyn_open = (
+            re.match(r"^(?:open|launch|start)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 .+\-]{1,36}?)(?:\s+app)?$", norm, flags=re.I)
+            or re.match(r"^([A-Za-z0-9][A-Za-z0-9 .+\-]{1,36}?)\s+(?:app\s+)?(?:open(?:\s+pannu)?|launch|start|thira)$", norm, flags=re.I)
+        )
+        if m_dyn_open:
+            cand_app = m_dyn_open.group(1).strip()
+            if cand_app and cand_app.lower() not in ("it", "this", "that", "something", "anything", "me", "up"):
+                return ParsedWindowsCommand(
+                    tool="open_app",
+                    params={"app_name": cand_app, "action": "open"},
+                    category="app",
+                    raw=raw_text,
+                )
+
+    # ── 9. Sub-Millisecond Deterministic Fast Desktop Actions (OpenSky/Freefall) ──
+    try:
+        from actions.fast_action_optimized import parse_fast_command
+        fast_hit = parse_fast_command(raw_text)
+        if fast_hit is not None:
+            return ParsedWindowsCommand(
+                tool="fast_action_optimized",
+                params={"command": raw_text.strip()},
+                category="fast_desktop",
+                raw=raw_text,
+            )
+    except Exception:
+        pass
 
     return None

@@ -311,49 +311,20 @@ def _focus_window(title: str) -> str:
     return f"focus_window: unknown OS '{os_name}'"
 
 def _screen_find(description: str) -> tuple[int, int] | None:
-    api_key = _get_api_key()
-    if not api_key:
-        print("[ComputerControl] ⚠️ No API key for screen_find")
-        return None
-
+    """DPI-aware, multi-monitor physical coordinate target finder backed by ScreenIntelligenceAgent
+    (CDP/UIA -> WinRT OCR + OpenCV -> Normalized 0..1000 Gemini Vision grounding).
+    Replaces legacy pyautogui.screenshot() pixel guessing that suffered from DPI offset bugs."""
     try:
-        from google import genai
-        from google.genai import types as gtypes
-
-        _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
-
-        prompt = (
-            f"This is a screenshot of a {w}×{h} pixel screen. "
-            f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
-            f"If the element is not visible, reply: NOT_FOUND"
-        )
-
-        from core import gemini
-        response = gemini.call(
-            [gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
-            tier=gemini.FAST, timeout_ms=20_000,
-        )
-        if response is None:
-            return None
-
-        text = (response.text or "").strip()
-        if "NOT_FOUND" in text.upper():
-            return None
-
-        match = re.search(r"(\d+)\s*,\s*(\d+)", text)
-        if match:
-            return int(match.group(1)), int(match.group(2))
-
+        from core.screen_intelligence_agent import get_screen_intelligence_agent
+        screen = get_screen_intelligence_agent()
+        res = screen.resolve_natural_target(description, allow_vision_fallback=True)
+        if res.found and res.target is not None and not res.ambiguous:
+            br = res.target.bounding_rect
+            return int(br["cx"]), int(br["cy"])
+        return None
     except Exception as e:
         print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
-
-    return None
+        return None
 
 def computer_control(
     parameters: dict,
@@ -415,6 +386,127 @@ def computer_control(
     print(f"[ComputerControl] ▶ {action}  {params}")
 
     try:
+
+        # ── Unified OpenSky + Freefall Windows Engine & SafetyGate Backing ──
+        if _get_os() == "windows":
+            from core.autonomous_computer_use import get_computer_use_engine
+            eng = get_computer_use_engine()
+
+            if action == "observe":
+                obs = eng.observe(include_controls=True)
+                return json.dumps({
+                    "window": obs.foreground.get("title", ""),
+                    "process": obs.foreground.get("process", ""),
+                    "controls_source": obs.controls_source,
+                    "controls_count": len(obs.controls),
+                    "controls": [{"name": c.get("name"), "role": c.get("role"), "x": int(c.get("x", 0)), "y": int(c.get("y", 0))} for c in obs.controls[:25]],
+                }, ensure_ascii=False)
+
+            if action == "list_controls":
+                obs = eng.observe(include_controls=True, named_walk=True, allow_fallback_uia=True)
+                return json.dumps({
+                    "window": obs.foreground.get("title", ""),
+                    "source": obs.controls_source,
+                    "count": len(obs.controls),
+                    "controls": [{"name": c.get("name"), "role": c.get("role"), "x": int(c.get("x", 0) + c.get("width", 0) / 2), "y": int(c.get("y", 0) + c.get("height", 0) / 2)} for c in obs.controls[:40]],
+                }, ensure_ascii=False)
+
+            if action in ("type", "smart_type"):
+                if action == "smart_type" and params.get("clear_first", True):
+                    eng.press_hotkey_safe(["ctrl", "a"])
+                    time.sleep(0.05)
+                res = eng.type_text_safe(
+                    str(params.get("text") or ""),
+                    press_enter=bool(params.get("press_enter", False)),
+                    prefer_clipboard=(action == "smart_type" or len(str(params.get("text") or "")) > 60),
+                )
+                return res.get("message", "Done.")
+
+            if action in ("move", "move_cursor", "hover"):
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                target_name = str(params.get("description") or params.get("target") or params.get("name") or "").strip()
+                x, y = params.get("x"), params.get("y")
+                res = inp.move_to_named_or_xy(
+                    target_name,
+                    x=float(x) if x is not None else None,
+                    y=float(y) if y is not None else None,
+                )
+                return res.message
+
+            if action in ("click", "left_click", "double_click", "right_click", "middle_click"):
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                target_name = str(params.get("description") or params.get("target") or params.get("name") or "").strip()
+                btn = "right" if action == "right_click" else ("middle" if action == "middle_click" else str(params.get("button") or "left"))
+                clicks = 2 if action == "double_click" else int(params.get("clicks") or 1)
+                if target_name and (params.get("x") is None or params.get("y") is None):
+                    res = inp.find_and_interact_anywhere(target_name, button=btn, clicks=clicks, verify_change=True)
+                    return res.message
+                x, y = params.get("x"), params.get("y")
+                if x is not None and y is not None:
+                    res = inp._raw_click(float(x), float(y), button=btn, clicks=clicks, description=target_name)
+                    return res.message
+                # Click at current physical cursor position through the centralized controller
+                from core.input_control_agent import _get_cursor_pos
+                cx_cur, cy_cur = _get_cursor_pos()
+                res = inp._raw_click(float(cx_cur), float(cy_cur), button=btn, clicks=clicks, description="current cursor")
+                return res.message
+
+            if action in ("mouse_down", "mouse_up"):
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                btn = str(params.get("button") or "left")
+                x = float(params["x"]) if params.get("x") is not None else None
+                y = float(params["y"]) if params.get("y") is not None else None
+                res = inp.mouse_down(btn, x, y) if action == "mouse_down" else inp.mouse_up(btn, x, y)
+                return res.message
+
+            if action == "drag":
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                res = inp.drag(
+                    float(params.get("x1", 0)), float(params.get("y1", 0)),
+                    float(params.get("x2", 0)), float(params.get("y2", 0)),
+                    button=str(params.get("button") or "left"),
+                )
+                return res.message
+
+            if action == "hotkey":
+                raw = params.get("keys", "")
+                keys = [k.strip() for k in raw.replace("+", " ").split() if k.strip()] if isinstance(raw, str) else list(raw)
+                res = eng.press_hotkey_safe(keys)
+                return res.get("message", "Done.")
+
+            if action == "press":
+                k = str(params.get("key") or "enter").strip()
+                res = eng.press_hotkey_safe([k])
+                return res.get("message", "Done.")
+
+            if action == "scroll":
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                d = str(params.get("direction") or "down").lower()
+                amt = int(params.get("amount") or 5)
+                if d in ("left", "right"):
+                    res = inp.scroll_horizontal(-amt if d == "left" else amt)
+                else:
+                    res = inp.scroll_vertical(amt if d == "up" else -amt)
+                return res.message
+
+            if action == "focus_window":
+                res = eng.focus_window(str(params.get("title") or params.get("target") or ""))
+                return res.get("message", "Done.")
+
+            if action == "screen_click":
+                from core.input_control_agent import get_input_control_agent
+                inp = get_input_control_agent()
+                desc = str(params.get("description") or params.get("target") or "").strip()
+                if desc:
+                    btn = str(params.get("button") or "left")
+                    clicks = int(params.get("clicks") or 1)
+                    res = inp.find_and_interact_anywhere(desc, button=btn, clicks=clicks, verify_change=True)
+                    return res.message
 
         if action == "type":
             return _type(params.get("text", ""))
@@ -516,13 +608,17 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control: type, click, hotkeys, scroll, move mouse, screenshots, find elements on screen.",
+    "description": (
+        "Direct Windows desktop control backed by OpenSky UIA, Freefall SafetyGate, and tagged SendInput. "
+        "NEVER guess blind (x, y) pixel coordinates: call action='list_controls' or action='screen_click' with "
+        "description='<exact control name>' (or use autonomous_computer_use) so OpenSky UIA locates the real control."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data"
+                "description": "observe | list_controls | screen_click | type | smart_type | click | double_click | right_click | drag | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | random_data | user_data"
             },
             "text": {
                 "type": "STRING",

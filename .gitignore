@@ -2,9 +2,13 @@
 config/api_keys.json
 config/certs/
 config/whatsapp_web/
+config/gmail_credentials*.json
+config/gmail_token*.json
 **/token*.json
+**/token*.json.*
 **/client_secret*.json
 *credentials*.json
+*credentials*.json.*
 .env
 .env.*
 
@@ -49,3 +53,10 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+screen.png
+screenshot.png
+memory/*.lock
+memory/*.signal
+memory/*.bak
+memory/paint_active_task.json
+memory/paint_canvas_layers.json

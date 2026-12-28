@@ -4030,8 +4030,17 @@ class ConfirmBanner(_HudOverlay):
     answered = pyqtSignal(bool)
     _OW = 430
 
-    def __init__(self, title: str, detail: str, parent=None):
+    def __init__(
+        self,
+        title: str,
+        detail: str,
+        parent=None,
+        confirm_label: str = "▸  CONFIRM",
+        cancel_label: str = "CANCEL",
+        confirmation_id: str = "",
+    ):
         super().__init__(parent)
+        self.confirmation_id = confirmation_id
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             ConfirmBanner {{
@@ -4045,14 +4054,18 @@ class ConfirmBanner(_HudOverlay):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(8)
+        lay.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
+        inner_w = self._OW - 40
 
         hdr = QLabel("⚠  CONFIRM")
+        hdr.setFixedWidth(inner_w)
         hdr.setFont(QFont("Courier New", 11, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.ACC}; background: transparent;")
         lay.addWidget(hdr)
 
         ttl = QLabel(title)
         ttl.setWordWrap(True)
+        ttl.setFixedWidth(inner_w)
         ttl.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         ttl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
         lay.addWidget(ttl)
@@ -4060,13 +4073,22 @@ class ConfirmBanner(_HudOverlay):
         if detail:
             dtl = QLabel(detail)
             dtl.setWordWrap(True)
+            dtl.setFixedWidth(inner_w)
             dtl.setFont(QFont("Courier New", 8))
             dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+            dtl.adjustSize()
             lay.addWidget(dtl)
+
+        hint = QLabel("Voice or click: say 'Confirm' / 'Cancel' or press a button below")
+        hint.setWordWrap(True)
+        hint.setFixedWidth(inner_w)
+        hint.setFont(QFont("Courier New", 7))
+        hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        lay.addWidget(hint)
 
         row = QHBoxLayout(); row.setSpacing(8)
 
-        yes = QPushButton("▸  CONFIRM")
+        yes = QPushButton(confirm_label or "▸  CONFIRM")
         yes.setFixedHeight(32)
         yes.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         yes.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -4077,8 +4099,9 @@ class ConfirmBanner(_HudOverlay):
         """)
         yes.clicked.connect(lambda: self.answered.emit(True))
         row.addWidget(yes)
+        self.confirm_btn = yes
 
-        no = QPushButton("CANCEL")
+        no = QPushButton(cancel_label or "CANCEL")
         no.setFixedHeight(32)
         no.setFont(QFont("Courier New", 9))
         no.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -4089,6 +4112,7 @@ class ConfirmBanner(_HudOverlay):
         """)
         no.clicked.connect(lambda: self.answered.emit(False))
         row.addWidget(no)
+        self.cancel_btn = no
         lay.addLayout(row)
 
         # Default focus on CANCEL: if someone hits Enter without reading, the
@@ -5213,7 +5237,7 @@ class MainWindow(QMainWindow):
     _video_quality_sig = pyqtSignal(int)
     _expr_showcase_sig = pyqtSignal(int)     # >0 start auto Expression Test Mode (interval ms), <=0 stop
     _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
-    _confirm_sig    = pyqtSignal(str, str)   # (title, detail) — irreversible-action gate
+    _confirm_sig    = pyqtSignal(str, str, str, str, str)   # (title, detail, confirm_label, cancel_label, confirmation_id)
     _confirm_hide_sig = pyqtSignal()
     _wake_dl_sig    = pyqtSignal(bool, str)  # wake-word install finished (ok, message)
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
@@ -5228,6 +5252,23 @@ class MainWindow(QMainWindow):
         """Thread-safe activity log helper directly on MainWindow (prevents slot AttributeError crashes)."""
         try:
             self._log_sig.emit(str(text))
+        except Exception:
+            pass
+
+    def update_live_message(self, role: str, text: str, final: bool = False) -> None:
+        """Thread-safe real-time progressive Activity Log streaming for User & Ultron."""
+        try:
+            if hasattr(self, "_activity_panel"):
+                self._activity_panel.update_live_message(role, text, final=final)
+        except Exception:
+            pass
+
+    def notify_voice_applied(self, voice_name: str, ok: bool = True, detail: str = "") -> None:
+        """Thread-safe status feedback inside Settings -> Voice Synthesis after Apply."""
+        try:
+            if hasattr(self, "_settings_drawer"):
+                msg = detail or (f"Active voice: {voice_name} ✓" if ok else f"Voice switch failed ({voice_name})")
+                self._settings_drawer._voice_status_sig.emit(msg, bool(ok))
         except Exception:
             pass
 
@@ -5614,6 +5655,7 @@ class MainWindow(QMainWindow):
         self._settings_drawer.close_requested.connect(lambda: self._set_settings_open(False, animate=True))
         self._settings_drawer.theme_changed.connect(self._apply_glass_theme)
         self._settings_drawer.voice_changed.connect(self._on_glass_voice_changed)
+        self._settings_drawer.gmail_log_event.connect(self._log_sig.emit)
 
         # 4. Bottom centered glassmorphism Chat Input Bar (+, Message..., mic, wave/interrupt, send)
         self._chat_bar = GlassChatInputBar(theme=self._ui_theme, parent=central)
@@ -8955,11 +8997,32 @@ class MainWindow(QMainWindow):
 
     # ── Irreversible-action confirmation ─────────────────────────────────────
 
-    def _show_confirm_banner(self, title: str, detail: str):
+    def _show_confirm_banner(
+        self,
+        title: str,
+        detail: str,
+        confirm_label: str = "▸  CONFIRM",
+        cancel_label: str = "CANCEL",
+        confirmation_id: str = "",
+    ):
         self._hide_confirm_banner()
-        ov = ConfirmBanner(title, detail, parent=self.centralWidget())
+        self._active_confirm_id = confirmation_id or ""
+        ov = ConfirmBanner(
+            title,
+            detail,
+            parent=self.centralWidget(),
+            confirm_label=confirm_label or "▸  CONFIRM",
+            cancel_label=cancel_label or "CANCEL",
+            confirmation_id=confirmation_id or "",
+        )
         ov.answered.connect(self._on_confirm_answered)
         self._centre_overlay(ov)
+        ov.raise_()
+        try:
+            self.raise_()
+            self.activateWindow()
+        except Exception:
+            pass
         self._confirm_overlay = ov
 
     def _hide_confirm_banner(self):
@@ -8968,15 +9031,17 @@ class MainWindow(QMainWindow):
             ov.hide()
             ov.deleteLater()
             self._confirm_overlay = None
+        self._active_confirm_id = ""
 
     def _on_confirm_answered(self, accepted: bool):
         # Tear the banner down first: core.confirm.resolve() may be about to
         # shut the machine down, and a live widget mid-callback is not where you
         # want to be when that happens.
+        cid = getattr(self, "_active_confirm_id", "") or None
         self._hide_confirm_banner()
         try:
             from core.confirm import resolve
-            resolve(bool(accepted))
+            resolve(bool(accepted), source="mouse", confirmation_id=cid)
         except Exception as e:
             self._log.append_log(f"ERR: Confirmation failed — {e}")
 
@@ -9310,10 +9375,23 @@ class JarvisUI:
     def on_ai_provider_change(self, cb):
         self._win.on_ai_provider_change = cb
 
-    def show_confirm(self, title: str, detail: str) -> None:
-        """Thread-safe: raise the irreversible-action gate. Called from action
+    def show_confirm(
+        self,
+        title: str,
+        detail: str,
+        confirm_label: str = "▸  CONFIRM",
+        cancel_label: str = "CANCEL",
+        confirmation_id: str = "",
+    ) -> None:
+        """Thread-safe: raise the unified Voice + Manual confirmation gate. Called from action
         handlers running in executor threads, so it goes through a signal."""
-        self._win._confirm_sig.emit(str(title)[:120], str(detail)[:300])
+        self._win._confirm_sig.emit(
+            str(title)[:120],
+            str(detail)[:380],
+            str(confirm_label or "▸  CONFIRM")[:40],
+            str(cancel_label or "CANCEL")[:30],
+            str(confirmation_id or "")[:40],
+        )
 
     def hide_confirm(self) -> None:
         """Thread-safe: take the gate down."""
@@ -9610,6 +9688,12 @@ class JarvisUI:
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)
+
+    def update_live_message(self, role: str, text: str, final: bool = False) -> None:
+        self._win.update_live_message(role, text, final=final)
+
+    def notify_voice_applied(self, voice_name: str, ok: bool = True, detail: str = "") -> None:
+        self._win.notify_voice_applied(voice_name, ok=ok, detail=detail)
 
     def wait_for_api_key(self):
         while not self._win._ready:

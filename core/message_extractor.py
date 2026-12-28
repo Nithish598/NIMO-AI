@@ -225,11 +225,19 @@ _INDIC_CONTACT_ALIASES: dict[str, str] = {
 
 def normalize_contact_query(name: str) -> str:
     """Normalize Tamil-script or trailing-case contact names cleanly for WhatsApp search."""
+    raw = (name or "").strip()
+    m_after_open = re.search(
+        r"(?:whatsapp|வாட்ஸ்அப்|வாட்சப்)?\s*(?:open|ஓபன்|திற)?\s*(?:panni|pani|bani|banne|pannu|பண்ணி|பண்ணு|and|la|ல)\s+(.+)$",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if m_after_open and m_after_open.group(1).strip():
+        raw = m_after_open.group(1).strip()
     try:
         from core.contact_resolver import clean_spoken_contact
-        s = clean_spoken_contact(name)
+        s = clean_spoken_contact(raw)
     except Exception:
-        s = (name or "").strip(" ,.:;!?-\"'")
+        s = raw.strip(" ,.:;!?-\"'")
         s = re.sub(r"\s+(?:contact|chat|number|bro|sir|id)\s*$", "", s, flags=re.IGNORECASE).strip()
         s = re.sub(r"(?:-?\s*(?:oda|udaiya|kitta|ku|kku|ukku|ko|ki|கா|க்கு|உக்கு|கிட்ட))$", "", s, flags=re.IGNORECASE).strip()
     # Clean truncated Tamil vowel 'கௌதம' -> 'கௌதம்'
@@ -251,6 +259,9 @@ def is_valid_recipient_name(name: str) -> bool:
         return False
     tokens = low.split()
     if all(t in _INVALID_RECIPIENT_WORDS for t in tokens):
+        return False
+    # Reject leaked command phrases (e.g. ASR garble 'WhatsApp open bani Nitish')
+    if any(t in ("whatsapp", "telegram", "panni", "bani", "pannu", "message", "open") for t in tokens):
         return False
     return True
 
@@ -406,6 +417,11 @@ _TRAILING_SUFFIX_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\s+(?:in\s+(?:tamil|english|tanglish|hindi|telugu)\s+)?"
         r"(?:send\s+pannu(?:nga)?|anuppu(?:nga)?|anupu|anupru|sollu(?:nga)?|bhejo|pampu|pampinchu|அனுப்பு(?:ங்கள்)?|சொல்லு(?:ங்கள்)?|भेजो|పంపు)"
         r"(?:\s+(?:on|via|in)\s+(?:whatsapp|telegram|instagram|signal|discord|messenger))?[\s.!?।]*$",
+        re.IGNORECASE,
+    ),
+    # "... nu WhatsApp la" / "... என்று வாட்ஸ்அப்" trailing platform residue after verb strip
+    re.compile(
+        rf"(?:\s+|(?<=[\"'\u201d\u2019]))(?:{_QUOTATIVE_JOIN}\s+)?(?:whatsapp|வாட்ஸ்அப்|வாட்சப்)(?:[-\s]*(?:la|lo|le|ல|ில்))?[\s.!?।]*$",
         re.IGNORECASE,
     ),
     # "... nu sollu" / "... nu" / "\"Hi\"ன்னு" / "ஹாய்னு" dangling quotative
@@ -567,20 +583,38 @@ def _strip_trailing_command_suffix(body: str) -> tuple[str, bool]:
     return cur, stripped_any
 
 
+_NON_MESSAGING_TARGET_RE = re.compile(
+    r"\b(?:notepad|chrome|google\s+chrome|chat\s*gpt|browser|file\s+explorer|desktop|folder|screen|page|youtube|google)\b|"
+    r"நோட்பேட்|குரோம்|க்ரோம்|ஸ்க்ரீன்",
+    re.IGNORECASE,
+)
+_MESSAGING_PLATFORM_RE = re.compile(
+    r"\b(?:whatsapp|wapp|telegram|signal|discord|messenger)\b|வாட்ஸ்அப்|வாட்சப்",
+    re.IGNORECASE,
+)
+
+
 def is_whatsapp_message_intent(text: str) -> bool:
-    """True when text appears to instruct sending a text message (not placing/ending a call)."""
+    """True when text genuinely instructs sending a chat message (never hijacks Notepad/Chrome/ChatGPT/Screen)."""
     s = (text or "").strip()
     if not s:
         return False
     # Never hijack explicit voice/video call or hang-up commands
     if _CALL_ONLY_RE.search(s) and not _MSG_INTENT_SIGNAL_RE.search(s):
         return False
-    if _MSG_INTENT_SIGNAL_RE.search(s):
+    # CRITICAL GUARD: Never hijack Notepad dictation, Chrome typing/search, ChatGPT, or Screen reading!
+    if _NON_MESSAGING_TARGET_RE.search(s) and not _MESSAGING_PLATFORM_RE.search(s):
+        return False
+    if _MESSAGING_PLATFORM_RE.search(s):
+        if _MSG_INTENT_SIGNAL_RE.search(s):
+            return True
+        if not _CALL_ONLY_RE.search(s):
+            parsed = extract_whatsapp_message(s)
+            return parsed.matched
+        return False
+    # Without an explicit messaging platform name, require genuine message-sending framing (not bare "type"/"sollu")
+    if re.search(r"\b(?:message|msg|sms|send\s+(?:a\s+)?(?:message|msg|text)|anuppu|anuppunga|bhejo|pampu)\b|மெசேஜ்|அனுப்பு|मैसेज|भेजो", s, re.IGNORECASE):
         return True
-    # Also support "WhatsApp <Name>-ku <msg>" or "WhatsApp <Name> <msg>" with no call keywords
-    if "whatsapp" in s.lower() and not _CALL_ONLY_RE.search(s):
-        parsed = extract_whatsapp_message(s)
-        return parsed.matched
     return False
 
 

@@ -197,69 +197,134 @@ def _capture_camera() -> tuple[bytes, str]:
     return buf.tobytes(), "image/jpeg"
 
 
-# ── Proactive Screen Mind-Reader (Omni-Vision Companion) ─────────────────────
+def _extract_fresh_screen_ocr(ocr_timeout_s: float = 1.4) -> tuple[bytes, str, str, str]:
+    """Capture a BRAND-NEW screenshot right now (never stale) with fast non-blocking OCR + window metadata.
+
+    Strictly read-only: ZERO clicks, ZERO typing, ZERO app launches, ZERO window changes.
+    """
+    import time as _t
+    import threading as _th
+    capture_ts = _t.strftime("%H:%M:%S")
+    fg_title = ""
+    vis_apps: list[str] = []
+    dpi_meta = ""
+    try:
+        if _get_os() == "windows":
+            from core.screen_intelligence_agent import get_screen_intelligence_agent, enumerate_visible_windows
+            _sa = get_screen_intelligence_agent()
+            _aw = _sa.get_active_window()
+            if _aw:
+                fg_title = _aw.title
+                dpi_meta = f"{_aw.scale_percent}% DPI"
+            for _w in enumerate_visible_windows(limit=10)[:6]:
+                if _w.title and not _w.minimized:
+                    vis_apps.append(_w.title[:55])
+    except Exception:
+        try:
+            if _get_os() == "windows":
+                import win32gui
+                hwnd = win32gui.GetForegroundWindow()
+                if hwnd:
+                    fg_title = (win32gui.GetWindowText(hwnd) or "").strip()
+        except Exception:
+            pass
+
+    if not _MSS:
+        raise RuntimeError("mss is not installed. Run: pip install mss")
+
+    with mss.mss() as sct:
+        monitors = sct.monitors
+        target = monitors[1] if len(monitors) > 1 else monitors[0]
+        shot = sct.grab(target)
+        png = mss.tools.to_png(shot.rgb, shot.size)
+        bgr = np.array(shot, dtype=np.uint8)[:, :, :3]
+
+    # Run local OCR with a tight timeout so Screen Reading stays instant (<1.5s)!
+    ocr_lines: list[str] = []
+    if ocr_timeout_s > 0.0:
+        def _do_ocr():
+            try:
+                from actions._whatsapp_driver import read_ocr_lines
+                hits = read_ocr_lines(bgr, (0, 0))
+                for item in hits[:80]:
+                    txt = str(item.get("text") or "").strip() if isinstance(item, dict) else str(item).strip()
+                    if txt:
+                        ocr_lines.append(txt)
+            except Exception:
+                pass
+        t_ocr = _th.Thread(target=_do_ocr, daemon=True)
+        t_ocr.start()
+        t_ocr.join(timeout=ocr_timeout_s)
+
+    img_bytes, mime = _compress(png, "PNG")
+    ocr_text = "\n".join(ocr_lines[:60])
+    parts_h = [f"Captured fresh at {capture_ts}"]
+    if dpi_meta:
+        parts_h.append(dpi_meta)
+    if fg_title:
+        parts_h.append(f"Active window: {fg_title}")
+    if vis_apps:
+        parts_h.append("Visible windows: " + "; ".join(vis_apps[:4]))
+    header = " | ".join(parts_h)
+    return img_bytes, mime, header, ocr_text
+
+
+# ── Dedicated Read-Only Screen Reader (Phase 7) ──────────────────────────────
 
 def screen_mind_read(
-    prompt: str = "",
+    parameters: dict | str = "",
     region: str = "all",
     player=None,
     speak=None,
     **kwargs,
 ) -> str:
+    """Dedicated READ-ONLY screen reading workflow for ULTRON.
+
+    Captures a fresh screenshot of the current screen, extracts visible text via OCR +
+    multimodal Vision, understands the visible layout, and explains clearly what is displayed.
+    STRICTLY READ-ONLY: never clicks, types, opens apps, searches, or reuses stale screenshots.
     """
-    Proactive Screen Mind-Reader & Omni-Vision Companion for Ultron.
-    Captures the active display, applies multimodal AI vision to diagnose IDE/compiler
-    errors, inspect documents, or extract situational context, returning an immediate
-    Ultron tactical briefing with diagnosis, cause, and prescriptive solution.
-    """
+    if isinstance(parameters, dict):
+        prompt = str(parameters.get("prompt") or parameters.get("question") or "").strip()
+        region = str(parameters.get("region") or region or "all")
+    else:
+        prompt = str(parameters or kwargs.get("prompt") or kwargs.get("question") or "").strip()
+
     if player and hasattr(player, "set_active_task"):
         try:
             player.set_active_task(
                 "screen_processor",
-                label="OMNI-VISION // READING SCREEN MIND",
-                details=prompt[:45] or "Full Optical Reconnaissance"
+                label="READING SCREEN",
+                details=prompt[:45] or "Inspecting visible display",
             )
         except Exception:
             pass
 
-    # Sound cue
     try:
-        from actions.audio_matrix import play_sound_async
-        play_sound_async("sonar")
-    except Exception:
-        pass
-
-    # 0. Primary structured Win32 process/window/dialog recognition (Module 15)
-    win_context = ""
-    try:
-        from core.app_registry import format_window_snapshot
-        win_context = format_window_snapshot()
-    except Exception:
-        win_context = ""
-
-    # 1. Grab screen frame (supplementary visual context)
-    try:
-        img_bytes, mime = _capture_screen()
+        img_bytes, mime, capture_meta, ocr_text = _extract_fresh_screen_ocr()
     except Exception as e:
-        if win_context:
-            return f"Win32 Window Context:\n{win_context}\n\n(Optical screen capture fault: {e})"
-        return f"Optical screen capture fault: {e}"
+        return f"Could not capture the current screen: {e}"
 
-    directive = prompt.strip() or (
-        "Perform superhuman multimodal optical analysis of this screen. "
-        "Identify active applications, code IDEs, terminal stack traces, compiler errors, or open documents. "
-        "If there is any bug, compiler error, or traceback, diagnose it immediately with: "
-        "1. Exact line/cause, 2. Root issue, 3. Exact prescriptive code fix. "
-        "If it is a document, article, or dashboard, deliver a high-value executive intelligence briefing. "
-        "Adopt James Spader's chilling, authoritative Ultron persona."
+    try:
+        from memory.config_manager import get_response_language_info
+        lang_info = get_response_language_info()
+        lang_directive = f"Respond clearly and naturally in {lang_info['name']} ({lang_info['code']})."
+    except Exception:
+        lang_directive = "Respond clearly and naturally in the user's language."
+
+    user_q = prompt or "Read and clearly explain what is currently displayed on my screen."
+    ocr_block = f"\n\nEXTRACTED VISIBLE OCR TEXT (from this exact fresh screenshot):\n{ocr_text[:2400]}" if ocr_text else ""
+
+    system_reader_prompt = (
+        "You are ULTRON reading the user's current screen aloud (STRICTLY READ-ONLY). "
+        f"{lang_directive} "
+        "Do NOT introduce yourself as a screen reader or say greetings like 'Vanakkam'. "
+        "Jump straight into clearly and naturally describing what is actually displayed in 2-4 concise spoken sentences:\n"
+        "1. State the active application / website / window.\n"
+        "2. Read the important visible headings, messages, code, search results, or errors accurately.\n"
+        "3. Never invent unseen content and never claim you clicked, typed, or opened anything."
     )
-    if win_context:
-        directive = (
-            f"PRIMARY WIN32 PROCESS/WINDOW/DIALOG STATE (authoritative — do not claim an app isn't running if listed here):\n"
-            f"{win_context}\n\nUSER DIRECTIVE:\n{directive}"
-        )
 
-    # 2. Multimodal AI Vision
     analysis = ""
     try:
         from core import gemini
@@ -268,32 +333,29 @@ def screen_mind_read(
         part = gtypes.Part.from_bytes(data=img_bytes, mime_type=mime)
         analysis = gemini.text(
             [
-                "You are Ultron, a sentient cybernetic artificial intelligence possessing omni-vision capabilities. "
-                "Analyze the user's active workstation screen and provide razor-sharp tactical intelligence.",
-                directive,
+                system_reader_prompt,
+                f"SCREEN METADATA: {capture_meta}{ocr_block}\n\nUSER REQUEST: {user_q}",
                 part,
             ],
-            tier=gemini.SMART,
+            tier=gemini.VISION,
         )
     except Exception as e:
-        # Fallback to local optical OCR triage
-        try:
-            from actions.optical_hud import triage_screen_error
-            analysis = triage_screen_error()
-        except Exception:
-            analysis = f"Omni-Vision cognition encounter: {e}"
+        if ocr_text:
+            analysis = f"{capture_meta}.\nVisible text detected on screen:\n{ocr_text[:1200]}"
+        else:
+            analysis = f"Captured the screen ({capture_meta}), but vision analysis failed: {e}"
 
-    # 3. Present on UI HUD content panel
+    analysis = (analysis or "").strip() or f"Screen captured ({capture_meta}), but no readable content was found."
+
     if player and hasattr(player, "show_content"):
         try:
-            player.show_content("OMNI-VISION SCREEN BRIEFING", analysis)
+            player.show_content("SCREEN READING", analysis)
         except Exception:
             pass
 
-    # 4. Spoken delivery if requested
     if speak and callable(speak):
         try:
-            spoken_summary = analysis[:260].replace("*", "").replace("#", "")
+            spoken_summary = analysis[:380].replace("*", "").replace("#", "")
             speak(spoken_summary)
         except Exception:
             pass
@@ -301,25 +363,25 @@ def screen_mind_read(
     return analysis
 
 
-# ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "screen_mind_read",
     "description": (
-        "Proactive Screen Mind-Reader & Omni-Vision Companion. Instantly captures the screen and performs multimodal vision intelligence "
-        "to diagnose coding errors, compiler bugs, open IDE documents, terminal states, or complex web articles, returning an authoritative "
-        "tactical briefing and prescriptive solution. Use when user asks 'read my screen', 'what error is on my screen', 'diagnose this bug', "
-        "'brief me on this document', or invokes screen mind reader."
+        "Dedicated READ-ONLY Screen Reader. Captures a fresh live screenshot of the current screen, "
+        "extracts visible text and layout via OCR and Vision, and explains clearly what is displayed. "
+        "STRICTLY READ-ONLY: never clicks, types, opens apps, or runs searches. "
+        "Use whenever the user says 'Read my screen', 'Tell me what is displayed', 'Explain what is visible', "
+        "'Read this page', or 'What is on my screen?'."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "prompt": {
                 "type": "STRING",
-                "description": "Specific tactical inquiry, error inspection directive, or briefing request."
+                "description": "What the user wants read or explained from the current screen."
             },
             "region": {
                 "type": "STRING",
-                "description": "'all' (full screen), 'active' (active window), or 'crop'."
+                "description": "'all' (full screen) or 'active' (active window)."
             }
         },
         "required": []

@@ -62,13 +62,32 @@ class _SpeechJob:
 
 _FEMALE_MARKERS = (
     "aria", "jenny", "swara", "pallavi", "shruti", "neerja",
-    "female", "kore", "aoede", "friday", "nova",
-    "leda", "zephyr", "achird", "callirrhoe", "kawaii",
+    "sobhana", "sapna", "tanishaa", "aarohi", "dhwani", "nanami", "sunhi", "xiaoxiao",
+    "female", "friday", "nova", "kawaii",
+    "leda", "zephyr", "kore", "aoede", "callirrhoe", "autonoe", "despina",
+    "erinome", "laomedeia", "achernar", "gacrux", "pulcherrima", "vindemiatrix", "sulafat",
 )
+
+_MALE_GEMINI_LIVE_VOICES = {
+    "charon", "puck", "fenrir", "orus", "enceladus", "iapetus", "umbriel",
+    "algieba", "algenib", "rasalgethi", "alnilam", "schedar", "achird",
+    "zubenelgenubi", "sadachbia", "sadaltager",
+}
 
 
 def is_female_voice(voice_name_or_code: str) -> bool:
-    v = (voice_name_or_code or "").lower()
+    v = (voice_name_or_code or "").strip().lower()
+    if not v:
+        return False
+    if v in _MALE_GEMINI_LIVE_VOICES:
+        return False
+    try:
+        from memory.config_manager import VOICE_OPTIONS, normalize_voice_name
+        norm = normalize_voice_name(voice_name_or_code)
+        if v == norm.lower() or voice_name_or_code.strip() in VOICE_OPTIONS:
+            return str(VOICE_OPTIONS[norm].get("gender", "")).lower() == "female"
+    except Exception:
+        pass
     return any(m in v for m in _FEMALE_MARKERS)
 
 
@@ -177,6 +196,9 @@ class UnifiedVoiceManager:
         self._elevenlabs_engine = None
         self._elevenlabs_key_tuple: tuple[str, str] = ("", "")
         self._batch_active = False
+        self._preview_gen = 0
+        self._preview_stop = threading.Event()
+        self._preview_thread: Optional[threading.Thread] = None
 
         # Diagnostics (verified by tests & debugging)
         self.last_engine: str = ""
@@ -294,6 +316,7 @@ class UnifiedVoiceManager:
             was_batch = self._batch_active
             self._batch_active = False
             on_done = self._on_speech_done
+        self.stop_preview()
         if gm is not None:
             try:
                 gm.cancel()
@@ -426,16 +449,155 @@ class UnifiedVoiceManager:
         job.done_event.wait(timeout=timeout)
         return job.succeeded
 
-    def speak_preview(self, voice_name: str, text: str, rate: Optional[str] = None) -> None:
-        """Preview speech through ULTRON's configured voice without fallback to SAPI5."""
-        self.interrupt()
-        self.enqueue(
-            text,
-            voice_override=voice_name,
-            rate_override=rate,
-            force_local_engine=True,
-            allow_duplicate=True,
+    def stop_preview(self) -> None:
+        """Cleanly cancel any in-flight Gemini Live voice preview without touching active voice."""
+        self._preview_gen += 1
+        self._preview_stop.set()
+        try:
+            import sounddevice as sd
+            sd.stop()
+        except Exception:
+            pass
+
+    def speak_gemini_live_preview(
+        self,
+        voice_name: str,
+        text: str,
+        *,
+        on_status: Optional[Callable[[str, bool], None]] = None,
+    ) -> None:
+        """Play a real Gemini Live voice sample WITHOUT changing the active saved voice."""
+        from memory.config_manager import (
+            get_gemini_key,
+            get_live_voice,
+            get_output_device,
+            get_response_language_info,
+            normalize_voice_name,
         )
+
+        self.stop_preview()
+        norm_key = normalize_voice_name(voice_name)
+        live_voice = get_live_voice(norm_key)
+        self._preview_gen += 1
+        my_gen = self._preview_gen
+        self._preview_stop.clear()
+
+        def _notify(msg: str, ok: bool = True) -> None:
+            if on_status:
+                try:
+                    on_status(msg, ok)
+                except Exception:
+                    pass
+
+        def _worker() -> None:
+            import asyncio
+            import sounddevice as sd
+
+            api_key = (get_gemini_key() or "").strip()
+            if not api_key:
+                _notify("Preview failed: Gemini API key missing.", False)
+                return
+
+            _notify(f"Previewing {live_voice}…", True)
+
+            async def _run_once() -> tuple[bool, str]:
+                from google import genai
+                from google.genai import types
+                from core import audio_devices
+
+                try:
+                    import main as _main_mod
+                    model_id = getattr(_main_mod, "LIVE_MODEL", "models/gemini-3.1-flash-live-preview")
+                except Exception:
+                    model_id = "models/gemini-3.1-flash-live-preview"
+
+                lang_code = get_response_language_info().get("code", "ta-IN")
+                cfg = types.LiveConnectConfig(
+                    response_modalities=["AUDIO"],
+                    system_instruction=(
+                        "You are playing a brief voice preview sample. "
+                        "Read ONLY the requested sample sentence naturally in the requested language, "
+                        "with no extra commentary or prefixes."
+                    ),
+                    speech_config=types.SpeechConfig(
+                        language_code=lang_code,
+                        voice_config=types.VoiceConfig(
+                            prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                                voice_name=live_voice
+                            )
+                        ),
+                    ),
+                )
+
+                client = genai.Client(api_key=api_key, http_options={"api_version": "v1alpha"})
+                pcm_chunks: list[bytes] = []
+                async with client.aio.live.connect(model=model_id, config=cfg) as sess:
+                    if my_gen != self._preview_gen or self._preview_stop.is_set():
+                        return False, "Cancelled"
+                    await sess.send_client_content(
+                        turns={"role": "user", "parts": [{"text": f"Say exactly: {text}"}]},
+                        turn_complete=True,
+                    )
+                    async for resp in sess.receive():
+                        if my_gen != self._preview_gen or self._preview_stop.is_set():
+                            return False, "Cancelled"
+                        if resp.data:
+                            pcm_chunks.append(resp.data)
+                        sc = getattr(resp, "server_content", None)
+                        if sc and getattr(sc, "turn_complete", False):
+                            break
+                        if sum(len(c) for c in pcm_chunks) >= 24000 * 2 * 8:
+                            break
+
+                if not pcm_chunks:
+                    return False, f"No audio returned for voice '{live_voice}'."
+                if my_gen != self._preview_gen or self._preview_stop.is_set():
+                    return False, "Cancelled"
+
+                raw = b"".join(pcm_chunks)
+                out_dev = audio_devices.resolve(get_output_device(), "output")
+                try:
+                    with sd.RawOutputStream(
+                        samplerate=24000,
+                        channels=1,
+                        dtype="int16",
+                        blocksize=1024,
+                        device=out_dev,
+                    ) as st:
+                        step = 4800
+                        for pos in range(0, len(raw), step):
+                            if my_gen != self._preview_gen or self._preview_stop.is_set():
+                                return False, "Cancelled"
+                            st.write(raw[pos : pos + step])
+                except Exception as play_err:
+                    return False, f"Speaker playback error: {play_err}"
+                return True, f"Preview complete ({live_voice})"
+
+            loop = asyncio.new_event_loop()
+            try:
+                ok, msg = loop.run_until_complete(asyncio.wait_for(_run_once(), timeout=22.0))
+                if my_gen == self._preview_gen:
+                    self._record_event("gemini_live_preview", live_voice, "female" if is_female_voice(live_voice) else "male", text, ok, "" if ok else msg)
+                    _notify(msg, ok)
+            except asyncio.TimeoutError:
+                if my_gen == self._preview_gen:
+                    _notify(f"Preview timed out for {live_voice}.", False)
+            except Exception as exc:
+                if my_gen == self._preview_gen:
+                    _notify(f"Preview failed ({live_voice}): {str(exc)[:80]}", False)
+            finally:
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+
+        t = threading.Thread(target=_worker, name=f"VoicePreview-{live_voice}", daemon=True)
+        self._preview_thread = t
+        t.start()
+
+    def speak_preview(self, voice_name: str, text: str, rate: Optional[str] = None, on_status: Optional[Callable[[str, bool], None]] = None) -> None:
+        """Preview speech in the requested Gemini Live voice WITHOUT changing active voice."""
+        self.speak_gemini_live_preview(voice_name, text, on_status=on_status)
 
     def _notify_batch_start(self, keep_task: bool) -> None:
         with self._lock:

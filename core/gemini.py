@@ -66,10 +66,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket as _socket_ipv4
 import sys
 import time
 import threading
 from pathlib import Path
+
+if not getattr(_socket_ipv4, "_ultron_ipv4_patched", False):
+    _orig_getaddrinfo = _socket_ipv4.getaddrinfo
+
+    def _ultron_ipv4_preferred_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        res = _orig_getaddrinfo(host, port, family, type, proto, flags)
+        if family in (0, _socket_ipv4.AF_UNSPEC):
+            v4 = [r for r in res if r[0] == _socket_ipv4.AF_INET]
+            if v4:
+                return v4
+        return res
+
+    _socket_ipv4.getaddrinfo = _ultron_ipv4_preferred_getaddrinfo
+    _socket_ipv4._ultron_ipv4_patched = True
 
 if getattr(sys, "frozen", False):
     _BASE = Path(sys.executable).parent
@@ -81,6 +96,7 @@ _KEY_FILE = _BASE / "config" / "api_keys.json"
 # Ladders, tried left to right. Change a model HERE and the whole app follows.
 FAST = "fast"      # short classification, extraction, one-line decisions
 SMART = "smart"    # reasoning, generation, long documents, images
+VISION = "vision"  # fast REST-only multimodal image reading (skips slow throwaway Live WS!)
 SEARCH = "search"  # grounded search — REST only, see below
 
 # A rung that means "ask the Live model instead", through a short throwaway
@@ -129,20 +145,24 @@ LIVE = "live"
 # cooldown after one attempt instead of being paid for on every call.
 _LADDERS = {
     FAST: (LIVE,
-           "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-           "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
-           "gemini-2.5-flash", "gemini-3.5-flash",
+           "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+           "gemini-flash-lite-latest", "gemini-3.5-flash",
+           "gemini-2.5-flash-lite", "gemini-2.5-flash",
            "gemini-3.6-flash", "gemini-3-flash-preview"),
     SMART: (LIVE,
-            "gemini-2.5-flash", "gemini-3.5-flash",
-            "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash", "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite", "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
+    # Fast REST-only multimodal vision (avoids 10s throwaway Live WebSocket image timeouts!)
+    VISION: ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+             "gemini-3.5-flash", "gemini-2.5-flash",
+             "gemini-flash-lite-latest", "gemini-2.5-flash-lite"),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently
     # returning an answer with no sources behind it.
-    SEARCH: ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite",
-             "gemini-flash-latest"),
+    SEARCH: ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash",
+             "gemini-2.5-flash-lite", "gemini-flash-latest"),
 }
 
 # The conversation's own model, and ONE careful fallback behind it.

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 
 import numpy as np
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import (
     QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat,
     QVector3D,
@@ -2342,6 +2343,7 @@ class KawaiiGLRenderer:
         mood_strength: float = 0.0,
         tear_drops: Optional[Sequence[Any]] = None,
         sleep_bubble: Optional[tuple[float, float, float, float, float]] = None,
+        transparent_bg: bool = False,
     ) -> None:
         """Execute HDR galaxy+bloom backdrop, colorful floor reflection, 3D character, and anime tears."""
         assert self._gl and self._bg_prog and self._mesh_prog
@@ -2354,7 +2356,11 @@ class KawaiiGLRenderer:
         proj = QMatrix4x4()
         proj.perspective(28.5, aspect, 0.2, 40.0)
 
-        if aspect >= 1.42:
+        if transparent_bg:
+            cam_pos = QVector3D(0.0, -0.02, 5.75)
+            view = QMatrix4x4()
+            view.lookAt(cam_pos, QVector3D(0.0, -0.02, 0.0), QVector3D(0.0, 1.0, 0.0))
+        elif aspect >= 1.42:
             # Fullscreen widescreen framing matching IMAGE 2: exact unmodified character & starry
             # background positioned cleanly above the bottom audio visualizer & glass chat input bar,
             # with generous starry side margins at both 16:9 and compact 960x620 window sizes.
@@ -2407,43 +2413,47 @@ class KawaiiGLRenderer:
         blush_w = float(blush_intensity) if blush_intensity is not None else float(weights.get("Cheek_Blush", 0.92))
 
         gl.glViewport(0, 0, w, h)
-        gl.glClearColor(0.014, 0.008, 0.075, 1.0)
+        if transparent_bg:
+            gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+        else:
+            gl.glClearColor(0.014, 0.008, 0.075, 1.0)
         gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
 
         # 1. Pre-baked Galaxy Backdrop + Silhouette-Synced HDR Outer Bloom + Soft Glass Floor Reflection + Stars & Hearts
-        gl.glDisable(GL_MULTISAMPLE)
-        gl.glDisable(GL_DEPTH_TEST)
-        gl.glDisable(GL_BLEND)
-        gl.glActiveTexture(GL_TEXTURE0)
-        if self._bg_tex is not None:
-            self._bg_tex.bind()
-        self._bg_prog.bind()
-        self._bg_prog.setUniformValue(bu["uTime"], float(t))
-        self._bg_prog.setUniformValue(bu["uAspect"], aspect)
-        self._bg_prog.setUniformValue(bu["uAmp"], float(amp))
-        self._bg_prog.setUniformValue(bu["uSparkle"], float(sparkle))
-        self._bg_prog.setUniformValue(bu["uMoodTint"], QVector3D(float(mood_tint[0]), float(mood_tint[1]), float(mood_tint[2])))
-        self._bg_prog.setUniformValue(bu["uMoodStrength"], float(mood_strength))
-        self._bg_prog.setUniformValue(bu["uHeadBox"], hb_cx, hb_cy, hb_hw, hb_hh)
-        self._bg_prog.setUniformValue(bu["uFloorUV"], float(floor_uv_y))
-        self._bg_prog.setUniformValue(bu["uBlush"], float(blush_w))
-        self._bg_prog.setUniformValue(bu["uSleepZ"], float(max(0.0, min(1.0, sleep_z))))
-        self._bg_prog.setUniformValue(bu["uAngerMark"], float(max(0.0, min(1.0, anger_mark))))
-        self._bg_prog.setUniformValue(bu["uSweatDrop"], float(max(0.0, min(1.0, sweat_drop))))
-        self._bg_prog.setUniformValue(bu["uHoverRing"], float(max(0.0, min(1.0, hover_ring))))
-        self._bg_prog.setUniformValue(bu["uHappySparkles"], float(max(0.0, min(1.0, happy_sparkles))))
-        self._bg_prog.setUniformValue(bu["uShyHearts"], float(max(0.0, min(1.0, shy_hearts))))
-        self._bg_prog.setUniformValue(bu["uExclamMark"], float(max(0.0, min(1.0, exclam_mark))))
-        self._bg_prog.setUniformValue(bu["uQuestMark"], float(max(0.0, min(1.0, quest_mark))))
-        self._bg_prog.setUniformValue(bu["uFrustPuff"], float(max(0.0, min(1.0, frust_puff))))
-        self._bg_prog.setUniformValue(bu["uRelaxGlow"], float(max(0.0, min(1.0, relax_glow))))
-        self._bg_prog.setUniformValue(bu["uDisco"], float(max(0.0, min(1.0, disco_fx))))
-        self._bg_prog.setUniformValue(bu["uMusicBeat"], float(max(0.0, min(1.0, music_beat))))
-        self._bg_prog.setUniformValue(bu["uBgTex"], 0)
-        gl.glBindVertexArray(self._bg_vao)
-        gl.glDrawArrays(GL_TRIANGLES, 0, 6)
-        gl.glBindVertexArray(0)
-        self._bg_prog.release()
+        if not transparent_bg:
+            gl.glDisable(GL_MULTISAMPLE)
+            gl.glDisable(GL_DEPTH_TEST)
+            gl.glDisable(GL_BLEND)
+            gl.glActiveTexture(GL_TEXTURE0)
+            if self._bg_tex is not None:
+                self._bg_tex.bind()
+            self._bg_prog.bind()
+            self._bg_prog.setUniformValue(bu["uTime"], float(t))
+            self._bg_prog.setUniformValue(bu["uAspect"], aspect)
+            self._bg_prog.setUniformValue(bu["uAmp"], float(amp))
+            self._bg_prog.setUniformValue(bu["uSparkle"], float(sparkle))
+            self._bg_prog.setUniformValue(bu["uMoodTint"], QVector3D(float(mood_tint[0]), float(mood_tint[1]), float(mood_tint[2])))
+            self._bg_prog.setUniformValue(bu["uMoodStrength"], float(mood_strength))
+            self._bg_prog.setUniformValue(bu["uHeadBox"], hb_cx, hb_cy, hb_hw, hb_hh)
+            self._bg_prog.setUniformValue(bu["uFloorUV"], float(floor_uv_y))
+            self._bg_prog.setUniformValue(bu["uBlush"], float(blush_w))
+            self._bg_prog.setUniformValue(bu["uSleepZ"], float(max(0.0, min(1.0, sleep_z))))
+            self._bg_prog.setUniformValue(bu["uAngerMark"], float(max(0.0, min(1.0, anger_mark))))
+            self._bg_prog.setUniformValue(bu["uSweatDrop"], float(max(0.0, min(1.0, sweat_drop))))
+            self._bg_prog.setUniformValue(bu["uHoverRing"], float(max(0.0, min(1.0, hover_ring))))
+            self._bg_prog.setUniformValue(bu["uHappySparkles"], float(max(0.0, min(1.0, happy_sparkles))))
+            self._bg_prog.setUniformValue(bu["uShyHearts"], float(max(0.0, min(1.0, shy_hearts))))
+            self._bg_prog.setUniformValue(bu["uExclamMark"], float(max(0.0, min(1.0, exclam_mark))))
+            self._bg_prog.setUniformValue(bu["uQuestMark"], float(max(0.0, min(1.0, quest_mark))))
+            self._bg_prog.setUniformValue(bu["uFrustPuff"], float(max(0.0, min(1.0, frust_puff))))
+            self._bg_prog.setUniformValue(bu["uRelaxGlow"], float(max(0.0, min(1.0, relax_glow))))
+            self._bg_prog.setUniformValue(bu["uDisco"], float(max(0.0, min(1.0, disco_fx))))
+            self._bg_prog.setUniformValue(bu["uMusicBeat"], float(max(0.0, min(1.0, music_beat))))
+            self._bg_prog.setUniformValue(bu["uBgTex"], 0)
+            gl.glBindVertexArray(self._bg_vao)
+            gl.glDrawArrays(GL_TRIANGLES, 0, 6)
+            gl.glBindVertexArray(0)
+            self._bg_prog.release()
 
         # 2. Update Real-Time Blender Shape-Key Vertex Morphing (dirty-checked per mesh)
         for gm in self._gpu_meshes:
@@ -2500,7 +2510,10 @@ class KawaiiGLRenderer:
         gl.glEnable(GL_MULTISAMPLE)
         gl.glEnable(GL_DEPTH_TEST)
         gl.glEnable(GL_BLEND)
-        gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 0, GL_ONE)
+        if transparent_bg:
+            gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        else:
+            gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 0, GL_ONE)
         gl.glDisable(GL_CULL_FACE)
 
         u_mvp = mu["uMVP"]
@@ -2901,6 +2914,7 @@ class KawaiiGLRenderer:
         mood_strength: float = 0.0,
         tear_drops: Optional[Sequence[Any]] = None,
         sleep_bubble: Optional[tuple[float, float, float, float, float]] = None,
+        transparent_bg: bool = False,
     ) -> Optional[QImage]:
         """Offscreen FBO renderer returning a QImage (fast 2x MSAA, up to 1024x768 for diagnostics)."""
         if not self._ensure_init():
@@ -2948,11 +2962,40 @@ class KawaiiGLRenderer:
                 mood_strength=mood_strength,
                 tear_drops=tear_drops,
                 sleep_bubble=sleep_bubble,
+                transparent_bg=transparent_bg,
             )
             self._fbo.release()
             return self._fbo.toImage()
         finally:
             self._ctx.doneCurrent()
+
+    def render_character_icon(self, size: int = 160) -> Optional[QImage]:
+        """Render the EXACT original central 3D Kawaii character onto a transparent RGBA QImage."""
+        dim = max(128, min(384, int(size)))
+        weights = {"Mouth_Big_Smile": 0.78, "Cheek_Blush": 0.96, "Brow_Raise_Both": 0.14}
+        img = self.render_frame(
+            dim, dim, weights,
+            t=0.4, sparkle=1.28, eye_glow=1.02, blush_intensity=1.05,
+            transparent_bg=True,
+        )
+        if img is None or img.isNull():
+            return None
+        rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)
+        w, h = rgba.width(), rgba.height()
+        ptr = rgba.bits()
+        ptr.setsize(h * rgba.bytesPerLine())
+        arr = np.frombuffer(ptr, dtype=np.uint8).reshape((h, rgba.bytesPerLine() // 4, 4))[:, :w, :]
+        ys, xs = np.where(arr[:, :, 3] > 10)
+        if xs.size == 0 or ys.size == 0:
+            return rgba
+        x0, x1 = int(xs.min()), int(xs.max())
+        y0, y1 = int(ys.min()), int(ys.max())
+        side = int(max(x1 - x0 + 1, y1 - y0 + 1) * 1.08)
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        sx0, sy0 = max(0, cx - side // 2), max(0, cy - side // 2)
+        sx1, sy1 = min(w, sx0 + side), min(h, sy0 + side)
+        cropped = rgba.copy(sx0, sy0, max(1, sx1 - sx0), max(1, sy1 - sy0))
+        return cropped.scaled(dim, dim, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
     def cleanup(self) -> None:
         """Release all GPU buffers, textures, shaders, FBO, and GL context cleanly."""
@@ -3008,3 +3051,23 @@ class KawaiiGLRenderer:
             pass
         self._initialized = False
         self._external_ctx = False
+
+
+def ensure_ultron_profile_icon(size: int = 160, force: bool = False) -> Optional[Path]:
+    """Return cached PNG path of the EXACT original central 3D Kawaii character (transparent bg)."""
+    cache_dir = Path(__file__).resolve().parent.parent / "assets" / "kawaii" / "cache"
+    out_path = cache_dir / "ultron_profile_icon.png"
+    if out_path.exists() and not force and out_path.stat().st_size > 1024:
+        return out_path
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        renderer = KawaiiGLRenderer()
+        try:
+            img = renderer.render_character_icon(size=size)
+            if img is not None and not img.isNull() and img.save(str(out_path), "PNG"):
+                return out_path
+        finally:
+            renderer.cleanup()
+    except Exception as e:
+        print(f"[KawaiiGL] Profile icon cache note: {e}")
+    return out_path if out_path.exists() else None

@@ -87,7 +87,7 @@ def _launch_windows(app_name: str) -> bool:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            time.sleep(1.5)
+            time.sleep(0.35)
             return True
         except Exception as e:
             print(f"[open_app] subprocess failed: {e}")
@@ -95,7 +95,7 @@ def _launch_windows(app_name: str) -> bool:
     if ":" in app_name:
         try:
             subprocess.Popen(f"start {app_name}", shell=True)
-            time.sleep(1.0)
+            time.sleep(0.35)
             return True
         except Exception:
             pass
@@ -261,7 +261,17 @@ def open_app(
                 player.write_log(f"[open_app] {action}: {app_name}")
             print(f"[open_app] {action.upper()} '{app_name}' via app_registry (Windows)")
             if action in ("open", "launch", "start", ""):
-                return open_application(app_name, focus_if_running=True)
+                new_win = bool(params.get("new_window", False))
+                res_str = open_application(app_name, focus_if_running=(not new_win), new_window=new_win)
+                if any(k in str(res_str).lower() for k in ("could not find", "not found", "failed")):
+                    try:
+                        from core.mcp_servers.ultron_windows_mcp import tool_win_open_app
+                        cat_res = tool_win_open_app({"app": app_name, "wait_ready": True})
+                        if cat_res.get("ok"):
+                            return f"Opened {cat_res.get('app', app_name)} ({cat_res.get('effective_mode', 'ready')})."
+                    except Exception:
+                        pass
+                return res_str
             if action in ("close", "exit", "quit", "stop"):
                 return close_application(
                     app_name,
@@ -323,6 +333,10 @@ TOOL = {
             "force": {
                 "type": "BOOLEAN",
                 "description": "Only set true if the user explicitly requested force-closing an unresponsive app."
+            },
+            "new_window": {
+                "type": "BOOLEAN",
+                "description": "Set true ONLY if the user explicitly asks for a new window; default focuses an existing window when running (except File Explorer)."
             }
         },
         "required": [

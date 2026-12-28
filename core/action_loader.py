@@ -65,6 +65,7 @@ class ActionRecord:
     error: str = ""
     behavior: Optional[str] = None     # None = the API's default (blocking)
     scheduling: Optional[str] = None   # None = the API's default (WHEN_IDLE)
+    expose_to_live: bool = True        # False = runnable internally/by router without inflating Live tool count
 
 
 class ActionRegistry:
@@ -77,6 +78,8 @@ class ActionRegistry:
     def get_tool_declarations(self) -> list[dict]:
         out = []
         for rec in self._actions.values():
+            if not getattr(rec, "expose_to_live", True):
+                continue
             decl = {"name": rec.name, "description": rec.description,
                     "parameters": rec.parameters}
             if rec.behavior:

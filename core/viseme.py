@@ -137,6 +137,43 @@ _TAMIL_PULLI = "்"
 def _is_tamil_char(ch: str) -> bool:
     return "\u0B80" <= ch <= "\u0BFF"
 
+
+_INDIC_VOWELS: dict[str, str] = {
+    "अ": "AA", "आ": "AA", "इ": "I", "ई": "I", "उ": "U", "ऊ": "U", "ए": "E", "ऐ": "E", "ओ": "O", "औ": "O",
+    "అ": "AA", "ఆ": "AA", "ఇ": "I", "ఈ": "I", "ఉ": "U", "ఊ": "U", "ఎ": "E", "ఏ": "E", "ఐ": "I", "ఒ": "O", "ఓ": "O", "ఔ": "O",
+    "അ": "AA", "ആ": "AA", "ഇ": "I", "ഈ": "I", "ഉ": "U", "ഊ": "U", "എ": "E", "ഏ": "E", "ഐ": "I", "ഒ": "O", "ഓ": "O", "ഔ": "O",
+    "ಅ": "AA", "ಆ": "AA", "ಇ": "I", "ಈ": "I", "ಉ": "U", "ಊ": "U", "ಎ": "E", "ಏ": "E", "ಐ": "I", "ಒ": "O", "ಓ": "O", "ಔ": "O",
+}
+_INDIC_VOWEL_SIGNS: dict[str, str] = {
+    "ा": "AA", "ि": "I", "ी": "I", "ु": "U", "ू": "U", "े": "E", "ै": "E", "ो": "O", "ौ": "O",
+    "ా": "AA", "ి": "I", "ీ": "I", "ు": "U", "ూ": "U", "ె": "E", "ే": "E", "ై": "I", "ొ": "O", "ో": "O", "ౌ": "O",
+    "ാ": "AA", "ി": "I", "ീ": "I", "ു": "U", "ൂ": "U", "െ": "E", "േ": "E", "ൈ": "I", "ൊ": "O", "ോ": "O", "ൗ": "O",
+    "ಾ": "AA", "ಿ": "I", "ೀ": "I", "ು": "U", "ೂ": "U", "ೆ": "E", "ೇ": "E", "ೈ": "I", "ೊ": "O", "ೋ": "O", "ೌ": "O",
+}
+_INDIC_VIRAMA = {"्", "్", "്", "್"}
+_INDIC_CONSONANTS: dict[str, str] = {
+    "प": "MBP", "फ": "FV", "ब": "MBP", "भ": "MBP", "म": "MBP", "व": "FV",
+    "स": "S", "श": "S", "ष": "S", "च": "S", "छ": "S", "ज": "S", "झ": "S",
+    "त": "TD", "थ": "TD", "द": "TD", "ध": "TD", "न": "TD", "ट": "TD", "ठ": "TD", "ड": "TD", "ढ": "TD", "ण": "TD",
+    "क": "K", "ख": "K", "ग": "K", "घ": "K", "ह": "K", "ल": "L", "ळ": "L", "र": "R", "य": "I",
+    "ప": "MBP", "ఫ": "FV", "బ": "MBP", "భ": "MBP", "మ": "MBP", "వ": "FV",
+    "స": "S", "శ": "S", "ష": "S", "చ": "S", "ఛ": "S", "జ": "S", "ఝ": "S",
+    "త": "TD", "థ": "TD", "ద": "TD", "ధ": "TD", "న": "TD", "ట": "TD", "ఠ": "TD", "డ": "TD", "ఢ": "TD", "ణ": "TD",
+    "క": "K", "ఖ": "K", "గ": "K", "ఘ": "K", "హ": "K", "ల": "L", "ళ": "L", "ర": "R", "య": "I",
+    "പ": "MBP", "ഫ": "FV", "ബ": "MBP", "ഭ": "MBP", "മ": "MBP", "വ": "FV",
+    "സ": "S", "ശ": "S", "ഷ": "S", "ച": "S", "ഛ": "S", "ജ": "S", "ഝ": "S",
+    "ത": "TD", "ഥ": "TD", "ദ": "TD", "ധ": "TD", "ന": "TD", "ട": "TD", "ഠ": "TD", "ഡ": "TD", "ഢ": "TD", "ണ": "TD",
+    "ക": "K", "ഖ": "K", "ഗ": "K", "ഘ": "K", "ഹ": "K", "ല": "L", "ള": "L", "ഴ": "L", "ര": "R", "റ": "R", "യ": "I",
+    "ಪ": "MBP", "ಫ": "FV", "ಬ": "MBP", "ಭ": "MBP", "ಮ": "MBP", "ವ": "FV",
+    "ಸ": "S", "ಶ": "S", "ಷ": "S", "ಚ": "S", "ಛ": "S", "ಜ": "S", "ಝ": "S",
+    "ತ": "TD", "ಥ": "TD", "ದ": "TD", "ಧ": "TD", "ನ": "TD", "ಟ": "TD", "ಠ": "TD", "ಡ": "TD", "ಢ": "TD", "ಣ": "TD",
+    "ಕ": "K", "ಖ": "K", "ಗ": "K", "ಘ": "K", "ಹ": "K", "ಲ": "L", "ಳ": "L", "ರ": "R", "ಯ": "I",
+}
+
+
+def _is_indic_char(ch: str) -> bool:
+    return _is_tamil_char(ch) or ("\u0900" <= ch <= "\u097F") or ("\u0C00" <= ch <= "\u0D7F")
+
 # Below this share of mappable letters the text is in a script we cannot read
 # phonetically, and forcing shapes onto it would be worse than not trying.
 _MIN_COVERAGE = 0.55
@@ -180,13 +217,16 @@ def to_latin(ch: str) -> str:
 
 
 def coverage(text: str) -> float:
-    """Fraction of the letters in `text` we can reduce to a phonetic viseme (Latin/Cyrillic/Greek/Tamil)."""
-    letters = [c for c in (text or "") if c.isalpha() or _is_tamil_char(c)]
+    letters = [c for c in (text or "") if c.isalpha() or _is_indic_char(c)]
     if not letters:
         return 0.0
     mappable = sum(
         1 for c in letters
-        if to_latin(c) or c in _TAMIL_VOWELS or c in _TAMIL_CONSONANTS or c in _TAMIL_VOWEL_SIGNS or c == _TAMIL_PULLI
+        if (
+            to_latin(c)
+            or c in _TAMIL_VOWELS or c in _TAMIL_CONSONANTS or c in _TAMIL_VOWEL_SIGNS or c == _TAMIL_PULLI
+            or c in _INDIC_VOWELS or c in _INDIC_CONSONANTS or c in _INDIC_VOWEL_SIGNS or c in _INDIC_VIRAMA
+        )
     )
     return mappable / len(letters)
 
@@ -241,6 +281,31 @@ def text_to_visemes(text: str) -> list[tuple[str, float]]:
                 i += 1
             continue
         if ch in _TAMIL_VOWEL_SIGNS or ch == _TAMIL_PULLI:
+            i += 1
+            continue
+
+        if ch in _INDIC_VOWELS:
+            v = _INDIC_VOWELS[ch]
+            if not out or out[-1][0] != v:
+                out.append((v, _DUR[v]))
+            i += 1
+            continue
+        if ch in _INDIC_CONSONANTS:
+            cv = _INDIC_CONSONANTS[ch]
+            nxt = s[i + 1] if i + 1 < n else ""
+            if not out or out[-1][0] != cv:
+                out.append((cv, _DUR[cv]))
+            if nxt in _INDIC_VIRAMA:
+                i += 2
+            elif nxt in _INDIC_VOWEL_SIGNS:
+                vv = _INDIC_VOWEL_SIGNS[nxt]
+                out.append((vv, _DUR[vv]))
+                i += 2
+            else:
+                out.append(("AA", _DUR["AA"] * 0.78))
+                i += 1
+            continue
+        if ch in _INDIC_VOWEL_SIGNS or ch in _INDIC_VIRAMA:
             i += 1
             continue
 
@@ -310,10 +375,8 @@ class VisemeStream:
         """Blend audio frames [(level, openness, width)] with the text queue."""
         out = []
         for level, a_open, a_wide in audio:
-            if level <= 0.0:
-                # Silence: let the queue wait rather than burning through it
-                # during a pause, or the mouth ends up ahead of the voice.
-                out.append((0.0, 0.0, 0.0))
+            if level <= 0.022:
+                out.append((0.0, 0.0, 0.0, 0.0, "REST"))
                 continue
 
             self._carry += hop / max(1e-3, self._step_seconds() * self._cur[1])

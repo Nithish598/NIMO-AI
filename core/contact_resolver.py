@@ -70,7 +70,7 @@ _LEAD_FILLER_RE = re.compile(
 
 # Trailing case/role suffixes attached to contact names in Tamil/Tanglish
 _TRAIL_SUFFIX_RE = re.compile(
-    r"(?:\s+(?:contact|chat|number|bro|sir|id)|"
+    r"(?:\s+(?:contact|chat|number|bro|sir|id|whatsapp)|"
     r"(?:-?\s*(?:oda|udaiya|kitta|ku|kku|ukku|ko|ki|கா|க்கு|உக்கு|கிட்ட)))$",
     re.IGNORECASE,
 )
@@ -143,6 +143,8 @@ def phonetic_key(text: str) -> str:
         # Mild medial e/i vowel fold so Nithesh <-> Nithish match cleanly
         if len(t) >= 4:
             t = t[0] + re.sub(r"e", "i", t[1:])
+        if len(t) >= 5:
+            t = t[0] + t[1:].replace("d", "t")
         # Collapse doubled consonants (Dass -> Das, Nithhish -> Nithish)
         t = re.sub(r"([a-z])\1+", r"\1", t)
         tokens.append(t)

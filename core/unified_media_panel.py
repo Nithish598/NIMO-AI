@@ -16,6 +16,9 @@ Preserves ULTRON's high-intensity RGB palette and never opens disconnected windo
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import html as _html
+import os
+import subprocess
 import threading
 import webbrowser
 from typing import Any, Callable, Optional
@@ -55,6 +58,73 @@ _RED = "#FF1744"
 _AMBER = "#FFB800"
 _TEXT = "#F0F6FF"
 _DIM = "#8CA4CC"
+
+# Phase 11: Bright, crisp Google/ChatGPT-style palette scoped ONLY to search/info/video feed
+_FEED_BG = "#F8FAFC"
+_FEED_CARD = "#FFFFFF"
+_FEED_CARD_ALT = "#F1F5F9"
+_FEED_BORDER = "#E2E8F0"
+_FEED_BORDER_HOVER = "#2563EB"
+_FEED_HEADING = "#0F172A"
+_FEED_BODY = "#334155"
+_FEED_MUTED = "#64748B"
+_FEED_LINK = "#2563EB"
+_FEED_SUCCESS = "#15803D"
+_FEED_SUCCESS_BG = "#DCFCE7"
+_FEED_ACCENT_BG = "#EFF6FF"
+_FEED_ACCENT_BORDER = "#BFDBFE"
+_FEED_WARN = "#B45309"
+_FEED_WARN_BG = "#FEF3C7"
+_FEED_ERR = "#B91C1C"
+
+
+def _open_url_in_chrome(url: str) -> None:
+    """Open a verified http(s) URL in Google Chrome when installed, falling back to default browser."""
+    u = (url or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return
+    try:
+        from core.app_registry import find_chrome_exe
+        chrome_exe = find_chrome_exe()
+        if chrome_exe and os.path.isfile(chrome_exe):
+            subprocess.Popen([chrome_exe, u], close_fds=True)
+            return
+    except Exception:
+        pass
+    try:
+        webbrowser.open(u)
+    except Exception:
+        try:
+            QDesktopServices.openUrl(QUrl(u))
+        except Exception:
+            pass
+
+
+def _light_pill_btn(
+    label: str,
+    bg: str = "#EFF6FF",
+    fg: str = "#1D4ED8",
+    border: str = "#BFDBFE",
+    hover_bg: str = "#DBEAFE",
+) -> QPushButton:
+    b = QPushButton(label)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+    b.setFixedHeight(26)
+    b.setStyleSheet(f"""
+        QPushButton {{
+            background: {bg};
+            color: {fg};
+            border: 1px solid {border};
+            border-radius: 7px;
+            padding: 0 11px;
+        }}
+        QPushButton:hover {{
+            background: {hover_bg};
+            border-color: {fg};
+        }}
+    """)
+    return b
 
 
 def _pill_btn(label: str, border: str = _CYAN, bg: str = "rgba(0,40,90,190)", fg: str = "#FFFFFF") -> QPushButton:
@@ -181,15 +251,16 @@ class UnifiedMediaPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(f"""
-            QScrollArea {{ background: {_BG}; border: none; }}
-            QScrollBar:vertical {{ background: {_BG}; width: 6px; }}
-            QScrollBar::handle:vertical {{ background: {_PURPLE}; border-radius: 3px; }}
+            QScrollArea {{ background: {_FEED_BG}; border: none; border-radius: 10px; }}
+            QScrollBar:vertical {{ background: {_FEED_BG}; width: 7px; }}
+            QScrollBar::handle:vertical {{ background: #CBD5E1; border-radius: 3px; }}
+            QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
         """)
         host = QWidget()
-        host.setStyleSheet(f"background: {_BG};")
+        host.setStyleSheet(f"background: {_FEED_BG};")
         self._gallery_grid = QGridLayout(host)
-        self._gallery_grid.setContentsMargins(4, 4, 4, 4)
-        self._gallery_grid.setSpacing(8)
+        self._gallery_grid.setContentsMargins(10, 10, 10, 10)
+        self._gallery_grid.setSpacing(10)
         scroll.setWidget(host)
         return scroll
 
@@ -252,15 +323,16 @@ class UnifiedMediaPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(f"""
-            QScrollArea {{ background: {_BG}; border: none; }}
-            QScrollBar:vertical {{ background: {_BG}; width: 6px; }}
-            QScrollBar::handle:vertical {{ background: {_CYAN}; border-radius: 3px; }}
+            QScrollArea {{ background: {_FEED_BG}; border: 1px solid {_FEED_BORDER}; border-radius: 10px; }}
+            QScrollBar:vertical {{ background: {_FEED_BG}; width: 7px; }}
+            QScrollBar::handle:vertical {{ background: #CBD5E1; border-radius: 3px; }}
+            QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
         """)
         self._info_host = QWidget()
-        self._info_host.setStyleSheet(f"background: {_BG};")
+        self._info_host.setStyleSheet(f"background: {_FEED_BG};")
         self._info_lay = QVBoxLayout(self._info_host)
-        self._info_lay.setContentsMargins(6, 4, 6, 8)
-        self._info_lay.setSpacing(8)
+        self._info_lay.setContentsMargins(12, 10, 12, 14)
+        self._info_lay.setSpacing(10)
         scroll.setWidget(self._info_host)
         return scroll
 
@@ -269,15 +341,16 @@ class UnifiedMediaPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(f"""
-            QScrollArea {{ background: {_BG}; border: none; }}
-            QScrollBar:vertical {{ background: {_BG}; width: 6px; }}
-            QScrollBar::handle:vertical {{ background: {_MAGENTA}; border-radius: 3px; }}
+            QScrollArea {{ background: {_FEED_BG}; border: 1px solid {_FEED_BORDER}; border-radius: 10px; }}
+            QScrollBar:vertical {{ background: {_FEED_BG}; width: 7px; }}
+            QScrollBar::handle:vertical {{ background: #CBD5E1; border-radius: 3px; }}
+            QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
         """)
         self._video_host = QWidget()
-        self._video_host.setStyleSheet(f"background: {_BG};")
+        self._video_host.setStyleSheet(f"background: {_FEED_BG};")
         self._video_lay = QVBoxLayout(self._video_host)
-        self._video_lay.setContentsMargins(6, 4, 6, 6)
-        self._video_lay.setSpacing(6)
+        self._video_lay.setContentsMargins(12, 10, 12, 12)
+        self._video_lay.setSpacing(9)
         scroll.setWidget(self._video_host)
         return scroll
 
@@ -371,20 +444,34 @@ class UnifiedMediaPanel(QWidget):
         cl.addLayout(meta, stretch=1)
         v.addWidget(card)
 
-        # Multiple-match picker list
+        # Multiple-match bright recommendations picker list
+        rec_hdr = QLabel("Recommended Tracks & Matches")
+        rec_hdr.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        rec_hdr.setStyleSheet(f"color: {_CYAN}; background: transparent; padding-left: 2px;")
+        v.addWidget(rec_hdr)
+
         self._music_list = QListWidget()
-        self._music_list.setMaximumHeight(110)
+        self._music_list.setMaximumHeight(130)
         self._music_list.setStyleSheet(f"""
             QListWidget {{
-                background: {_CARD};
-                color: {_TEXT};
-                border: 1px solid #23366c;
-                border-radius: 6px;
+                background: {_FEED_CARD};
+                color: {_FEED_HEADING};
+                border: 1px solid {_FEED_BORDER};
+                border-radius: 8px;
                 font-size: 11px;
+                padding: 2px;
             }}
-            QListWidget::item {{ padding: 4px 8px; border-bottom: 1px solid #16224a; }}
-            QListWidget::item:selected {{ background: rgba(0, 229, 255, 50); color: #fff; }}
-            QListWidget::item:hover {{ background: rgba(139, 0, 255, 40); }}
+            QListWidget::item {{
+                padding: 6px 10px;
+                border-bottom: 1px solid #F1F5F9;
+                color: {_FEED_HEADING};
+            }}
+            QListWidget::item:selected {{
+                background: {_FEED_ACCENT_BG};
+                color: {_FEED_LINK};
+                font-weight: 600;
+            }}
+            QListWidget::item:hover {{ background: {_FEED_BG}; }}
         """)
         self._music_list.itemClicked.connect(self._on_music_item_clicked)
         v.addWidget(self._music_list)
@@ -392,14 +479,28 @@ class UnifiedMediaPanel(QWidget):
 
     def _build_state_page(self) -> QWidget:
         w = QWidget()
-        w.setStyleSheet(f"background: {_BG};")
+        w.setStyleSheet(f"background: {_FEED_BG}; border: 1px solid {_FEED_BORDER}; border-radius: 10px;")
         v = QVBoxLayout(w)
+        v.setContentsMargins(20, 20, 20, 20)
+        self._state_card = QFrame()
+        self._state_card.setStyleSheet(f"""
+            QFrame {{
+                background: {_FEED_CARD};
+                border: 1px solid {_FEED_BORDER};
+                border-radius: 10px;
+            }}
+        """)
+        scl = QVBoxLayout(self._state_card)
+        scl.setContentsMargins(18, 18, 18, 18)
         self._state_msg = QLabel("Loading…")
         self._state_msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._state_msg.setWordWrap(True)
-        self._state_msg.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        self._state_msg.setStyleSheet(f"color: {_CYAN}; background: transparent;")
-        v.addWidget(self._state_msg)
+        self._state_msg.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
+        self._state_msg.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
+        scl.addWidget(self._state_msg)
+        v.addStretch(1)
+        v.addWidget(self._state_card)
+        v.addStretch(1)
         return w
 
     # ── Helpers ───────────────────────────────────────────────────────────────
@@ -471,14 +572,14 @@ class UnifiedMediaPanel(QWidget):
         self._switch_page(0, title)
 
     def show_loading(self, message: str = "Searching…") -> None:
-        self._state_msg.setStyleSheet(f"color: {_CYAN}; background: transparent;")
-        self._state_msg.setText(f"◈  {message}")
+        self._state_msg.setStyleSheet(f"color: {_FEED_LINK}; background: transparent; border: none;")
+        self._state_msg.setText(f"Searching…  {message}")
         self._switch_page(6, "LOADING", message)
         if self._on_title_update:
             self._on_title_update(message[:46])
 
     def show_error(self, message: str) -> None:
-        self._state_msg.setStyleSheet(f"color: {_RED}; background: transparent;")
+        self._state_msg.setStyleSheet(f"color: {_FEED_ERR}; background: transparent; border: none;")
         self._state_msg.setText(message)
         self._switch_page(6, "NOTICE", "")
 
@@ -499,28 +600,28 @@ class UnifiedMediaPanel(QWidget):
             card.setCursor(Qt.CursorShape.PointingHandCursor)
             card.setStyleSheet(f"""
                 QFrame {{
-                    background: {_CARD};
-                    border: 1.2px solid #243b7a;
-                    border-radius: 8px;
+                    background: {_FEED_CARD};
+                    border: 1px solid {_FEED_BORDER};
+                    border-radius: 10px;
                 }}
                 QFrame:hover {{
-                    border: 1.5px solid {_CYAN};
-                    background: {_CARD_ALT};
+                    border: 1.5px solid {_FEED_BORDER_HOVER};
+                    background: {_FEED_ACCENT_BG};
                 }}
             """)
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(4, 4, 4, 4)
-            cl.setSpacing(3)
+            cl.setContentsMargins(6, 6, 6, 6)
+            cl.setSpacing(4)
 
             img_lbl = QLabel("Loading…")
             img_lbl.setFixedSize(132, 92)
             img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            img_lbl.setStyleSheet(f"color: {_DIM}; background: #030510; border: none; border-radius: 5px;")
+            img_lbl.setStyleSheet(f"color: {_FEED_MUTED}; background: {_FEED_CARD_ALT}; border: 1px solid {_FEED_BORDER}; border-radius: 6px;")
             cl.addWidget(img_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
-            cap = QLabel(str(it.get("source_name") or "Web")[:22])
-            cap.setFont(QFont("Segoe UI", 7))
-            cap.setStyleSheet(f"color: {_DIM}; background: transparent; border: none;")
+            cap = QLabel(str(it.get("source_name") or "Web")[:24])
+            cap.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            cap.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none;")
             cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
             cl.addWidget(cap)
 
@@ -647,7 +748,7 @@ class UnifiedMediaPanel(QWidget):
             return
         src = str(self._images[self._image_idx].get("source_url") or self._images[self._image_idx].get("image_url") or "")
         if src.startswith("http"):
-            QDesktopServices.openUrl(QUrl(src))
+            _open_url_in_chrome(src)
 
     def _download_current_image(self) -> None:
         if not self._images:
@@ -669,6 +770,89 @@ class UnifiedMediaPanel(QWidget):
             self._status_lbl.setText(msg[:70])
             self._log(f"ERR: {msg}")
 
+    def _build_bright_video_card(
+        self,
+        idx: int,
+        it: dict[str, Any],
+        tag_prefix: str = "vid",
+    ) -> QFrame:
+        """Phase 11 & 12: Clean bright Google/ChatGPT-style video & music recommendation card."""
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background: {_FEED_CARD};
+                border: 1px solid {_FEED_BORDER};
+                border-radius: 10px;
+            }}
+            QFrame:hover {{
+                border: 1.5px solid {_FEED_BORDER_HOVER};
+                background: #FCFDFF;
+            }}
+        """)
+        cl = QHBoxLayout(card)
+        cl.setContentsMargins(10, 8, 12, 8)
+        cl.setSpacing(12)
+
+        tl = QLabel("▶")
+        tl.setFixedSize(128, 74)
+        tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tl.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
+        tl.setStyleSheet(
+            f"background: {_FEED_CARD_ALT}; color: {_FEED_LINK}; "
+            f"border: 1px solid {_FEED_BORDER}; border-radius: 7px;"
+        )
+        cl.addWidget(tl, alignment=Qt.AlignmentFlag.AlignTop)
+        if it.get("thumb_url"):
+            self._fetch_thumb_async(f"{tag_prefix}_{idx}", it["thumb_url"], tl, 128, 74)
+
+        meta = QVBoxLayout()
+        meta.setSpacing(4)
+        t = QLabel(str(it.get("title") or "Video"))
+        t.setWordWrap(True)
+        t.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        t.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
+        meta.addWidget(t)
+
+        sub_parts = [p for p in (it.get("source") or "YouTube", it.get("channel") or it.get("artist"), it.get("duration")) if p]
+        s = QLabel("  •  ".join(str(p) for p in sub_parts))
+        s.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+        s.setStyleSheet(f"color: {_FEED_MUTED}; background: transparent; border: none;")
+        meta.addWidget(s)
+
+        desc = str(it.get("description") or "").strip()
+        if desc:
+            dl = QLabel(desc[:145])
+            dl.setWordWrap(True)
+            dl.setFont(QFont("Segoe UI", 8))
+            dl.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none;")
+            meta.addWidget(dl)
+
+        btns = QHBoxLayout()
+        btns.setSpacing(8)
+        bp = _light_pill_btn(
+            "▶ Play in ULTRON",
+            bg=_FEED_SUCCESS_BG,
+            fg=_FEED_SUCCESS,
+            border="#86EFAC",
+            hover_bg="#BBF7D0",
+        )
+        bp.clicked.connect(lambda _c=False, i=idx, v=it: self._play_video_at(i, v))
+        bc = _light_pill_btn(
+            "↗ Open in Chrome",
+            bg=_FEED_ACCENT_BG,
+            fg=_FEED_LINK,
+            border=_FEED_ACCENT_BORDER,
+            hover_bg="#DBEAFE",
+        )
+        bc.clicked.connect(lambda _c=False, u=it.get("url", ""): _open_url_in_chrome(u))
+        btns.addWidget(bp)
+        btns.addWidget(bc)
+        btns.addStretch(1)
+        meta.addLayout(btns)
+
+        cl.addLayout(meta, stretch=1)
+        return card
+
     def show_info(self, title: str, payload: dict[str, Any]) -> None:
         self._thumb_targets.clear()
         self._clear_layout(self._info_lay)
@@ -681,99 +865,156 @@ class UnifiedMediaPanel(QWidget):
         verif = str(payload.get("verification") or "").strip()
         articles = list(payload.get("articles") or [])
         images = list(payload.get("images") or [])
+        videos = list(payload.get("videos") or [])
         self._images = images
+        if videos:
+            self._videos = videos
+            self._video_idx = 0
 
-        if not summary and not articles and not images:
+        if not summary and not articles and not images and not videos:
             self.show_error(payload.get("error") or f"No verified information found for '{title}'.")
             return
 
-        # Summary Card
+        # Phase 11: Crisp white summary card with high-contrast dark slate typography
         sc = QFrame()
         sc.setStyleSheet(f"""
             QFrame {{
-                background: {_CARD_ALT};
-                border: 1.5px solid {_CYAN};
-                border-radius: 8px;
+                background: {_FEED_CARD};
+                border: 1px solid {_FEED_ACCENT_BORDER};
+                border-radius: 10px;
             }}
         """)
         sl = QVBoxLayout(sc)
-        sl.setContentsMargins(10, 7, 10, 7)
-        sl.setSpacing(4)
-        st_color = _GREEN if status in ("LIVE", "CONFIRMED", "CURRENT") else _AMBER if "DEV" in status else _CYAN
-        badge = QLabel(f"● {status or 'INFO'}" + (f"  —  {verif[:80]}" if verif else ""))
-        badge.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        badge.setStyleSheet(f"color: {st_color}; background: transparent; border: none;")
-        sl.addWidget(badge)
+        sl.setContentsMargins(14, 12, 14, 12)
+        sl.setSpacing(6)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(8)
+        is_confirmed = status in ("LIVE", "CONFIRMED", "CURRENT")
+        badge_fg = _FEED_SUCCESS if is_confirmed else (_FEED_WARN if "DEV" in status else _FEED_LINK)
+        badge_bg = _FEED_SUCCESS_BG if is_confirmed else (_FEED_WARN_BG if "DEV" in status else _FEED_ACCENT_BG)
+        badge = QLabel(f"● {status or 'INFO'}" + (f"  •  {verif[:80]}" if verif else ""))
+        badge.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        badge.setStyleSheet(
+            f"color: {badge_fg}; background: {badge_bg}; border: none; "
+            f"border-radius: 6px; padding: 3px 9px;"
+        )
+        hdr_row.addWidget(badge, alignment=Qt.AlignmentFlag.AlignLeft)
+        hdr_row.addStretch(1)
+        sl.addLayout(hdr_row)
+
+        q_heading = QLabel(str(payload.get("query") or title))
+        q_heading.setWordWrap(True)
+        q_heading.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        q_heading.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
+        sl.addWidget(q_heading)
 
         sum_lbl = QLabel(summary or "See verified sources below.")
         sum_lbl.setWordWrap(True)
         sum_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         sum_lbl.setFont(QFont("Segoe UI", 9))
-        sum_lbl.setStyleSheet(f"color: {_TEXT}; background: transparent; border: none;")
+        sum_lbl.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none; line-height: 1.4;")
         sl.addWidget(sum_lbl)
         self._info_lay.addWidget(sc)
 
-        # Related Image Strip
+        # Related Image Strip on bright cards
         if images:
             strip = QHBoxLayout()
-            strip.setSpacing(6)
+            strip.setSpacing(8)
             for idx, it in enumerate(images[:5]):
                 il = QLabel("…")
-                il.setFixedSize(108, 72)
+                il.setFixedSize(112, 74)
                 il.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 il.setCursor(Qt.CursorShape.PointingHandCursor)
-                il.setStyleSheet(f"background: #030510; color: {_DIM}; border: 1px solid {_PURPLE}; border-radius: 6px;")
+                il.setStyleSheet(
+                    f"background: {_FEED_CARD}; color: {_FEED_MUTED}; "
+                    f"border: 1px solid {_FEED_BORDER}; border-radius: 8px;"
+                )
                 il.mousePressEvent = lambda _e, i=idx: self._open_image_viewer(i)
                 strip.addWidget(il)
-                self._fetch_thumb_async(f"info_img_{idx}", it.get("thumb_url") or it.get("image_url", ""), il, 108, 72)
+                self._fetch_thumb_async(f"info_img_{idx}", it.get("thumb_url") or it.get("image_url", ""), il, 112, 74)
             strip.addStretch(1)
             self._info_lay.addLayout(strip)
 
-        # Verified Article Cards with clickable URLs
+        # Verified Article Cards (bright white cards, readable dark text, blue Chrome links)
+        if articles:
+            src_hdr = QLabel("Verified Sources & Articles")
+            src_hdr.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            src_hdr.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; padding-top: 2px;")
+            self._info_lay.addWidget(src_hdr)
+
         for art in articles[:8]:
             ac = QFrame()
             ac.setStyleSheet(f"""
                 QFrame {{
-                    background: {_CARD};
-                    border: 1px solid #22356b;
-                    border-radius: 7px;
+                    background: {_FEED_CARD};
+                    border: 1px solid {_FEED_BORDER};
+                    border-radius: 10px;
                 }}
-                QFrame:hover {{ border-color: {_MAGENTA}; }}
+                QFrame:hover {{
+                    border: 1.5px solid {_FEED_BORDER_HOVER};
+                    background: #FCFDFF;
+                }}
             """)
             al = QVBoxLayout(ac)
-            al.setContentsMargins(9, 6, 9, 6)
-            al.setSpacing(2)
-            ttl = QLabel(str(art.get("title") or "Article"))
-            ttl.setWordWrap(True)
-            ttl.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-            ttl.setStyleSheet(f"color: {_TEXT}; background: transparent; border: none;")
-            al.addWidget(ttl)
+            al.setContentsMargins(12, 9, 12, 9)
+            al.setSpacing(4)
 
             meta_parts = [p for p in (art.get("source_name"), art.get("published_at"), art.get("bucket")) if p]
             meta = QLabel("  •  ".join(str(p) for p in meta_parts))
-            meta.setFont(QFont("Segoe UI", 7))
-            meta.setStyleSheet(f"color: {_CYAN}; background: transparent; border: none;")
+            meta.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            meta.setStyleSheet(f"color: {_FEED_MUTED}; background: transparent; border: none;")
             al.addWidget(meta)
+
+            ttl = QLabel(str(art.get("title") or "Article"))
+            ttl.setWordWrap(True)
+            ttl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            ttl.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
+            al.addWidget(ttl)
 
             snip = str(art.get("snippet") or "").strip()
             if snip:
-                sn = QLabel(snip[:200])
+                sn = QLabel(snip[:220])
                 sn.setWordWrap(True)
-                sn.setFont(QFont("Segoe UI", 8))
-                sn.setStyleSheet(f"color: {_DIM}; background: transparent; border: none;")
+                sn.setFont(QFont("Segoe UI", 9))
+                sn.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none;")
                 al.addWidget(sn)
 
             url = str(art.get("url") or "").strip()
             if url.startswith("http"):
-                lnk = QLabel(f'<a style="color:{_MAGENTA};" href="{url}">Open Source ↗</a>')
-                lnk.setOpenExternalLinks(True)
-                lnk.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-                lnk.setStyleSheet("background: transparent; border: none;")
-                al.addWidget(lnk)
+                lnk_row = QHBoxLayout()
+                lnk_btn = _light_pill_btn(
+                    "Open Source in Chrome ↗",
+                    bg=_FEED_ACCENT_BG,
+                    fg=_FEED_LINK,
+                    border=_FEED_ACCENT_BORDER,
+                    hover_bg="#DBEAFE",
+                )
+                lnk_btn.clicked.connect(lambda _c=False, u=url: _open_url_in_chrome(u))
+                url_lbl = QLabel(_html.escape(url[:68] + ("…" if len(url) > 68 else "")))
+                url_lbl.setFont(QFont("Segoe UI", 7))
+                url_lbl.setStyleSheet(f"color: {_FEED_MUTED}; background: transparent; border: none;")
+                lnk_row.addWidget(lnk_btn)
+                lnk_row.addWidget(url_lbl, stretch=1)
+                al.addLayout(lnk_row)
             self._info_lay.addWidget(ac)
 
+        # Phase 12: Recommended Videos & Music section below search results
+        if videos:
+            vid_hdr = QLabel("Recommended Videos")
+            vid_hdr.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            vid_hdr.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; padding-top: 4px;")
+            self._info_lay.addWidget(vid_hdr)
+            for idx, v_it in enumerate(videos[:4]):
+                self._info_lay.addWidget(self._build_bright_video_card(idx, v_it, tag_prefix="info_vid"))
+
         self._info_lay.addStretch(1)
-        self._switch_page(3, "INFO & NEWS", f"{len(articles)} sources • {len(images)} photos")
+        stat_parts = [f"{len(articles)} sources"]
+        if images:
+            stat_parts.append(f"{len(images)} photos")
+        if videos:
+            stat_parts.append(f"{len(videos)} videos")
+        self._switch_page(3, "SEARCH FEED", " • ".join(stat_parts))
 
     def show_videos(self, query: str, items: list[dict[str, Any]], error: str = "") -> None:
         self._thumb_targets.clear()
@@ -786,53 +1027,13 @@ class UnifiedMediaPanel(QWidget):
             self.show_error(error or f"No playable videos found for '{query}'.")
             return
 
+        hdr = QLabel(f"Recommended Videos for “{query}”")
+        hdr.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        hdr.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; padding-bottom: 2px;")
+        self._video_lay.addWidget(hdr)
+
         for idx, it in enumerate(self._videos):
-            card = QFrame()
-            card.setStyleSheet(f"""
-                QFrame {{
-                    background: {_CARD};
-                    border: 1.2px solid #2a3570;
-                    border-radius: 8px;
-                }}
-                QFrame:hover {{ border-color: {_MAGENTA}; }}
-            """)
-            cl = QHBoxLayout(card)
-            cl.setContentsMargins(6, 5, 8, 5)
-            cl.setSpacing(8)
-
-            tl = QLabel("▶")
-            tl.setFixedSize(112, 66)
-            tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            tl.setStyleSheet(f"background: #030510; color: {_CYAN}; border: 1px solid {_BLUE}; border-radius: 5px;")
-            cl.addWidget(tl)
-            if it.get("thumb_url"):
-                self._fetch_thumb_async(f"vid_{idx}", it["thumb_url"], tl, 112, 66)
-
-            meta = QVBoxLayout()
-            meta.setSpacing(2)
-            t = QLabel(str(it.get("title") or "Video"))
-            t.setWordWrap(True)
-            t.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            t.setStyleSheet(f"color: {_TEXT}; background: transparent; border: none;")
-            meta.addWidget(t)
-            sub = "  •  ".join(p for p in (it.get("channel"), it.get("duration"), it.get("source")) if p)
-            s = QLabel(sub)
-            s.setFont(QFont("Segoe UI", 7))
-            s.setStyleSheet(f"color: {_DIM}; background: transparent; border: none;")
-            meta.addWidget(s)
-
-            btns = QHBoxLayout()
-            btns.setSpacing(6)
-            bp = _pill_btn("▶ PLAY IN ULTRON", _GREEN, bg="rgba(0,70,40,210)")
-            bp.clicked.connect(lambda _c=False, i=idx, v=it: self._play_video_at(i, v))
-            bc = _pill_btn("🌐 CHROME", _BLUE)
-            bc.clicked.connect(lambda _c=False, u=it.get("url", ""): u and webbrowser.open(u))
-            btns.addWidget(bp)
-            btns.addWidget(bc)
-            btns.addStretch(1)
-            meta.addLayout(btns)
-            cl.addLayout(meta, stretch=1)
-            self._video_lay.addWidget(card)
+            self._video_lay.addWidget(self._build_bright_video_card(idx, it, tag_prefix="vid"))
 
         self._video_lay.addStretch(1)
         self._switch_page(4, "VIDEOS", f"{len(self._videos)} results for '{query}'")
@@ -1052,4 +1253,4 @@ class UnifiedMediaPanel(QWidget):
 
     def _open_music_external(self) -> None:
         if self._current_music_url.startswith("http"):
-            webbrowser.open(self._current_music_url)
+            _open_url_in_chrome(self._current_music_url)

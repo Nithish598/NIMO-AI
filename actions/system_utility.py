@@ -200,17 +200,23 @@ def system_utility_handler(parameters: dict, **kwargs) -> str:
         return open_application("recycle bin")
     if "recycle" in action or "bin" in action:
         from core import confirm
-        if not confirm.ask(
-            "Empty Recycle Bin?",
-            "This will permanently delete ALL items inside the Windows Recycle Bin. Proceed?",
-            timeout=30,
-        ):
-            return "Empty Recycle Bin cancelled (confirmation required)."
-        return empty_recycle_bin()
+        return confirm.request(
+            key="empty_recycle_bin",
+            title="Empty Recycle Bin",
+            detail="This will permanently delete ALL items inside the Windows Recycle Bin.",
+            run=empty_recycle_bin,
+        )
     elif action in ("lock", "lock_screen", "lock_pc"):
         return lock_workstation()
-    elif action in ("sleep", "suspend"):
-        return sleep_computer()
+    elif action in ("sleep", "suspend", "put_to_sleep", "sleep_computer"):
+        from core.power_control import request_power_action
+        return request_power_action("sleep")
+    elif action in ("shutdown", "shut_down", "power_off", "poweroff"):
+        from core.power_control import request_power_action
+        return request_power_action("shutdown")
+    elif action in ("restart", "reboot"):
+        from core.power_control import request_power_action
+        return request_power_action("restart")
     elif "network" in action or "ip" in action or action == "wifi_status":
         return get_network_info()
     elif "battery" in action or "power" in action:
@@ -226,7 +232,8 @@ TOOL = {
     "name": "system_utility",
     "description": (
         "Performs core OS utilities: empty the Recycle Bin, lock workstation, "
-        "put computer to sleep, check network/IP info, check laptop battery percentage, "
+        "put computer to sleep / shutdown / restart (ALL power actions ALWAYS display a Voice + Manual confirmation popup first — NEVER execute directly), "
+        "check network/IP info, check laptop battery percentage, "
         "or open folders (Downloads, Documents, Desktop, Pictures, Videos, etc.)."
     ),
     "parameters": {

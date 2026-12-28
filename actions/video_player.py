@@ -199,16 +199,40 @@ def _is_url(text: str) -> bool:
 
 
 def _local_path(text: str) -> str:
-    """The text as an existing file on disk, or ''."""
+    """Resolve an existing local video file (absolute, ~/..., Downloads/..., Desktop/..., OneDrive/...)."""
     raw = (text or "").strip().strip('"').strip("'")
-    if not raw:
+    if not raw or raw.lower().startswith(("http://", "https://")):
         return ""
-    try:
-        p = Path(raw).expanduser()
-        if p.exists() and p.is_file():
-            return str(p)
-    except Exception:
-        pass
+    home = Path.home()
+    candidates: list[Path] = [
+        Path(raw).expanduser(),
+        home / raw,
+        home / "OneDrive" / raw,
+        home / "OneDrive" / "Desktop" / raw,
+        home / "Downloads" / raw,
+        home / "Videos" / raw,
+        home / "Desktop" / raw,
+    ]
+    for p in candidates:
+        try:
+            if p.exists() and p.is_file():
+                return str(p.resolve())
+        except Exception:
+            continue
+
+    # Fuzzy case-insensitive filename match in common user video folders when a media extension is given
+    low = raw.lower()
+    if any(low.endswith(ext) for ext in (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")):
+        target_name = Path(raw).name.lower()
+        for folder in (home / "Downloads", home / "Videos", home / "Desktop", home / "OneDrive" / "Desktop"):
+            try:
+                if not folder.is_dir():
+                    continue
+                for item in folder.iterdir():
+                    if item.is_file() and item.name.lower() == target_name:
+                        return str(item.resolve())
+            except Exception:
+                continue
     return ""
 
 

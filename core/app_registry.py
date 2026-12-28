@@ -228,45 +228,46 @@ class AppRuntimeRecord:
     running: bool = False
 
 
-# ── Centralized Official Websites ─────────────────────────────────────────────
+# ── Centralized Verified Official Websites (Chrome Fallback ONLY if not installed locally) ──
 OFFICIAL_WEBSITES: dict[str, dict[str, object]] = {
-    "whatsapp web": {
-        "display_name": "WhatsApp Web",
-        "url": "https://web.whatsapp.com/",
-        "title_patterns": ("whatsapp",),
-        "aliases": ("whatsapp web", "web whatsapp", "wa web"),
-    },
-    "chatgpt": {
-        "display_name": "ChatGPT",
-        "url": "https://chatgpt.com/",
-        "title_patterns": ("chatgpt", "openai"),
-        "aliases": ("chatgpt", "chat gpt", "openai chatgpt"),
-    },
-    "youtube": {
-        "display_name": "YouTube",
-        "url": "https://www.youtube.com/",
-        "title_patterns": ("youtube",),
-        "aliases": ("youtube", "yt", "you tube"),
-    },
-    "gmail": {
-        "display_name": "Gmail",
-        "url": "https://mail.google.com/",
-        "title_patterns": ("gmail", "inbox", "google mail"),
-        "aliases": ("gmail", "google mail", "g mail"),
-    },
-    "google": {
-        "display_name": "Google",
-        "url": "https://www.google.com/",
-        "title_patterns": ("google",),
-        "aliases": ("google", "google search"),
-    },
-    "github": {
-        "display_name": "GitHub",
-        "url": "https://github.com/",
-        "title_patterns": ("github",),
-        "aliases": ("github", "git hub"),
-    },
+    "whatsapp web": {"display_name": "WhatsApp Web", "url": "https://web.whatsapp.com/", "title_patterns": ("whatsapp",), "aliases": ("whatsapp web", "web whatsapp", "wa web"), "web_only": True},
+    "chatgpt": {"display_name": "ChatGPT", "url": "https://chatgpt.com/", "title_patterns": ("chatgpt", "openai"), "aliases": ("chatgpt", "chat gpt", "openai chatgpt")},
+    "instagram": {"display_name": "Instagram", "url": "https://www.instagram.com/", "title_patterns": ("instagram",), "aliases": ("instagram", "insta", "ig")},
+    "youtube": {"display_name": "YouTube", "url": "https://www.youtube.com/", "title_patterns": ("youtube",), "aliases": ("youtube", "yt", "you tube")},
+    "gmail": {"display_name": "Gmail", "url": "https://mail.google.com/", "title_patterns": ("gmail", "inbox", "google mail"), "aliases": ("gmail", "google mail", "g mail")},
+    "google": {"display_name": "Google", "url": "https://www.google.com/", "title_patterns": ("google",), "aliases": ("google", "google search"), "web_only": True},
+    "github": {"display_name": "GitHub", "url": "https://github.com/", "title_patterns": ("github",), "aliases": ("github", "git hub")},
+    "facebook": {"display_name": "Facebook", "url": "https://www.facebook.com/", "title_patterns": ("facebook",), "aliases": ("facebook", "fb")},
+    "twitter": {"display_name": "X (Twitter)", "url": "https://x.com/", "title_patterns": ("x", "twitter"), "aliases": ("twitter", "x.com")},
+    "linkedin": {"display_name": "LinkedIn", "url": "https://www.linkedin.com/", "title_patterns": ("linkedin",), "aliases": ("linkedin",)},
+    "reddit": {"display_name": "Reddit", "url": "https://www.reddit.com/", "title_patterns": ("reddit",), "aliases": ("reddit",)},
+    "spotify": {"display_name": "Spotify", "url": "https://open.spotify.com/", "title_patterns": ("spotify",), "aliases": ("spotify", "spotify web")},
+    "netflix": {"display_name": "Netflix", "url": "https://www.netflix.com/", "title_patterns": ("netflix",), "aliases": ("netflix",)},
+    "amazon": {"display_name": "Amazon", "url": "https://www.amazon.in/", "title_patterns": ("amazon",), "aliases": ("amazon",)},
+    "flipkart": {"display_name": "Flipkart", "url": "https://www.flipkart.com/", "title_patterns": ("flipkart",), "aliases": ("flipkart",)},
+    "canva": {"display_name": "Canva", "url": "https://www.canva.com/", "title_patterns": ("canva",), "aliases": ("canva",)},
+    "figma": {"display_name": "Figma", "url": "https://www.figma.com/", "title_patterns": ("figma",), "aliases": ("figma",)},
+    "notion": {"display_name": "Notion", "url": "https://www.notion.so/", "title_patterns": ("notion",), "aliases": ("notion",)},
+    "claude": {"display_name": "Claude", "url": "https://claude.ai/", "title_patterns": ("claude",), "aliases": ("claude", "claude ai")},
+    "gemini": {"display_name": "Google Gemini", "url": "https://gemini.google.com/", "title_patterns": ("gemini",), "aliases": ("gemini", "google gemini")},
+    "google maps": {"display_name": "Google Maps", "url": "https://maps.google.com/", "title_patterns": ("google maps", "maps"), "aliases": ("google maps", "maps")},
+    "google drive": {"display_name": "Google Drive", "url": "https://drive.google.com/", "title_patterns": ("google drive", "drive"), "aliases": ("google drive", "drive")},
+    "google docs": {"display_name": "Google Docs", "url": "https://docs.google.com/", "title_patterns": ("google docs", "docs"), "aliases": ("google docs", "docs")},
+    "google calendar": {"display_name": "Google Calendar", "url": "https://calendar.google.com/", "title_patterns": ("google calendar", "calendar"), "aliases": ("google calendar",)},
+    "google meet": {"display_name": "Google Meet", "url": "https://meet.google.com/", "title_patterns": ("google meet", "meet"), "aliases": ("google meet", "meet")},
+    "discord": {"display_name": "Discord", "url": "https://discord.com/app", "title_patterns": ("discord",), "aliases": ("discord", "discord web")},
+    "telegram": {"display_name": "Telegram", "url": "https://web.telegram.org/", "title_patterns": ("telegram",), "aliases": ("telegram", "telegram web")},
+    "pinterest": {"display_name": "Pinterest", "url": "https://www.pinterest.com/", "title_patterns": ("pinterest",), "aliases": ("pinterest",)},
+    "twitch": {"display_name": "Twitch", "url": "https://www.twitch.tv/", "title_patterns": ("twitch",), "aliases": ("twitch",)},
+    "wikipedia": {"display_name": "Wikipedia", "url": "https://www.wikipedia.org/", "title_patterns": ("wikipedia",), "aliases": ("wikipedia", "wiki")},
+    "stackoverflow": {"display_name": "Stack Overflow", "url": "https://stackoverflow.com/", "title_patterns": ("stack overflow",), "aliases": ("stackoverflow", "stack overflow")},
 }
+
+_OFFICIAL_WEB_ALIAS_MAP: dict[str, str] = {}
+for _wk, _wmeta in OFFICIAL_WEBSITES.items():
+    _OFFICIAL_WEB_ALIAS_MAP[_wk.lower()] = _wk
+    for _wal in _wmeta.get("aliases", ()):
+        _OFFICIAL_WEB_ALIAS_MAP[str(_wal).lower()] = _wk
 
 
 # ── Centralized Registry Definitions ──────────────────────────────────────────
@@ -333,17 +334,6 @@ _REGISTRY_SPECS: list[AppSpec] = [
         close_strategy="website_tab",
     ),
     AppSpec(
-        key="chatgpt",
-        display_name="ChatGPT",
-        aliases=("chatgpt", "chat gpt", "openai"),
-        app_type="website",
-        url="https://chatgpt.com/",
-        browser="chrome",
-        window_title_patterns=("chatgpt",),
-        refresh_supported=True,
-        close_strategy="website_tab",
-    ),
-    AppSpec(
         key="microsoft_store",
         display_name="Microsoft Store",
         aliases=("microsoft store", "ms store", "windows store", "store"),
@@ -406,6 +396,22 @@ _REGISTRY_SPECS: list[AppSpec] = [
             r"C:\Program Files\Microsoft VS Code\Code.exe",
         ),
         window_title_patterns=("visual studio code",),
+        window_class_patterns=("chrome_widgetwin_1",),
+        close_strategy="wm_close",
+    ),
+    AppSpec(
+        key="antigravity",
+        display_name="Antigravity",
+        aliases=("antigravity", "anti gravity", "google antigravity"),
+        app_type="native",
+        process_names=("antigravity.exe",),
+        exe_candidates=(
+            os.path.expandvars(r"%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe"),
+            r"C:\Program Files\Antigravity\Antigravity.exe",
+            os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs\Antigravity.lnk"),
+            os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs\Antigravity\Antigravity.lnk"),
+        ),
+        window_title_patterns=("antigravity",),
         window_class_patterns=("chrome_widgetwin_1",),
         close_strategy="wm_close",
     ),
@@ -728,6 +734,7 @@ class _AppStateStore:
         self._records: dict[str, AppRuntimeRecord] = {}
         self._start_apps_cache: dict[str, str] | None = None
         self._lnk_cache: dict[str, Path] | None = None
+        self._uninstall_cache: dict[str, str] | None = None
 
     def record(self, spec: AppSpec, windows: list[WindowInfo], pids: list[int],
                launched: bool = False, url: str = "") -> AppRuntimeRecord:
@@ -815,32 +822,76 @@ class _AppStateStore:
             self._lnk_cache = found
         return found
 
+    def get_installed_registry_apps(self) -> dict[str, str]:
+        """Discover installed desktop applications from Windows Uninstall Registry keys."""
+        with self._lock:
+            if self._uninstall_cache is not None:
+                return self._uninstall_cache
+        found: dict[str, str] = {}
+        if _WIN:
+            try:
+                import winreg
+                reg_paths = (
+                    (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                    (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                )
+                for hive, sub in reg_paths:
+                    try:
+                        root_key = winreg.OpenKey(hive, sub)
+                    except OSError:
+                        continue
+                    try:
+                        n_sub = winreg.QueryInfoKey(root_key)[0]
+                        for i in range(n_sub):
+                            try:
+                                sk_name = winreg.EnumKey(root_key, i)
+                                sk = winreg.OpenKey(root_key, sk_name)
+                                try:
+                                    disp, _ = winreg.QueryValueEx(sk, "DisplayName")
+                                    dname = str(disp or "").strip().lower()
+                                except OSError:
+                                    dname = ""
+                                if not dname or dname in found:
+                                    winreg.CloseKey(sk)
+                                    continue
+                                exe_path = ""
+                                for val_name in ("DisplayIcon", "InstallLocation"):
+                                    try:
+                                        v, _ = winreg.QueryValueEx(sk, val_name)
+                                        vs = str(v or "").strip().strip('"')
+                                        if "," in vs:
+                                            vs = vs.split(",", 1)[0].strip().strip('"')
+                                        if vs.lower().endswith(".exe") and Path(vs).exists():
+                                            exe_path = vs
+                                            break
+                                    except OSError:
+                                        continue
+                                winreg.CloseKey(sk)
+                                if exe_path:
+                                    found[dname] = exe_path
+                            except OSError:
+                                continue
+                    finally:
+                        winreg.CloseKey(root_key)
+            except Exception:
+                pass
+        with self._lock:
+            self._uninstall_cache = found
+        return found
+
 
 _STATE = _AppStateStore()
 
 
-# ── App Resolution ────────────────────────────────────────────────────────────
-def resolve_app_spec(raw_name: str) -> Optional[AppSpec]:
-    """Resolve a user-facing app name / alias to an AppSpec.
+def _lookup_official_website(query_low: str) -> Optional[dict[str, object]]:
+    if query_low in _OFFICIAL_WEB_ALIAS_MAP:
+        return OFFICIAL_WEBSITES[_OFFICIAL_WEB_ALIAS_MAP[query_low]]
+    return None
 
-    Strict matching prevents 'whatsapp web' from collapsing to 'whatsapp' and
-    prevents short words from matching unrelated apps.
-    """
-    q = re.sub(r"\s+", " ", (raw_name or "").lower().strip())
-    q = re.sub(r"[.!?,]+$", "", q).strip()
-    if not q:
-        return None
-    if q in _ALIAS_MAP:
-        return _ALIAS_MAP[q]
 
-    # Prefer longest exact phrase match first
-    for alias in sorted(_ALIAS_MAP.keys(), key=len, reverse=True):
-        if q == alias:
-            return _ALIAS_MAP[alias]
-        if len(alias) >= 4 and re.search(rf"\b{re.escape(alias)}\b", q):
-            return _ALIAS_MAP[alias]
-
-    # Try dynamic Start Menu / registry lookup
+def _discover_installed_dynamic_spec(q: str, raw_name: str) -> Optional[AppSpec]:
+    """Search installed desktop / UWP / Start Menu / Registry apps on Windows FIRST."""
     exe = find_exe_path_windows(q)
     aumid = ""
     if _WIN and not exe:
@@ -849,21 +900,152 @@ def resolve_app_spec(raw_name: str) -> Optional[AppSpec]:
             aumid = start_apps[q]
         else:
             for nm, aid in start_apps.items():
-                if q in nm and len(q) >= 4:
+                if (nm == q or (len(q) >= 4 and re.search(rf"\b{re.escape(q)}\b", nm))) and not aid.startswith("http"):
                     aumid = aid
                     break
+    if not exe and not aumid and _WIN:
+        reg_apps = _STATE.get_installed_registry_apps()
+        if q in reg_apps:
+            exe = reg_apps[q]
+        else:
+            for nm, ep in reg_apps.items():
+                if len(q) >= 4 and re.search(rf"\b{re.escape(q)}\b", nm):
+                    exe = ep
+                    break
     if exe or aumid:
+        inferred_procs: tuple[str, ...] = ()
+        if exe:
+            el = exe.lower()
+            if el.endswith(".exe"):
+                inferred_procs = (Path(exe).name.lower(),)
+            elif el.endswith(".lnk") and _WIN:
+                # Resolve real target .exe of Start Menu .lnk shortcuts so verification matches
+                # by process_name even when the app's window title shows a project/document name!
+                resolved_target_exe = ""
+                try:
+                    import win32com.client  # type: ignore
+                    sh = win32com.client.Dispatch("WScript.Shell")
+                    tp = str(sh.CreateShortCut(exe).Targetpath or "").strip()
+                    if tp.lower().endswith(".exe"):
+                        resolved_target_exe = Path(tp).name.lower()
+                except Exception:
+                    pass
+                stem_exe = f"{Path(exe).stem.lower()}.exe"
+                cands_p = []
+                for p_nm in (resolved_target_exe, stem_exe):
+                    if p_nm and p_nm not in cands_p:
+                        cands_p.append(p_nm)
+                inferred_procs = tuple(cands_p)
         return AppSpec(
             key=re.sub(r"[^a-z0-9_]+", "_", q).strip("_") or "custom_app",
             display_name=raw_name.strip(),
             aliases=(q,),
             app_type="uwp" if (aumid and not exe) else "native",
-            process_names=(Path(exe).name.lower(),) if exe else (),
+            process_names=inferred_procs,
             exe_candidates=(exe,) if exe else (),
             aumid=aumid,
             window_title_patterns=(q,),
             close_strategy="uwp_close" if (aumid and not exe) else "wm_close",
         )
+    return None
+
+
+# ── App Resolution (Phase 10: Installed Desktop Priority FIRST -> Official Website Fallback) ──
+def resolve_app_spec(raw_name: str) -> Optional[AppSpec]:
+    """Resolve app name with Installed-App-First priority and verified Official Website fallback."""
+    q = re.sub(r"\s+", " ", (raw_name or "").lower().strip())
+    q = re.sub(r"[.!?,]+$", "", q).strip()
+    if not q:
+        return None
+
+    web_entry = _lookup_official_website(q)
+
+    # 0. Strict YouTube Chrome-Tab vs. Installed YouTube App (PWA) routing (User Decision 1):
+    #    - "youtube in chrome" / "chrome youtube" / "youtube tab" -> ALWAYS real Chrome tab
+    #    - "youtube app" / "youtube desktop" / "youtube pwa"      -> ALWAYS installed YouTube PWA
+    #    - plain "youtube" -> reuse whichever is already open; default to real Chrome tab if neither is open
+    if re.search(r"\byoutube\b", q):
+        _yt_web_spec = AppSpec(
+            key="youtube",
+            display_name="YouTube",
+            aliases=("youtube", "youtube in chrome", "youtube.com"),
+            app_type="website",
+            url="https://www.youtube.com/",
+            browser="chrome",
+            window_title_patterns=("youtube", "youtu.be"),
+            refresh_supported=True,
+            close_strategy="website_tab",
+        )
+        if re.search(r"\b(?:chrome|browser|tab|web(?:site)?)\b", q):
+            return _yt_web_spec
+        if re.search(r"\b(?:app|desktop|pwa)\b", q):
+            dyn_yt = _discover_installed_dynamic_spec("youtube", "YouTube")
+            return dyn_yt or _yt_web_spec
+        if q in ("youtube", "yt", "you tube"):
+            # Reuse whichever YouTube (PWA or Chrome tab) is already open; otherwise default to real Chrome tab
+            if _WIN:
+                for w in enumerate_windows(include_invisible=False, fast=True):
+                    if (w.process_name or "").lower() == "chrome.exe" and "youtube" in (w.title or "").lower():
+                        if " - google chrome" not in (w.title or "").lower():
+                            dyn_yt = _discover_installed_dynamic_spec("youtube", "YouTube")
+                            if dyn_yt is not None:
+                                return dyn_yt
+                        else:
+                            return _yt_web_spec
+            return _yt_web_spec
+
+    # 1. Explicit web-only requests ('whatsapp web', 'google')
+    if web_entry and web_entry.get("web_only"):
+        return AppSpec(
+            key=re.sub(r"[^a-z0-9_]+", "_", q).strip("_") or "web_app",
+            display_name=str(web_entry["display_name"]),
+            aliases=tuple(str(a) for a in web_entry.get("aliases", (q,))),
+            app_type="website",
+            url=str(web_entry["url"]),
+            browser="chrome",
+            window_title_patterns=tuple(str(p) for p in web_entry.get("title_patterns", (q,))),
+            refresh_supported=True,
+            close_strategy="website_tab",
+        )
+
+    # 2. Known local/native/UWP specs when installed or running
+    known_spec: Optional[AppSpec] = _ALIAS_MAP.get(q)
+    if known_spec is None:
+        for alias in sorted(_ALIAS_MAP.keys(), key=len, reverse=True):
+            if len(alias) >= 4 and re.search(rf"\b{re.escape(alias)}\b", q):
+                known_spec = _ALIAS_MAP[alias]
+                break
+
+    if known_spec is not None and known_spec.app_type != "website":
+        if known_spec.app_type in ("explorer", "shell_folder") or find_app_windows(known_spec) or _resolve_spec_exe(known_spec) or known_spec.aumid or known_spec.uri:
+            return known_spec
+        if web_entry is None:
+            web_entry = _lookup_official_website(known_spec.key)
+            if web_entry is None:
+                return known_spec
+
+    # 3. Dynamic Windows installed-app discovery FIRST (ChatGPT Desktop, Start Menu, Registry, UWP)
+    dyn_spec = _discover_installed_dynamic_spec(q, raw_name)
+    if dyn_spec is not None:
+        return dyn_spec
+
+    # 4. Verified Official Website fallback in Chrome (Instagram, ChatGPT, Canva, Claude, etc.)
+    if web_entry is not None:
+        return AppSpec(
+            key=re.sub(r"[^a-z0-9_]+", "_", q).strip("_") or "web_app",
+            display_name=str(web_entry["display_name"]),
+            aliases=tuple(str(a) for a in web_entry.get("aliases", (q,))),
+            app_type="website",
+            url=str(web_entry["url"]),
+            browser="chrome",
+            window_title_patterns=tuple(str(p) for p in web_entry.get("title_patterns", (q,))),
+            refresh_supported=True,
+            close_strategy="website_tab",
+        )
+
+    if known_spec is not None:
+        return known_spec
+
     return None
 
 
@@ -909,6 +1091,16 @@ def find_exe_path_windows(app_name: str) -> str:
     return ""
 
 
+def find_chrome_exe() -> str:
+    """Return the installed Google Chrome executable path on Windows (fast cached candidate lookup)."""
+    spec = _SPECS_BY_KEY.get("chrome")
+    if spec is not None:
+        exe = _resolve_spec_exe(spec)
+        if exe:
+            return exe
+    return find_exe_path_windows("chrome.exe")
+
+
 def _resolve_spec_exe(spec: AppSpec) -> str:
     for cand in spec.exe_candidates:
         if cand and Path(cand).exists():
@@ -946,7 +1138,7 @@ def _is_window_responding(hwnd: int) -> bool:
         # SMTO_ABORTIFHUNG = 0x0002, WM_NULL = 0x0000
         res = ctypes.c_size_t(0)
         ok = ctypes.windll.user32.SendMessageTimeoutW(
-            hwnd, 0x0000, 0, 0, 0x0002, 250, ctypes.byref(res)
+            hwnd, 0x0000, 0, 0, 0x0002, 80, ctypes.byref(res)
         )
         return bool(ok)
     except Exception:
@@ -971,25 +1163,27 @@ def _detect_dialog_kind(title: str, class_name: str, child_texts: str = "") -> t
     return True, "dialog"
 
 
-def _get_proc_info(pid: int) -> tuple[str, int, str]:
+def _get_proc_info(pid: int, *, include_exe: bool = True) -> tuple[str, int, str]:
     if not _PSUTIL or pid <= 0:
         return "", 0, ""
     try:
         p = psutil.Process(pid)
         name = p.name() or ""
-        ppid = p.ppid() or 0
+        ppid = p.ppid() or 0 if include_exe else 0
         exe = ""
-        try:
-            exe = p.exe() or ""
-        except Exception:
-            pass
+        if include_exe:
+            try:
+                exe = p.exe() or ""
+            except Exception:
+                pass
         return name, ppid, exe
     except Exception:
         return "", 0, ""
 
 
-def enumerate_windows(include_invisible: bool = False) -> list[WindowInfo]:
-    """Enumerate live Windows top-level windows (foreground, visible, minimized, background)."""
+def enumerate_windows(include_invisible: bool = False, *, fast: bool = False) -> list[WindowInfo]:
+    """Enumerate live Windows top-level windows (foreground, visible, minimized, background).
+    When `fast=True`, skips per-window SendMessageTimeoutW and psutil.exe() calls for ~5-12ms latency."""
     if not _WIN:
         return []
     fg_hwnd = win32gui.GetForegroundWindow()
@@ -1012,12 +1206,12 @@ def enumerate_windows(include_invisible: bool = False) -> list[WindowInfo]:
                 return True
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
             if pid not in proc_cache:
-                proc_cache[pid] = _get_proc_info(pid)
+                proc_cache[pid] = _get_proc_info(pid, include_exe=(not fast))
             pname, ppid, exe = proc_cache[pid]
             minimized = bool(win32gui.IsIconic(hwnd))
             maximized = bool(ctypes.windll.user32.IsZoomed(hwnd))
             rect = win32gui.GetWindowRect(hwnd)
-            responding = _is_window_responding(hwnd)
+            responding = True if fast else _is_window_responding(hwnd)
 
             # Inspect hosted UWP title inside ApplicationFrameWindow
             hosted_title = ""
@@ -1108,6 +1302,20 @@ def _window_matches_spec(w: WindowInfo, spec: AppSpec) -> bool:
         if any(pat in combined for pat in spec.window_title_patterns):
             return True
 
+    # Chrome / Edge installed PWA shortcuts (e.g. Start Menu\Programs\Chrome Apps\YouTube.lnk):
+    # These launch as standalone Chrome_WidgetWin_1 windows inside chrome.exe / msedge.exe
+    # whose title matches the app name ("YouTube", "<Video> - YouTube") without a dedicated .exe.
+    is_browser_pwa = (
+        spec.key in ("youtube", "whatsapp_web", "chatgpt", "gmail", "instagram")
+        or any(
+            ("chrome apps" in c.lower() or "edge apps" in c.lower() or "chrome_proxy" in c.lower())
+            for c in (spec.exe_candidates or ())
+        )
+    )
+    if is_browser_pwa and pname in _BROWSER_EXECUTABLES and spec.window_title_patterns:
+        if any(pat in title for pat in spec.window_title_patterns):
+            return True
+
     # Fallback: title match only if non-browser or spec allows
     if spec.app_type != "browser" and spec.window_title_patterns:
         if pname not in _BROWSER_EXECUTABLES and any(pat in title for pat in spec.window_title_patterns):
@@ -1118,11 +1326,12 @@ def _window_matches_spec(w: WindowInfo, spec: AppSpec) -> bool:
     return False
 
 
-def find_app_windows(spec: AppSpec, include_invisible: bool = False) -> list[WindowInfo]:
-    wins = enumerate_windows(include_invisible=include_invisible)
+def find_app_windows(spec: AppSpec, include_invisible: bool = False, *, fast: bool = False) -> list[WindowInfo]:
+    wins = enumerate_windows(include_invisible=include_invisible, fast=fast)
     matched = [w for w in wins if _window_matches_spec(w, spec)]
-    # Sort: foreground first, then visible non-minimized, then minimized
-    matched.sort(key=lambda w: (not w.foreground, w.minimized, not w.visible))
+    # Sort: foreground first, then standalone PWA window (no " - google chrome" suffix) ahead of generic tabs,
+    # then visible non-minimized, then minimized
+    matched.sort(key=lambda w: (not w.foreground, w.minimized, not w.visible, " - google chrome" in (w.title or "").lower()))
     return matched
 
 
@@ -1148,9 +1357,13 @@ def _force_foreground(hwnd: int) -> bool:
     if not _WIN or not win32gui.IsWindow(hwnd):
         return False
     try:
-        if win32gui.IsIconic(hwnd):
+        iconic = bool(win32gui.IsIconic(hwnd))
+        fg = win32gui.GetForegroundWindow()
+        if fg == hwnd and not iconic:
+            return True
+        if iconic:
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-            time.sleep(0.18)
+            time.sleep(0.05)
         else:
             win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
 
@@ -1172,7 +1385,10 @@ def _force_foreground(hwnd: int) -> bool:
                 ctypes.windll.user32.AttachThreadInput(fg_tid, cur_tid, False)
             if tgt_tid and tgt_tid != cur_tid:
                 ctypes.windll.user32.AttachThreadInput(tgt_tid, cur_tid, False)
-        time.sleep(0.12)
+        for _ in range(4):
+            if win32gui.GetForegroundWindow() == hwnd:
+                return True
+            time.sleep(0.015)
         return win32gui.GetForegroundWindow() == hwnd
     except Exception:
         return False
@@ -1276,6 +1492,136 @@ def _launch_spec(spec: AppSpec, extra_url: str = "") -> tuple[bool, str]:
     return False, f"No valid launch target found for '{spec.display_name}'."
 
 
+@dataclass
+class AppReadinessResult:
+    """Structured result from Phase 10.4 adaptive application readiness waiting."""
+    ready: bool
+    hwnd: int = 0
+    title: str = ""
+    elapsed_ms: float = 0.0
+    already_ready: bool = False
+    stage: str = ""
+    reason: str = ""
+
+
+def wait_for_app_ready(
+    spec_or_name: AppSpec | str,
+    *,
+    ui_probe=None,
+    launch_if_needed: bool = True,
+    timeout_s: float = 18.0,
+    fast_poll_s: float = 0.12,
+    max_poll_s: float = 0.42,
+) -> AppReadinessResult:
+    """Adaptive Phase 10.4 application readiness engine (zero artificial delay when ready!).
+
+    1. Checks immediately (t=0) whether the application is already open, responsive, and
+       passes `ui_probe(hwnd) -> (state, detail)` where state in {'ready', 'loading', 'blocked'}.
+       If ready immediately, returns right away with `already_ready=True` (0ms extra wait!).
+    2. If not running and `launch_if_needed=True`, launches ONCE (never duplicate instances!).
+    3. If still loading (slow system / splash screen / hydrating web app), polls adaptively
+       (`fast_poll_s` -> `max_poll_s`) until `ui_probe` reports 'ready', 'blocked', or timeout.
+    """
+    t0 = time.perf_counter()
+    spec = spec_or_name if isinstance(spec_or_name, AppSpec) else resolve_app_spec(str(spec_or_name))
+    if spec is None:
+        return AppReadinessResult(False, elapsed_ms=(time.perf_counter() - t0) * 1000.0, reason=f"Unknown application '{spec_or_name}'.")
+
+    def _eval_once() -> tuple[str, Optional[WindowInfo], str]:
+        wins = find_app_windows(spec, include_invisible=False)
+        if not wins:
+            return "loading", None, "waiting for window"
+        w = wins[0]
+        if not w.responding:
+            return "loading", w, "window not yet responding"
+        if ui_probe is None:
+            return "ready", w, "window_ready"
+        try:
+            st, detail = ui_probe(w.hwnd)
+            return str(st), w, str(detail)
+        except Exception as exc:
+            return "loading", w, f"probe pending ({exc})"
+
+    # 1. Zero-delay immediate readiness check when already running!
+    st0, w0, d0 = _eval_once()
+    if st0 == "ready" and w0 is not None:
+        _force_foreground(w0.hwnd)
+        return AppReadinessResult(
+            ready=True,
+            hwnd=w0.hwnd,
+            title=w0.title or spec.display_name,
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            already_ready=True,
+            stage=d0,
+        )
+    if st0 == "blocked" and w0 is not None:
+        return AppReadinessResult(
+            ready=False,
+            hwnd=w0.hwnd,
+            title=w0.title or spec.display_name,
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            stage="blocked",
+            reason=d0,
+        )
+
+    # 2. Launch ONCE only if no window/process exists yet
+    if w0 is None and launch_if_needed:
+        ok_l, msg_l = _launch_spec(spec)
+        if not ok_l:
+            return AppReadinessResult(
+                ready=False,
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                stage="launch_failed",
+                reason=f"Failed to launch {spec.display_name}: {msg_l}",
+            )
+
+    # 3. Adaptive smart waiting loop (no fixed long delay!)
+    deadline = time.perf_counter() + max(1.0, float(timeout_s))
+    poll = max(0.05, float(fast_poll_s))
+    last_stage = d0
+    last_w = w0
+    focused_once = False
+    while time.perf_counter() < deadline:
+        st, w, detail = _eval_once()
+        if w is not None:
+            last_w = w
+            if not focused_once:
+                _force_foreground(w.hwnd)
+                focused_once = True
+        if st == "ready" and w is not None:
+            _force_foreground(w.hwnd)
+            return AppReadinessResult(
+                ready=True,
+                hwnd=w.hwnd,
+                title=w.title or spec.display_name,
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                already_ready=False,
+                stage=detail,
+            )
+        if st == "blocked":
+            return AppReadinessResult(
+                ready=False,
+                hwnd=w.hwnd if w else 0,
+                title=(w.title if w else spec.display_name),
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                stage="blocked",
+                reason=detail,
+            )
+        last_stage = detail
+        time.sleep(poll)
+        poll = min(float(max_poll_s), poll * 1.18)
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return AppReadinessResult(
+        ready=False,
+        hwnd=last_w.hwnd if last_w else 0,
+        title=(last_w.title if last_w else spec.display_name),
+        elapsed_ms=elapsed_ms,
+        stage=last_stage,
+        reason=f"{spec.display_name} did not become ready within {timeout_s:.1f}s ({last_stage}).",
+    )
+
+
 def _wait_for_app_windows(spec: AppSpec, timeout_s: float = 8.0, poll_s: float = 0.25) -> list[WindowInfo]:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -1287,52 +1633,179 @@ def _wait_for_app_windows(spec: AppSpec, timeout_s: float = 8.0, poll_s: float =
 
 
 # ── Public Universal App Operations ───────────────────────────────────────────
-def open_application(raw_name: str, focus_if_running: bool = True, timeout_s: float = 8.0) -> str:
-    """Open an app or official website, verify readiness, and record PID/HWND."""
+def open_application_structured(
+    raw_name: str,
+    focus_if_running: bool = True,
+    timeout_s: float = 8.0,
+    new_window: bool = False,
+) -> dict:
+    """Fast, event-driven Windows app launcher returning verified window metadata & real latency.
+
+    Reuse policy:
+      - Focus/activate existing window for Chrome, WhatsApp, Paint, Notepad, etc. (when `new_window=False`).
+      - Open a new window for File Explorer OR when `new_window=True` is explicitly requested.
+      - Skips expensive full `psutil.process_iter` scans whenever Win32 HWND already verifies PID & readiness.
+      - Uses 40ms adaptive polling for near-instant completion & immediate controller release.
+    """
+    t0 = time.perf_counter()
     spec = resolve_app_spec(raw_name)
     if spec is None:
-        return f"Could not identify application '{raw_name}'. Please check the app name."
+        return {
+            "ok": False,
+            "app": raw_name,
+            "already_running": False,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "message": f"Could not identify application '{raw_name}'. Please check the app name.",
+        }
 
     if spec.app_type == "website":
-        ok, detail = open_website_in_chrome(spec.url, spec.window_title_patterns, spec.display_name)
-        return detail if ok else f"Failed to open {spec.display_name}: {detail}"
+        ok, detail = open_website_in_chrome(spec.url, spec.window_title_patterns, spec.display_name, new_tab=new_window)
+        return {
+            "ok": bool(ok),
+            "app": spec.display_name,
+            "app_type": "website",
+            "already_running": "switched to existing" in detail.lower(),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "message": detail if ok else f"Failed to open {spec.display_name}: {detail}",
+        }
 
-    existing = find_app_windows(spec, include_invisible=False)
-    if existing and focus_if_running and spec.app_type not in ("explorer",):
+    existing = find_app_windows(spec, include_invisible=False, fast=True)
+    allow_reuse = focus_if_running and (not new_window) and spec.app_type not in ("explorer",)
+    if existing and allow_reuse:
         w = existing[0]
         _force_foreground(w.hwnd)
-        procs = find_app_processes(spec)
-        _STATE.record(spec, existing, [p.pid for p in procs] or [w.pid])
-        return f"{spec.display_name} is already running — brought to foreground (PID {w.pid})."
+        _STATE.record(spec, existing, [w.pid])
+        elapsed = round((time.perf_counter() - t0) * 1000.0, 1)
+        return {
+            "ok": True,
+            "app": spec.display_name,
+            "already_running": True,
+            "hwnd": w.hwnd,
+            "pid": w.pid,
+            "title": w.hosted_title or w.title or spec.display_name,
+            "elapsed_ms": elapsed,
+            "message": f"{spec.display_name} is already running — brought to foreground (PID {w.pid}, {elapsed:.0f}ms).",
+        }
 
     before_hwnds = {w.hwnd for w in existing}
     ok, method = _launch_spec(spec)
     if not ok:
-        return f"Failed to open {spec.display_name}: {method}"
+        web_fb = _lookup_official_website((raw_name or "").strip().lower()) or _lookup_official_website(spec.key)
+        if web_fb is not None:
+            wok, wdetail = open_website_in_chrome(
+                str(web_fb["url"]),
+                tuple(str(p) for p in web_fb.get("title_patterns", ())),
+                str(web_fb["display_name"]),
+            )
+            elapsed = round((time.perf_counter() - t0) * 1000.0, 1)
+            if wok:
+                return {
+                    "ok": True,
+                    "app": str(web_fb["display_name"]),
+                    "already_running": False,
+                    "elapsed_ms": elapsed,
+                    "message": f"{spec.display_name} desktop app is not installed — opened official website in Chrome: {wdetail}",
+                }
+        return {
+            "ok": False,
+            "app": spec.display_name,
+            "already_running": False,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "message": f"Failed to open {spec.display_name}: {method}",
+        }
 
-    # Verify launch via window/process polling
-    deadline = time.time() + timeout_s
+    # Fast adaptive HWND readiness polling (25ms initial -> 75ms after 2s) — ZERO arbitrary long sleeps!
+    deadline = time.perf_counter() + max(1.0, float(timeout_s))
+    fast_phase_until = time.perf_counter() + 2.0
     wins: list[WindowInfo] = []
-    while time.time() < deadline:
-        cur = find_app_windows(spec, include_invisible=False)
+    while time.perf_counter() < deadline:
+        cur = find_app_windows(spec, include_invisible=False, fast=True)
         new_wins = [w for w in cur if w.hwnd not in before_hwnds]
         if new_wins:
             wins = new_wins
             break
-        if cur and spec.app_type != "explorer":
+        if cur and not new_window and spec.app_type != "explorer":
             wins = cur
             break
-        time.sleep(0.25)
+        # Fast foreground-title or foreground-process check for PWAs / redirected / shortcut-launched apps
+        if _WIN and (spec.window_title_patterns or spec.process_names):
+            try:
+                fg_h = win32gui.GetForegroundWindow()
+                if fg_h and fg_h not in before_hwnds:
+                    fg_t = (win32gui.GetWindowText(fg_h) or "").strip()
+                    _, fg_pid = win32process.GetWindowThreadProcessId(fg_h)
+                    fg_pname, _, _ = _get_proc_info(fg_pid, include_exe=False)
+                    fg_pname_l = (fg_pname or "").lower()
+                    proc_hit = bool(spec.process_names and fg_pname_l in {p.lower() for p in spec.process_names})
+                    title_hit = bool(fg_t and spec.window_title_patterns and any(pat in fg_t.lower() for pat in spec.window_title_patterns))
+                    if (proc_hit or title_hit) and (fg_pname_l != "notepad.exe" or spec.key == "notepad"):
+                        fg_cls = (win32gui.GetClassName(fg_h) or "").strip()
+                        wins = [WindowInfo(
+                            hwnd=fg_h, pid=fg_pid, ppid=0, process_name=fg_pname, exe_path="",
+                            title=fg_t or spec.display_name, class_name=fg_cls, visible=True, minimized=False,
+                            maximized=bool(ctypes.windll.user32.IsZoomed(fg_h)), foreground=True,
+                            responding=True, rect=win32gui.GetWindowRect(fg_h),
+                        )]
+                        break
+            except Exception:
+                pass
+        time.sleep(0.025 if time.perf_counter() < fast_phase_until else 0.075)
 
-    procs = find_app_processes(spec)
     if wins:
-        _force_foreground(wins[0].hwnd)
-        _STATE.record(spec, wins, [p.pid for p in procs] or [wins[0].pid], launched=True)
-        return f"Opened {spec.display_name} (verified window: '{wins[0].title or spec.display_name}', PID {wins[0].pid})."
+        w0 = wins[0]
+        _force_foreground(w0.hwnd)
+        _STATE.record(spec, wins, [w0.pid], launched=True)
+        elapsed = round((time.perf_counter() - t0) * 1000.0, 1)
+        title_str = w0.hosted_title or w0.title or spec.display_name
+        return {
+            "ok": True,
+            "app": spec.display_name,
+            "already_running": False,
+            "hwnd": w0.hwnd,
+            "pid": w0.pid,
+            "title": title_str,
+            "elapsed_ms": elapsed,
+            "message": f"Opened {spec.display_name} (verified window: '{title_str}', PID {w0.pid}, {elapsed:.0f}ms).",
+        }
+
+    # Fallback: only scan psutil processes if NO visible window appeared within timeout
+    procs = find_app_processes(spec)
+    elapsed = round((time.perf_counter() - t0) * 1000.0, 1)
     if procs:
         _STATE.record(spec, [], [p.pid for p in procs], launched=True)
-        return f"Launched {spec.display_name} (running in background, PID {procs[0].pid})."
-    return f"Could not verify that {spec.display_name} opened (launch method: {method})."
+        return {
+            "ok": True,
+            "app": spec.display_name,
+            "already_running": False,
+            "hwnd": 0,
+            "pid": procs[0].pid,
+            "title": spec.display_name,
+            "elapsed_ms": elapsed,
+            "message": f"Launched {spec.display_name} (running in background, PID {procs[0].pid}, {elapsed:.0f}ms).",
+        }
+    return {
+        "ok": False,
+        "app": spec.display_name,
+        "already_running": False,
+        "elapsed_ms": elapsed,
+        "message": f"Could not verify that {spec.display_name} opened (launch method: {method}, {elapsed:.0f}ms).",
+    }
+
+
+def open_application(
+    raw_name: str,
+    focus_if_running: bool = True,
+    timeout_s: float = 8.0,
+    new_window: bool = False,
+) -> str:
+    """Open an app or official website, verify readiness immediately, and record PID/HWND."""
+    res = open_application_structured(
+        raw_name,
+        focus_if_running=focus_if_running,
+        timeout_s=timeout_s,
+        new_window=new_window,
+    )
+    return str(res.get("message") or f"Opened {raw_name}.")
 
 
 def close_application(raw_name: str, force: bool = False, discard_unsaved: bool = False,
@@ -1381,6 +1854,11 @@ def close_application(raw_name: str, force: bool = False, discard_unsaved: bool 
 
     # Chrome browser: close top-level browser windows gracefully first (multi-window safe)
     if spec.close_strategy == "browser_window":
+        # For "chrome", target regular browser windows first (or all matching windows if only PWA exists)
+        if spec.key == "chrome":
+            reg_chrome = [w for w in windows if _is_regular_chrome_window(w)]
+            if reg_chrome:
+                windows = reg_chrome
         target_hwnds = [w.hwnd for w in windows]
         for hwnd in target_hwnds:
             try:
@@ -1389,16 +1867,22 @@ def close_application(raw_name: str, force: bool = False, discard_unsaved: bool 
                 pass
         deadline = time.time() + timeout_s
         while time.time() < deadline:
-            rem_w = find_app_windows(spec, include_invisible=False)
+            all_targets_gone = bool(target_hwnds) and all(
+                (not win32gui.IsWindow(h)) or (not win32gui.IsWindowVisible(h))
+                for h in target_hwnds
+            )
+            if all_targets_gone:
+                _STATE.clear_running(spec.key)
+                return f"Closed {spec.display_name} ({len(target_hwnds)} window(s) closed and verified)."
+            rem_w = find_app_windows(spec, include_invisible=False, fast=True)
             if not rem_w:
                 _STATE.clear_running(spec.key)
                 return f"Closed {spec.display_name} ({len(target_hwnds)} window(s) closed and verified)."
-            time.sleep(0.2)
+            time.sleep(0.08)
         if force:
-            # Only terminate chrome.exe PIDs whose windows match target (never unrelated profiles if avoidable)
             killed = _terminate_app_procs(procs, spec)
-            time.sleep(0.4)
-            rem_w = find_app_windows(spec, include_invisible=False)
+            time.sleep(0.35)
+            rem_w = find_app_windows(spec, include_invisible=False, fast=True)
             if not rem_w:
                 _STATE.clear_running(spec.key)
                 return f"Force-closed {spec.display_name} ({killed} process(es) stopped)."
@@ -1582,9 +2066,29 @@ def window_action(raw_name: str, op: str) -> str:
 
 
 # ── Official Websites & Native Chrome Tab Controller ──────────────────────────
-def open_website_in_chrome(url: str, title_patterns: tuple[str, ...] = (),
-                           display_name: str = "") -> tuple[bool, str]:
-    """Open an official website URL directly in real Google Chrome and verify tab/window."""
+def _is_regular_chrome_window(w: WindowInfo) -> bool:
+    """True for a normal multi-tab Google Chrome browser window (NOT a standalone Chrome PWA like 'YouTube')."""
+    if (w.process_name or "").lower() != "chrome.exe":
+        return False
+    if (w.class_name or "").lower() != "chrome_widgetwin_1":
+        return False
+    tl = (w.title or "").strip().lower()
+    return (" - google chrome" in tl) or (tl == "google chrome")
+
+
+def open_website_in_chrome(
+    url: str,
+    title_patterns: tuple[str, ...] = (),
+    display_name: str = "",
+    *,
+    new_tab: bool = False,
+) -> tuple[bool, str]:
+    """PHASE 9 & Phase 5: Open a website strictly in a REAL Google Chrome browser window (never hijacking a standalone PWA!).
+    - When a regular Chrome window is ALREADY running and `new_tab=False` (DEFAULT):
+      1) If a tab matching `title_patterns` is already open, switch to that existing tab.
+      2) Otherwise REUSE the current active Chrome tab via Ctrl+L -> exact URL -> Enter (ZERO unwanted new tabs!).
+    - Only opens a new tab when `new_tab=True` (explicit user request).
+    - Never uses os.startfile(url) when Chrome exists (prevents Edge/MSN redirects)."""
     url = (url or "").strip()
     if not url:
         return False, "No URL provided."
@@ -1593,17 +2097,75 @@ def open_website_in_chrome(url: str, title_patterns: tuple[str, ...] = (),
     label = display_name or url
     chrome_spec = _SPECS_BY_KEY["chrome"]
     chrome_exe = _resolve_spec_exe(chrome_spec)
-    if not chrome_exe:
-        # Fallback to default browser if Chrome isn't installed
+    pats = tuple(p.lower() for p in (title_patterns or ()))
+
+    # Strictly match REGULAR Google Chrome browser windows (never confuse standalone YouTube PWA with Chrome!)
+    existing_wins = [
+        w for w in (find_app_windows(chrome_spec, include_invisible=False, fast=True) if _WIN else [])
+        if _is_regular_chrome_window(w)
+    ]
+    if _WIN and existing_wins:
+        target_w = next((w for w in existing_wins if w.foreground), existing_wins[0])
+        hwnd = target_w.hwnd
+        if target_w.minimized:
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        _force_foreground(hwnd)
+        time.sleep(0.06)
+
+        # If reusing existing tabs and a tab already matches this site, select it directly!
+        if not new_tab and pats:
+            for w in existing_wins:
+                if any(p in (w.title or "").lower() for p in pats):
+                    _force_foreground(w.hwnd)
+                    _STATE.record(chrome_spec, existing_wins, [], launched=False, url=url)
+                    return True, f"Switched to existing {label} tab in Chrome ('{w.title}')."
+                tabs = _get_chrome_tabs_uia(w.hwnd)
+                for t in tabs:
+                    if any(p in t["title"].lower() for p in pats):
+                        try:
+                            _force_foreground(w.hwnd)
+                            t["item"].select()
+                            time.sleep(0.08)
+                            _STATE.record(chrome_spec, existing_wins, [], launched=False, url=url)
+                            return True, f"Switched to existing {label} tab in Chrome ('{t['title']}')."
+                        except Exception:
+                            pass
+
+        # Reuse current tab (Ctrl+L) OR open new tab ONLY if explicitly requested (Ctrl+T -> Ctrl+L)!
+        if new_tab:
+            _send_hotkey_vk([win32con.VK_CONTROL], ord("T"))
+            time.sleep(0.12)
+        _send_hotkey_vk([win32con.VK_CONTROL], ord("L"))
+        time.sleep(0.06)
         try:
-            os.startfile(url)
-            return True, f"Opened {label} in default browser (Chrome executable not found): {url}"
-        except Exception as e:
-            return False, str(e)
+            from actions._whatsapp_driver import enter_unicode_text
+            enter_unicode_text(url, method="clipboard_ctrl_v")
+        except Exception:
+            import pyperclip
+            pyperclip.copy(url)
+            _send_hotkey_vk([win32con.VK_CONTROL], ord("V"))
+        time.sleep(0.05)
+        _send_hotkey_vk([], win32con.VK_RETURN)
+
+        deadline = time.time() + 5.5
+        matched_title = ""
+        while time.time() < deadline:
+            cur_t = win32gui.GetWindowText(hwnd) or ""
+            if pats and any(p in cur_t.lower() for p in pats):
+                matched_title = cur_t
+                break
+            time.sleep(0.06)
+        final_title = matched_title or (win32gui.GetWindowText(hwnd) or "")
+        _STATE.record(chrome_spec, existing_wins, [], launched=False, url=url)
+        tab_mode = "new tab" if new_tab else "current tab"
+        return True, f"Navigated to {label} in Chrome ({tab_mode}, title: '{final_title}')."
+
+    if not chrome_exe:
+        return False, f"Google Chrome executable not found to open {label}."
 
     try:
         subprocess.Popen(
-            [chrome_exe, url],
+            [chrome_exe, "--new-window", url],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
@@ -1611,13 +2173,12 @@ def open_website_in_chrome(url: str, title_patterns: tuple[str, ...] = (),
     except Exception as e:
         return False, str(e)
 
-    # Poll Chrome window titles for page load verification
-    pats = tuple(p.lower() for p in (title_patterns or ()))
+    # Poll REGULAR Chrome window titles for page load verification
     deadline = time.time() + 10.0
     matched_title = ""
     chrome_hwnd = 0
     while time.time() < deadline:
-        wins = find_app_windows(chrome_spec, include_invisible=False)
+        wins = [w for w in find_app_windows(chrome_spec, include_invisible=False, fast=True) if _is_regular_chrome_window(w)]
         if wins:
             chrome_hwnd = wins[0].hwnd
             for w in wins:
@@ -1628,7 +2189,7 @@ def open_website_in_chrome(url: str, title_patterns: tuple[str, ...] = (),
                     break
             if matched_title:
                 break
-        time.sleep(0.35)
+        time.sleep(0.08)
 
     if chrome_hwnd:
         _force_foreground(chrome_hwnd)
@@ -1636,7 +2197,7 @@ def open_website_in_chrome(url: str, title_patterns: tuple[str, ...] = (),
     if matched_title:
         return True, f"Opened {label} in Chrome (verified tab: '{matched_title}')."
     if chrome_hwnd:
-        return True, f"Opened {label} ({url}) in Chrome (page still loading)."
+        return True, f"Opened {label} ({url}) in Chrome (page loading)."
     return False, f"Launched Chrome for {url}, but could not verify the Chrome window."
 
 
@@ -1679,8 +2240,11 @@ def chrome_tab_action(
         return "Native Chrome tab management is Windows-only."
 
     chrome_spec = _SPECS_BY_KEY["chrome"]
-    wins = find_app_windows(chrome_spec, include_invisible=False)
+    all_chrome_wins = find_app_windows(chrome_spec, include_invisible=False, fast=True)
+    reg_wins = [w for w in all_chrome_wins if _is_regular_chrome_window(w)]
     act = (action or "").lower().strip()
+    # Prefer regular multi-tab Chrome windows for tab operations; allow PWA fallback only for close_website/close_tab
+    wins = reg_wins if (reg_wins or act not in ("close_website", "close_tab")) else all_chrome_wins
 
     if act == "close_chrome":
         return close_application("chrome", force=False)
@@ -1695,7 +2259,6 @@ def chrome_tab_action(
     # Pick requested HWND, or foreground Chrome window, or most recent
     target = next((w for w in wins if window_hwnd and w.hwnd == window_hwnd), wins[0])
     if len(wins) > 1 and act == "close_all_tabs" and not window_hwnd:
-        # Target the foreground/top-most Chrome window only so we don't wipe other profiles unexpectedly
         fg_chrome = [w for w in wins if w.foreground]
         if fg_chrome:
             target = fg_chrome[0]
@@ -1705,63 +2268,95 @@ def chrome_tab_action(
 
     if act == "new_tab":
         if url:
-            ok, msg = open_website_in_chrome(url, title_patterns, display_name=website_name or url)
+            ok, msg = open_website_in_chrome(url, title_patterns, display_name=website_name or url, new_tab=True)
             return msg if ok else f"Failed to open tab: {msg}"
         _send_hotkey_vk([win32con.VK_CONTROL], ord("T"))
         return "Opened a new tab in Chrome."
 
     if act == "close_tab":
         tabs_before = _get_chrome_tabs_uia(hwnd)
+        title_before = win32gui.GetWindowText(hwnd) or ""
         _send_hotkey_vk([win32con.VK_CONTROL], ord("W"))
-        time.sleep(0.35)
-        still_open = win32gui.IsWindow(hwnd)
-        if not still_open:
-            return "Closed the last Chrome tab (Chrome window closed)."
+        # Adaptive polling up to 1.2s (returns in ~80-150ms when instant; prevents false failure when Chrome
+        # takes 300-700ms to finish destroying the window after closing its last tab!)
+        deadline_ct = time.perf_counter() + 1.20
+        while time.perf_counter() < deadline_ct:
+            time.sleep(0.06)
+            if (not win32gui.IsWindow(hwnd)) or (not win32gui.IsWindowVisible(hwnd)):
+                return f"Closed tab '{title_before}' (Chrome window closed and verified)."
+            title_after = win32gui.GetWindowText(hwnd) or ""
+            if title_after and title_after != title_before:
+                return f"Closed tab '{title_before}' (active tab is now '{title_after}')."
+            if tabs_before:
+                tabs_after = _get_chrome_tabs_uia(hwnd)
+                if len(tabs_after) < len(tabs_before):
+                    return f"Closed current Chrome tab ('{title_before}') — {len(tabs_after)} tab(s) remaining open."
+        # Final check right at deadline
+        if (not win32gui.IsWindow(hwnd)) or (not win32gui.IsWindowVisible(hwnd)):
+            return f"Closed tab '{title_before}' (Chrome window closed and verified)."
         tabs_after = _get_chrome_tabs_uia(hwnd)
         if tabs_before and len(tabs_after) < len(tabs_before):
-            return f"Closed current Chrome tab ({len(tabs_after)} tab(s) remaining)."
-        return "Sent close-tab command to Chrome."
+            return f"Closed current Chrome tab ('{title_before}') — {len(tabs_after)} tab(s) remaining open."
+        title_after = win32gui.GetWindowText(hwnd) or ""
+        if title_after != title_before:
+            return f"Closed tab '{title_before}' (active tab is now '{title_after}')."
+        return "Could not verify that the Chrome tab closed."
 
     if act == "close_website":
         pats = tuple(p.lower() for p in (title_patterns or ((website_name.lower(),) if website_name else ())))
         if not pats:
             return "No website name specified to close."
-        for w in wins:
-            tabs = _get_chrome_tabs_uia(w.hwnd)
-            for t in tabs:
+        # 1. Check regular Chrome tabs first (closes ONLY the matching tab, preserving all other tabs!)
+        for w in reg_wins:
+            tabs_before = _get_chrome_tabs_uia(w.hwnd)
+            for t in tabs_before:
                 if any(p in t["title"].lower() for p in pats):
                     try:
+                        closed_title = t["title"]
                         if t["close_btn"] is not None:
                             t["close_btn"].click_input()
                         else:
                             _force_foreground(w.hwnd)
                             t["item"].select()
-                            time.sleep(0.1)
+                            time.sleep(0.06)
                             _send_hotkey_vk([win32con.VK_CONTROL], ord("W"))
-                        time.sleep(0.3)
-                        return f"Closed '{t['title']}' tab in Chrome."
+                        time.sleep(0.18)
+                        if not win32gui.IsWindow(w.hwnd):
+                            return f"Closed '{closed_title}' tab in Chrome (last tab in window)."
+                        tabs_after = _get_chrome_tabs_uia(w.hwnd)
+                        if len(tabs_after) < len(tabs_before):
+                            return f"Closed '{closed_title}' tab in Chrome ({len(tabs_after)} other tab(s) kept open)."
+                        return f"Closed '{closed_title}' tab in Chrome."
                     except Exception:
                         pass
-            # Fallback: window title itself matches active tab
             if any(p in (w.title or "").lower() for p in pats):
                 _force_foreground(w.hwnd)
                 _send_hotkey_vk([win32con.VK_CONTROL], ord("W"))
-                return f"Closed active '{website_name or pats[0]}' tab in Chrome."
+                time.sleep(0.18)
+                rem = len(_get_chrome_tabs_uia(w.hwnd)) if win32gui.IsWindow(w.hwnd) else 0
+                return f"Closed active '{website_name or pats[0]}' tab in Chrome ({rem} tab(s) remaining)."
+        # 2. Fallback: standalone PWA window matching website name (e.g. YouTube PWA)
+        for w in all_chrome_wins:
+            if not _is_regular_chrome_window(w) and any(p in (w.title or "").lower() for p in pats):
+                win32gui.PostMessage(w.hwnd, win32con.WM_CLOSE, 0, 0)
+                time.sleep(0.20)
+                if not win32gui.IsWindow(w.hwnd):
+                    return f"Closed standalone {website_name or w.title} app window."
         return f"No open Chrome tab matching '{website_name or pats[0]}' was found."
 
     if act == "close_all_tabs":
-        # Close all tabs cleanly via Chrome's own UIA tab close buttons or graceful WM_CLOSE on that window
+        # Close all tabs in the active regular Chrome window cleanly (leaves other Chrome windows untouched!)
         before_title = target.title
         tab_count = len(_get_chrome_tabs_uia(hwnd))
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-        deadline = time.time() + 5.0
+        deadline = time.time() + 4.0
         while time.time() < deadline:
             if not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
-                rem = len(find_app_windows(chrome_spec, include_invisible=False))
+                rem = len([w for w in find_app_windows(chrome_spec, include_invisible=False, fast=True) if _is_regular_chrome_window(w)])
                 extra = f" ({rem} other Chrome window(s) left untouched.)" if rem else ""
                 info = f"{tab_count} tab(s)" if tab_count else f"'{before_title}'"
-                return f"Closed all tabs in the Chrome window ({info}) and verified window closed.{extra}"
-            time.sleep(0.2)
+                return f"Closed all tabs in the active Chrome window ({info}) and verified window closed.{extra}"
+            time.sleep(0.08)
         return "Requested closing all Chrome tabs, but the window is still open."
 
     if act == "next_tab":

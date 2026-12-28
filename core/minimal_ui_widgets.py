@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -42,6 +43,7 @@ from PyQt6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QPolygonF,
     QRadialGradient,
 )
@@ -685,6 +687,12 @@ class _AccordionHeader(QPushButton):
             p.drawEllipse(QPointF(ix, cy), 7.2, 7.2)
             p.drawLine(QLineF(ix, cy, ix, cy - 4.0))
             p.drawLine(QLineF(ix, cy, ix + 3.4, cy + 1.8))
+        elif self._icon_kind == "gmail":
+            p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 45)))
+            p.setPen(QPen(ic, 1.65, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawRoundedRect(QRectF(ix - 7.8, cy - 5.4, 15.6, 10.8), 2.4, 2.4)
+            p.drawLine(QLineF(ix - 7.2, cy - 4.6, ix, cy + 0.8))
+            p.drawLine(QLineF(ix + 7.2, cy - 4.6, ix, cy + 0.8))
 
         # Section title
         p.setPen(QPen(QColor(th["text"]), 1))
@@ -703,47 +711,58 @@ class _AccordionHeader(QPushButton):
         p.end()
 
 
-# ── Custom Mini Avatar Badge for Activity Log Messages (IMAGE 2 style!) ───────
+# ── Activity Log Profile Icon (Phase 1.1 STRICT: You = plain 'YOU' text ONLY; Ultron = exact original central Kawaii character!) ──
+
+_ULTRON_ICON_PIXMAP_CACHE: Optional[QPixmap] = None
+
+
+def _get_ultron_character_pixmap() -> Optional[QPixmap]:
+    """Load and cache the EXACT original central 3D Kawaii character asset PNG (zero redrawing)."""
+    global _ULTRON_ICON_PIXMAP_CACHE
+    if _ULTRON_ICON_PIXMAP_CACHE is not None and not _ULTRON_ICON_PIXMAP_CACHE.isNull():
+        return _ULTRON_ICON_PIXMAP_CACHE
+    try:
+        from core.kawaii_gl_renderer import ensure_ultron_profile_icon
+        icon_path = ensure_ultron_profile_icon(size=160)
+        if icon_path is not None and icon_path.exists():
+            pm = QPixmap(str(icon_path))
+            if not pm.isNull():
+                _ULTRON_ICON_PIXMAP_CACHE = pm
+                return pm
+    except Exception as e:
+        print(f"[ActivityLog] Character icon load warning: {e}")
+    return None
+
 
 class _MsgAvatarBadge(QWidget):
-    """Cute mini Kawaii cube badge for User messages, glowing 4-point star badge for Assistant."""
+    """Activity Log profile icon for Ultron & attachments ONLY (You rows display plain text 'YOU' with NO icon!)."""
 
-    def __init__(self, role: str, parent=None):
+    def __init__(self, role: str, theme: str = "dark", parent=None):
         super().__init__(parent)
         self._role = role
+        self._theme = theme
         self.setFixedSize(28, 28)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
         if not p.isActive():
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        r = QRectF(1.5, 1.5, 25.0, 25.0)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+
         if self._role == "user":
-            # Cute mini lavender Kawaii cube badge matching IMAGE 2!
-            g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
-            g.setColorAt(0.0, QColor("#C4B5FD"))
-            g.setColorAt(0.55, QColor("#A78BFA"))
-            g.setColorAt(1.0, QColor("#E879F9"))
-            p.setBrush(QBrush(g))
-            p.setPen(QPen(QColor(255, 255, 255, 145), 1.0))
-            p.drawRoundedRect(r, 7.5, 7.5)
-            # Tiny glossy eyes & cute smile
-            p.setBrush(QBrush(QColor("#1E1B4B")))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(QPointF(9.5, 14.5), 2.3, 2.5)
-            p.drawEllipse(QPointF(18.5, 14.5), 2.3, 2.5)
-            p.setBrush(QBrush(QColor("#FFFFFF")))
-            p.drawEllipse(QPointF(8.9, 13.7), 0.9, 0.9)
-            p.drawEllipse(QPointF(17.9, 13.7), 0.9, 0.9)
-            p.setBrush(QBrush(QColor(244, 114, 182, 165)))
-            p.drawEllipse(QPointF(7.2, 17.5), 2.0, 1.1)
-            p.drawEllipse(QPointF(20.8, 17.5), 2.0, 1.1)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#1E1B4B"), 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            p.drawArc(QRectF(11.8, 15.2, 4.4, 3.6), 200 * 16, 140 * 16)
+            # Safety guard: User rows never render an image/avatar/icon; plain text 'YOU' only.
+            p.setPen(QPen(QColor(th["user_name"]), 1))
+            p.setFont(_ui_font(8, bold=True))
+            p.drawText(QRectF(0.0, 0.0, 28.0, 28.0), Qt.AlignmentFlag.AlignCenter, "YOU")
         elif self._role == "file":
+            r = QRectF(1.5, 1.5, 25.0, 25.0)
             g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
             g.setColorAt(0.0, QColor("#0EA5E9"))
             g.setColorAt(1.0, QColor("#6366F1"))
@@ -753,28 +772,21 @@ class _MsgAvatarBadge(QWidget):
             p.setPen(QPen(QColor("#FFFFFF"), 1.6))
             p.drawRoundedRect(QRectF(9.0, 7.5, 10.0, 13.0), 2.0, 2.0)
         else:
-            # Glowing 4-point sparkle star badge for AI Assistant matching IMAGE 2!
-            g = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
-            g.setColorAt(0.0, QColor("#1E1B4B"))
-            g.setColorAt(1.0, QColor("#4C1D95"))
-            p.setBrush(QBrush(g))
-            p.setPen(QPen(QColor("#8B5CF6"), 1.2))
-            p.drawRoundedRect(r, 7.5, 7.5)
-            # 4-point diamond star
-            cx, cy = 14.0, 14.0
-            star = QPainterPath()
-            star.moveTo(cx, cy - 7.5)
-            star.quadTo(cx + 0.8, cy - 0.8, cx + 7.5, cy)
-            star.quadTo(cx + 0.8, cy + 0.8, cx, cy + 7.5)
-            star.quadTo(cx - 0.8, cy + 0.8, cx - 7.5, cy)
-            star.quadTo(cx - 0.8, cy - 0.8, cx, cy - 7.5)
-            sg = QRadialGradient(cx, cy, 7.5)
-            sg.setColorAt(0.0, QColor("#FFFFFF"))
-            sg.setColorAt(0.55, QColor("#E0F2FE"))
-            sg.setColorAt(1.0, QColor("#C084FC"))
-            p.setBrush(QBrush(sg))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawPath(star)
+            # STRICT PHASE 1.1: Exact original central pink Kawaii character image (NO Star icon!)
+            pm = _get_ultron_character_pixmap()
+            if pm is not None and not pm.isNull():
+                scaled = pm.scaled(
+                    26, 26,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                ox = (28.0 - scaled.width()) * 0.5
+                oy = (28.0 - scaled.height()) * 0.5
+                p.drawPixmap(QPointF(ox, oy), scaled)
+            else:
+                p.setPen(QPen(QColor(th["ai_name"]), 1))
+                p.setFont(_ui_font(9, bold=True))
+                p.drawText(QRectF(0.0, 0.0, 28.0, 28.0), Qt.AlignmentFlag.AlignCenter, "AI")
         p.end()
 
 
@@ -1140,12 +1152,16 @@ class ActivityLogCollapsedTab(QPushButton):
 
 
 class _MessageRowWidget(QWidget):
-    """Single real conversation turn styled identically to IMAGE 2's Activity Log rows."""
+    """Single real conversation turn inside Activity Log.
+    - User ('user')       : ONLY plain text 'YOU' (NO icon, NO image, NO avatar, NO logo) + message beside it.
+    - Ultron ('assistant'): Original central pink Kawaii character image + 'Ultron' + message.
+    """
 
     def __init__(self, role: str, sender: str, text: str, timestamp: str, theme: str = "dark", parent=None):
         super().__init__(parent)
         self._role = role
         self._theme = theme
+        self._badge: Optional[_MsgAvatarBadge] = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
 
@@ -1154,39 +1170,81 @@ class _MessageRowWidget(QWidget):
         lay.setSpacing(10)
         lay.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        badge = _MsgAvatarBadge(role, self)
-        lay.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+        if role == "user":
+            # STRICT PHASE 1.1: Plain text 'YOU' ONLY — zero icon, image, avatar, logo, or box!
+            self._name_lbl = QLabel("YOU")
+            self._name_lbl.setFont(_ui_font(9, bold=True))
+            self._name_lbl.setFixedWidth(32)
+            self._name_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self._name_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            lay.addWidget(self._name_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
-        content = QVBoxLayout()
-        content.setContentsMargins(0, 0, 0, 0)
-        content.setSpacing(2)
+            content = QVBoxLayout()
+            content.setContentsMargins(0, 0, 0, 0)
+            content.setSpacing(2)
 
-        hdr = QHBoxLayout()
-        hdr.setContentsMargins(0, 0, 0, 0)
-        hdr.setSpacing(6)
-        self._name_lbl = QLabel(sender)
-        self._name_lbl.setFont(_ui_font(9, bold=True))
-        self._name_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        hdr.addWidget(self._name_lbl)
-        hdr.addStretch()
-        self._ts_lbl = QLabel(timestamp)
-        self._ts_lbl.setFont(_ui_font(8))
-        self._ts_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        hdr.addWidget(self._ts_lbl)
-        content.addLayout(hdr)
+            top_row = QHBoxLayout()
+            top_row.setContentsMargins(0, 0, 0, 0)
+            top_row.setSpacing(6)
+            self._body_lbl = QLabel(text)
+            self._body_lbl.setFont(_ui_font(9))
+            self._body_lbl.setWordWrap(True)
+            self._body_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self._body_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            top_row.addWidget(self._body_lbl, stretch=1)
 
-        self._body_lbl = QLabel(text)
-        self._body_lbl.setFont(_ui_font(9))
-        self._body_lbl.setWordWrap(True)
-        self._body_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self._body_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        content.addWidget(self._body_lbl)
+            self._ts_lbl = QLabel(timestamp)
+            self._ts_lbl.setFont(_ui_font(8))
+            self._ts_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            self._ts_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            top_row.addWidget(self._ts_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
-        lay.addLayout(content, stretch=1)
+            content.addLayout(top_row)
+            lay.addLayout(content, stretch=1)
+        else:
+            # Ultron = exact original pink Kawaii character image (no Star icon!)
+            self._badge = _MsgAvatarBadge(role, theme=theme, parent=self)
+            lay.addWidget(self._badge, 0, Qt.AlignmentFlag.AlignTop)
+
+            content = QVBoxLayout()
+            content.setContentsMargins(0, 0, 0, 0)
+            content.setSpacing(2)
+
+            hdr = QHBoxLayout()
+            hdr.setContentsMargins(0, 0, 0, 0)
+            hdr.setSpacing(6)
+            self._name_lbl = QLabel(sender)
+            self._name_lbl.setFont(_ui_font(9, bold=True))
+            self._name_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            hdr.addWidget(self._name_lbl)
+            hdr.addStretch()
+            self._ts_lbl = QLabel(timestamp)
+            self._ts_lbl.setFont(_ui_font(8))
+            self._ts_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            hdr.addWidget(self._ts_lbl)
+            content.addLayout(hdr)
+
+            self._body_lbl = QLabel(text)
+            self._body_lbl.setFont(_ui_font(9))
+            self._body_lbl.setWordWrap(True)
+            self._body_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self._body_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            content.addWidget(self._body_lbl)
+
+            lay.addLayout(content, stretch=1)
+
         self.set_theme(theme)
+
+    def set_text(self, text: str) -> None:
+        self._body_lbl.setText(text)
+
+    def get_text(self) -> str:
+        return self._body_lbl.text()
 
     def set_theme(self, theme: str) -> None:
         self._theme = theme
+        if self._badge is not None:
+            self._badge.set_theme(theme)
         th = GLASS_THEMES.get(theme, GLASS_THEMES["dark"])
         name_c = th["user_name"] if self._role == "user" else (th["accent_cyan"] if self._role == "assistant" else th["accent_violet"])
         self._name_lbl.setStyleSheet(f"color: {name_c}; background: transparent;")
@@ -1200,6 +1258,7 @@ class GlassActivityLogPanel(QWidget):
     minimize_requested = pyqtSignal()
     history_changed = pyqtSignal(int)
     _log_sig = pyqtSignal(str)
+    _live_sig = pyqtSignal(str, str, bool)
 
     def __init__(self, assistant_name: str = "Ultron", theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -1207,7 +1266,10 @@ class GlassActivityLogPanel(QWidget):
         self._ai_name_lc = self._assistant_name.lower()
         self._theme = theme
         self._rows: list[_MessageRowWidget] = []
+        self._live_rows: dict[str, _MessageRowWidget] = {}
         self._max_rows = 160
+        self._user_scrolled_up = False
+        self._unread_new = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         root = QVBoxLayout(self)
@@ -1265,7 +1327,20 @@ class GlassActivityLogPanel(QWidget):
         self._scroll.setWidget(self._list_host)
         root.addWidget(self._scroll, stretch=1)
 
+        self._jump_latest_btn = QPushButton("↓ Latest messages", self)
+        self._jump_latest_btn.setFixedHeight(26)
+        self._jump_latest_btn.setFont(_ui_font(8, bold=True))
+        self._jump_latest_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._jump_latest_btn.setVisible(False)
+        self._jump_latest_btn.clicked.connect(self._jump_to_latest)
+        root.addWidget(self._jump_latest_btn)
+
+        sb = self._scroll.verticalScrollBar()
+        if sb is not None:
+            sb.valueChanged.connect(self._on_scroll_changed)
+
         self._log_sig.connect(self._on_log_text)
+        self._live_sig.connect(self._on_live_message)
         self._apply_theme_styles()
         self.reload_persisted_history()
 
@@ -1314,6 +1389,18 @@ class GlassActivityLogPanel(QWidget):
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
         """)
+        if hasattr(self, "_jump_latest_btn"):
+            bg_j = "rgba(124,58,237,0.88)" if th["is_light"] == "1" else "rgba(99,102,241,0.85)"
+            self._jump_latest_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: {bg_j};
+                    color: #FFFFFF;
+                    border: 1px solid {th['border_l']};
+                    border-radius: 13px;
+                    padding: 2px 12px;
+                }}
+                QPushButton:hover {{ background: #7C3AED; }}
+            """)
 
     def reload_persisted_history(self) -> None:
         """Load actual persisted messages from memory/conversation_history.json."""
@@ -1343,14 +1430,82 @@ class GlassActivityLogPanel(QWidget):
         self.history_changed.emit(0)
 
     def _clear_ui_rows(self) -> None:
+        self._live_rows.clear()
         for r in self._rows:
             r.hide()
             self._list_lay.removeWidget(r)
             r.deleteLater()
         self._rows.clear()
         self._empty_lbl.setVisible(True)
+        self._unread_new = 0
+        self._user_scrolled_up = False
+        if hasattr(self, "_jump_latest_btn"):
+            self._jump_latest_btn.setVisible(False)
 
-    # Compatibility API matching legacy LogWidget.append_log()
+    def _on_scroll_changed(self, value: int) -> None:
+        sb = self._scroll.verticalScrollBar()
+        if sb is None:
+            return
+        at_bottom = (sb.maximum() - value) <= 24
+        self._user_scrolled_up = not at_bottom
+        if at_bottom:
+            self._unread_new = 0
+            self._jump_latest_btn.setVisible(False)
+
+    def _jump_to_latest(self) -> None:
+        self._user_scrolled_up = False
+        self._unread_new = 0
+        self._jump_latest_btn.setVisible(False)
+        self._scroll_to_bottom(force=True)
+
+    def update_live_message(self, role: str, text: str, final: bool = False) -> None:
+        """Thread-safe real-time progressive Activity Log streaming for 'user' or 'assistant'."""
+        self._live_sig.emit(str(role or "assistant"), str(text or ""), bool(final))
+
+    def _on_live_message(self, role: str, text: str, final: bool) -> None:
+        clean = (text or "").strip()
+        r = "user" if role == "user" else "assistant"
+        sender = "YOU" if r == "user" else self._assistant_name
+
+        if not clean:
+            if final and r in self._live_rows:
+                row = self._live_rows.pop(r)
+                if not row.get_text().strip():
+                    row.hide()
+                    self._list_lay.removeWidget(row)
+                    if row in self._rows:
+                        self._rows.remove(row)
+                    row.deleteLater()
+            return
+
+        dt = datetime.now()
+        hr = dt.hour % 12 or 12
+        ts_str = f"{hr}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+        live_row = self._live_rows.get(r)
+        if live_row is not None and live_row in self._rows:
+            live_row.set_text(clean)
+        else:
+            live_row = self._insert_row(r, sender, clean, ts_str)
+            self._live_rows[r] = live_row
+
+        if final:
+            self._live_rows.pop(r, None)
+            try:
+                from memory.conversation_history import append_message
+                append_message(r, sender, clean)
+            except Exception:
+                pass
+            self.history_changed.emit(len(self._rows))
+
+        if self._user_scrolled_up:
+            if final:
+                self._unread_new += 1
+                self._jump_latest_btn.setText(f"↓ {self._unread_new} new message{'s' if self._unread_new != 1 else ''}")
+                self._jump_latest_btn.setVisible(True)
+        else:
+            self._scroll_to_bottom()
+
     def append_log(self, text: str) -> None:
         self._log_sig.emit(str(text))
 
@@ -1362,13 +1517,13 @@ class GlassActivityLogPanel(QWidget):
         ai_pfx = f"{self._ai_name_lc}:"
 
         role: Optional[str] = None
-        sender = "You"
+        sender = "YOU"
         body = s
 
         if sl.startswith("🎤 you:"):
-            role, sender, body = "user", "You", s.split(":", 1)[1].strip()
+            role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith("you:"):
-            role, sender, body = "user", "You", s.split(":", 1)[1].strip()
+            role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith(ai_pfx):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
         elif sl.startswith("ultron:") or sl.startswith("jarvis:"):
@@ -1376,11 +1531,8 @@ class GlassActivityLogPanel(QWidget):
         elif sl.startswith("file:"):
             role, sender, body = "file", "Attachment", s.split(":", 1)[1].strip()
         elif sl.startswith("sys:"):
-            # Keep Activity Log clean and focused on real conversation history;
-            # skip noisy internal status telemetry lines (e.g. [Kawaii Action], Microphone active).
             return
         else:
-            # Skip unprefixed system diagnostics unless clearly an error alert
             if "error" not in sl and "failed" not in sl:
                 return
             role, sender, body = "assistant", self._assistant_name, s
@@ -1388,13 +1540,16 @@ class GlassActivityLogPanel(QWidget):
         if not body:
             return
 
-        # Persist real message and format timestamp
+        if role in self._live_rows and self._live_rows[role] in self._rows:
+            self._on_live_message(role, body, final=True)
+            return
+
         ts_str = ""
         try:
             from memory.conversation_history import append_message
             entry = append_message(role, sender, body)
             if entry is None:
-                return  # deduplicated duplicate within 2s
+                return
             ts_str = entry.get("timestamp", "")
         except Exception:
             dt = datetime.now()
@@ -1402,27 +1557,39 @@ class GlassActivityLogPanel(QWidget):
             ts_str = f"{hr}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
 
         self._insert_row(role, sender, body, ts_str)
-        self._scroll_to_bottom()
+        if self._user_scrolled_up:
+            self._unread_new += 1
+            self._jump_latest_btn.setText(f"↓ {self._unread_new} new message{'s' if self._unread_new != 1 else ''}")
+            self._jump_latest_btn.setVisible(True)
+        else:
+            self._scroll_to_bottom()
         self.history_changed.emit(len(self._rows))
 
-    def _insert_row(self, role: str, sender: str, text: str, timestamp: str) -> None:
+    def _insert_row(self, role: str, sender: str, text: str, timestamp: str) -> _MessageRowWidget:
         self._empty_lbl.setVisible(False)
         row = _MessageRowWidget(role, sender, text, timestamp, theme=self._theme, parent=self._list_host)
-        # Insert just above the bottom stretch item
         idx = max(0, self._list_lay.count() - 1)
         self._list_lay.insertWidget(idx, row)
         self._rows.append(row)
         while len(self._rows) > self._max_rows:
             old = self._rows.pop(0)
+            for k, v in list(self._live_rows.items()):
+                if v is old:
+                    self._live_rows.pop(k, None)
             old.hide()
             self._list_lay.removeWidget(old)
             old.deleteLater()
+        return row
 
-    def _scroll_to_bottom(self) -> None:
+    def _scroll_to_bottom(self, force: bool = False) -> None:
+        if self._user_scrolled_up and not force:
+            return
+
         def _do():
             sb = self._scroll.verticalScrollBar()
-            if sb is not None:
+            if sb is not None and (force or not self._user_scrolled_up):
                 sb.setValue(sb.maximum())
+
         QTimer.singleShot(15, _do)
 
     def paintEvent(self, _):
@@ -1445,6 +1612,9 @@ class GlassSettingsDrawer(QWidget):
     close_requested = pyqtSignal()
     theme_changed = pyqtSignal(str)
     voice_changed = pyqtSignal(str)
+    gmail_log_event = pyqtSignal(str)
+    _voice_status_sig = pyqtSignal(str, bool)
+    _gmail_state_sig = pyqtSignal(dict)
 
     def __init__(self, theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -1452,6 +1622,9 @@ class GlassSettingsDrawer(QWidget):
         self._sections: dict[str, tuple[_AccordionHeader, QWidget]] = {}
         self._memory_rows_box: Optional[QVBoxLayout] = None
         self._memory_list_container: Optional[QWidget] = None
+        self._gmail_busy: bool = False
+        self._voice_status_sig.connect(self._set_voice_status)
+        self._gmail_state_sig.connect(self._apply_gmail_ui_state)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         root = QVBoxLayout(self)
@@ -1501,6 +1674,7 @@ class GlassSettingsDrawer(QWidget):
         self._build_voice_section()
         self._build_appearance_section()
         self._build_memory_section()
+        self._build_gmail_section()
         self._body.addStretch()
 
         self._scroll.setWidget(body_host)
@@ -1541,16 +1715,17 @@ class GlassSettingsDrawer(QWidget):
         hdr.set_expanded(want_open)
         if want_open and key == "memory":
             self.refresh_memory_entries()
+        elif want_open and key == "gmail":
+            self.refresh_gmail_status_async()
 
     def _collapse_all(self) -> None:
         for hdr, content in self._sections.values():
             content.setVisible(False)
             hdr.set_expanded(False)
 
-    # ── A. Voice Synthesis ───────────────────────────────────────────────────
+    # ── A. Voice Synthesis (All 30 Verified Gemini Live Voices + Separate Preview & Apply!) ──
     def _build_voice_section(self) -> None:
-        from memory.config_manager import get_voice
-        from core.voice_manager import is_female_voice
+        from memory.config_manager import get_gemini_live_voices_by_gender, get_voice, get_voice_gender
 
         box = QWidget()
         box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -1559,10 +1734,12 @@ class GlassSettingsDrawer(QWidget):
         lay.setSpacing(8)
 
         cur_voice = get_voice()
-        cur_female = is_female_voice(cur_voice)
+        cur_female = (get_voice_gender(cur_voice) == "female")
+        n_male = len(get_gemini_live_voices_by_gender("male"))
+        n_female = len(get_gemini_live_voices_by_gender("female"))
 
-        self._rb_male = _NeonRadioButton("Male Voice", checked=not cur_female, theme=self._theme)
-        self._rb_female = _NeonRadioButton("Female Voice", checked=cur_female, theme=self._theme)
+        self._rb_male = _NeonRadioButton(f"Male Voice ({n_male})", checked=not cur_female, theme=self._theme)
+        self._rb_female = _NeonRadioButton(f"Female Voice ({n_female})", checked=cur_female, theme=self._theme)
         self._rb_male.clicked.connect(lambda: self._on_gender_selected("male"))
         self._rb_female.clicked.connect(lambda: self._on_gender_selected("female"))
         lay.addWidget(self._rb_male)
@@ -1592,23 +1769,34 @@ class GlassSettingsDrawer(QWidget):
         self._voice_combo.currentIndexChanged.connect(self._on_voice_combo_changed)
         lay.addWidget(self._voice_combo)
 
-        self._preview_btn = _GlowingPillButton("▶   Preview Voice", c1="#2563EB", c2="#06B6D4", height=38)
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 2, 0, 0)
+        btn_row.setSpacing(8)
+        self._preview_btn = _GlowingPillButton("▶  Preview", c1="#2563EB", c2="#06B6D4", height=36)
+        self._preview_btn.setToolTip("Play sample in selected voice without changing active voice")
         self._preview_btn.clicked.connect(self._preview_selected_voice)
-        lay.addWidget(self._preview_btn)
+        btn_row.addWidget(self._preview_btn, stretch=1)
+
+        self._apply_btn = _GlowingPillButton("✓  Apply", c1="#7C3AED", c2="#EC4899", height=36)
+        self._apply_btn.setToolTip("Activate and save selected Gemini Live voice")
+        self._apply_btn.clicked.connect(self._apply_selected_voice)
+        btn_row.addWidget(self._apply_btn, stretch=1)
+        lay.addLayout(btn_row)
+
+        self._voice_status_lbl = QLabel(f"Active voice: {cur_voice}")
+        self._voice_status_lbl.setFont(_ui_font(8))
+        self._voice_status_lbl.setWordWrap(True)
+        lay.addWidget(self._voice_status_lbl)
 
         self._add_accordion("voice", "Voice Synthesis", "voice", "#E879F9", box)
 
     def _populate_voices(self, gender: str, select_voice: Optional[str] = None) -> None:
-        from memory.config_manager import VOICE_OPTIONS, get_voice
-        from core.voice_manager import is_female_voice
+        from memory.config_manager import get_gemini_live_voices_by_gender, get_voice
 
         self._voice_combo.blockSignals(True)
         self._voice_combo.clear()
-        want_female = (gender == "female")
-        for v_key, meta in VOICE_OPTIONS.items():
-            v_is_f = is_female_voice(v_key) or is_female_voice(str(meta.get("edge_voice", "")))
-            if v_is_f == want_female:
-                self._voice_combo.addItem(str(meta.get("label", v_key)), v_key)
+        for v_key, meta in get_gemini_live_voices_by_gender(gender):
+            self._voice_combo.addItem(str(meta.get("label", v_key)), v_key)
 
         target = select_voice or get_voice()
         idx = self._voice_combo.findData(target)
@@ -1622,22 +1810,32 @@ class GlassSettingsDrawer(QWidget):
         self._rb_male.setChecked(gender == "male")
         self._rb_female.setChecked(gender == "female")
         self._populate_voices(gender)
-        self._commit_current_voice()
+        self._update_pending_voice_hint()
 
     def _on_voice_combo_changed(self, _idx: int) -> None:
-        self._commit_current_voice()
+        self._update_pending_voice_hint()
 
-    def _commit_current_voice(self) -> None:
-        v_key = self._voice_combo.currentData()
-        if not v_key:
-            return
+    def _update_pending_voice_hint(self) -> None:
         try:
-            from memory.config_manager import get_voice, save_voice
-            if str(v_key) != get_voice():
-                save_voice(str(v_key))
-                self.voice_changed.emit(str(v_key))
-        except Exception as e:
-            print(f"[Settings] Voice save warning: {e}")
+            from memory.config_manager import get_voice
+            active = get_voice()
+            sel = str(self._voice_combo.currentData() or active)
+            if sel == active:
+                self._set_voice_status(f"Active voice: {active}", True)
+            else:
+                self._set_voice_status(f"Selected: {sel} (Active: {active}) — click Preview or Apply", True)
+        except Exception:
+            pass
+
+    def _set_voice_status(self, message: str, ok: bool = True) -> None:
+        if not hasattr(self, "_voice_status_lbl"):
+            return
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        col = th["accent_cyan"] if ok else "#FB7185"
+        if message.startswith("Active voice:") or message.startswith("Selected:"):
+            col = th["text_dim"]
+        self._voice_status_lbl.setText(message)
+        self._voice_status_lbl.setStyleSheet(f"color: {col}; background: transparent;")
 
     def _preview_selected_voice(self) -> None:
         v_key = str(self._voice_combo.currentData() or "")
@@ -1645,16 +1843,36 @@ class GlassSettingsDrawer(QWidget):
             return
         try:
             from core.voice_manager import get_voice_manager
-            from memory.config_manager import get_response_language, get_voice_rate
+            from memory.config_manager import get_response_language
             lang = get_response_language()
             preview_text = (
-                "வணக்கம் பாஸ்! உல்ட்ரான் குரல் தயாராக உள்ளது."
-                if lang == "ta" or "tamil" in v_key.lower()
-                else f"Hello! This is a preview of {v_key}."
+                f"வணக்கம் பாஸ்! இது {v_key} குரல் மாதிரி."
+                if lang == "ta"
+                else f"Hello! This is a Gemini Live preview of the {v_key} voice."
             )
-            get_voice_manager().speak_preview(v_key, preview_text, rate=get_voice_rate() or "+0%")
+            self._set_voice_status(f"Previewing {v_key}… (active voice unchanged)", True)
+            get_voice_manager().speak_gemini_live_preview(
+                v_key,
+                preview_text,
+                on_status=lambda msg, ok: self._voice_status_sig.emit(msg, ok),
+            )
         except Exception as e:
-            print(f"[Settings] Voice preview note: {e}")
+            self._set_voice_status(f"Preview failed: {e}", False)
+
+    def _apply_selected_voice(self) -> None:
+        v_key = str(self._voice_combo.currentData() or "")
+        if not v_key:
+            return
+        try:
+            from core.voice_manager import get_voice_manager
+            from memory.config_manager import save_tts_backend, save_voice
+            get_voice_manager().stop_preview()
+            save_voice(v_key)
+            save_tts_backend("gemini_live")
+            self._set_voice_status(f"Applied: {v_key} ✓ — activating Gemini Live…", True)
+            self.voice_changed.emit(v_key)
+        except Exception as e:
+            self._set_voice_status(f"Apply failed: {e}", False)
 
     # ── B. Appearance ────────────────────────────────────────────────────────
     def _build_appearance_section(self) -> None:
@@ -1820,6 +2038,163 @@ class GlassSettingsDrawer(QWidget):
             pass
         QTimer.singleShot(0, self.refresh_memory_entries)
 
+    # ── D. Gmail Integration (Official Google OAuth 2.0 — Async & Least-Privilege) ──
+    def _build_gmail_section(self) -> None:
+        box = QWidget()
+        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(7)
+
+        self._gmail_status_lbl = QLabel("Status: Checking Gmail…")
+        self._gmail_status_lbl.setFont(_ui_font(8, bold=True))
+        self._gmail_status_lbl.setWordWrap(True)
+        lay.addWidget(self._gmail_status_lbl)
+
+        self._gmail_account_lbl = QLabel("Account: Not signed in")
+        self._gmail_account_lbl.setFont(_ui_font(8))
+        self._gmail_account_lbl.setWordWrap(True)
+        lay.addWidget(self._gmail_account_lbl)
+
+        self._gmail_scope_lbl = QLabel("Permissions: None")
+        self._gmail_scope_lbl.setFont(_ui_font(8))
+        self._gmail_scope_lbl.setWordWrap(True)
+        lay.addWidget(self._gmail_scope_lbl)
+
+        row_btns = QHBoxLayout()
+        row_btns.setContentsMargins(0, 2, 0, 0)
+        row_btns.setSpacing(8)
+        self._gmail_connect_btn = _GlowingPillButton("Connect Gmail", c1="#2563EB", c2="#06B6D4", height=34)
+        self._gmail_connect_btn.setToolTip("Sign in with Google OAuth (Read-Only first)")
+        self._gmail_connect_btn.clicked.connect(lambda: self._start_gmail_oauth("readonly"))
+        row_btns.addWidget(self._gmail_connect_btn, stretch=1)
+
+        self._gmail_disconnect_btn = QPushButton("Disconnect")
+        self._gmail_disconnect_btn.setFixedHeight(34)
+        self._gmail_disconnect_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_disconnect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_disconnect_btn.setToolTip("Revoke and remove saved Gmail authorization token")
+        self._gmail_disconnect_btn.clicked.connect(self._disconnect_gmail_async)
+        self._gmail_disconnect_btn.setVisible(False)
+        row_btns.addWidget(self._gmail_disconnect_btn, stretch=1)
+        lay.addLayout(row_btns)
+
+        self._gmail_upgrade_btn = QPushButton("Enable Draft & Send (Approve)")
+        self._gmail_upgrade_btn.setFixedHeight(30)
+        self._gmail_upgrade_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_upgrade_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_upgrade_btn.setToolTip("Open Google consent to approve optional Gmail Compose permission")
+        self._gmail_upgrade_btn.clicked.connect(lambda: self._start_gmail_oauth("compose"))
+        self._gmail_upgrade_btn.setVisible(False)
+        lay.addWidget(self._gmail_upgrade_btn)
+
+        self._add_accordion("gmail", "Gmail", "gmail", "#38BDF8", box)
+        # Non-blocking initial status check so UI never stalls on startup
+        QTimer.singleShot(350, self.refresh_gmail_status_async)
+
+    def refresh_gmail_status_async(self) -> None:
+        if self._gmail_busy:
+            return
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_status
+                st = gmail_status(authorize=False)
+            except Exception as exc:
+                st = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
+            self._gmail_state_sig.emit(st)
+
+        threading.Thread(target=_worker, daemon=True, name="gmail-status-ui").start()
+
+    def _start_gmail_oauth(self, scope_tier: str = "readonly") -> None:
+        if self._gmail_busy:
+            return
+        self._gmail_busy = True
+        self._gmail_connect_btn.setEnabled(False)
+        self._gmail_disconnect_btn.setEnabled(False)
+        self._gmail_upgrade_btn.setEnabled(False)
+        label = "Draft & Send permission" if scope_tier == "compose" else "Google sign-in"
+        self._gmail_status_lbl.setText(f"Status: Waiting for {label} in browser…")
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_connect
+                res = gmail_connect(scope_tier=scope_tier)
+            except Exception as exc:
+                res = {"ok": False, "connected": False, "auth_state": "oauth_flow_failed", "error": str(exc)}
+            res["_ui_event"] = "connect_compose" if scope_tier == "compose" else "connect"
+            self._gmail_state_sig.emit(res)
+
+        threading.Thread(target=_worker, daemon=True, name="gmail-oauth-ui").start()
+
+    def _disconnect_gmail_async(self) -> None:
+        if self._gmail_busy:
+            return
+        self._gmail_busy = True
+        self._gmail_connect_btn.setEnabled(False)
+        self._gmail_disconnect_btn.setEnabled(False)
+        self._gmail_upgrade_btn.setEnabled(False)
+        self._gmail_status_lbl.setText("Status: Disconnecting Gmail…")
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_disconnect
+                res = gmail_disconnect(revoke=True)
+            except Exception as exc:
+                res = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
+            res["_ui_event"] = "disconnect"
+            self._gmail_state_sig.emit(res)
+
+        threading.Thread(target=_worker, daemon=True, name="gmail-disconnect-ui").start()
+
+    def _apply_gmail_ui_state(self, st: dict) -> None:
+        self._gmail_busy = False
+        self._gmail_connect_btn.setEnabled(True)
+        self._gmail_disconnect_btn.setEnabled(True)
+        self._gmail_upgrade_btn.setEnabled(True)
+
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        connected = bool(st.get("connected") and st.get("ok"))
+        email_addr = str(st.get("email_address") or "")
+        tier = str(st.get("permission_tier") or "none")
+        ev = str(st.get("_ui_event") or "")
+
+        if connected:
+            self._gmail_status_lbl.setText("Status: Connected ✓")
+            self._gmail_status_lbl.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
+            self._gmail_account_lbl.setText(f"Account: {email_addr or 'Authorized Gmail'}")
+            tier_lbl = (
+                "Read + Mailbox Modify" if tier == "modify"
+                else ("Read + Draft & Send" if tier == "compose" else "Read-Only (Least Privilege)")
+            )
+            self._gmail_scope_lbl.setText(f"Permissions: {tier_lbl}")
+            self._gmail_connect_btn.setVisible(False)
+            self._gmail_disconnect_btn.setVisible(True)
+            self._gmail_upgrade_btn.setVisible(tier == "readonly")
+            if ev == "connect":
+                self.gmail_log_event.emit(f"ULTRON: Gmail connected ({email_addr}, {tier_lbl}).")
+            elif ev == "connect_compose":
+                self.gmail_log_event.emit(f"ULTRON: Gmail Draft & Send permission approved for {email_addr}.")
+        else:
+            auth_st = str(st.get("auth_state") or "disconnected")
+            err = str(st.get("error") or "")
+            if auth_st in ("disconnected", "authorization_required"):
+                self._gmail_status_lbl.setText("Status: Not Connected")
+                self._gmail_status_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+            else:
+                short_err = (err[:95] + "…") if len(err) > 95 else (err or auth_st)
+                self._gmail_status_lbl.setText(f"Status: {short_err}")
+                self._gmail_status_lbl.setStyleSheet("color: #FB7185; background: transparent;")
+            self._gmail_account_lbl.setText("Account: Not signed in")
+            self._gmail_scope_lbl.setText("Permissions: None")
+            self._gmail_connect_btn.setVisible(True)
+            self._gmail_disconnect_btn.setVisible(False)
+            self._gmail_upgrade_btn.setVisible(False)
+            if ev == "disconnect" and st.get("ok"):
+                self.gmail_log_event.emit("ULTRON: Gmail disconnected and authorization token revoked.")
+            elif ev in ("connect", "connect_compose") and err:
+                self.gmail_log_event.emit(f"ULTRON: Gmail sign-in failed — {err[:160]}")
+
     # ── Theming & Glass Painting ─────────────────────────────────────────────
     def set_theme(self, theme: str) -> None:
         self._theme = theme
@@ -1836,6 +2211,11 @@ class GlassSettingsDrawer(QWidget):
         is_light = th["is_light"] == "1"
         self._title_lbl.setStyleSheet(f"color: {th['text']}; background: transparent;")
         self._mem_summary_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_voice_status_lbl"):
+            self._voice_status_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_gmail_account_lbl"):
+            self._gmail_account_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+            self._gmail_scope_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
 
         sep_col = "rgba(15,23,42,0.12)" if is_light else "rgba(255,255,255,0.12)"
         self._hdr_sep.setStyleSheet(f"background: {sep_col}; border: none;")
@@ -1889,6 +2269,10 @@ class GlassSettingsDrawer(QWidget):
             QPushButton:hover {{ color: #FB7185; border-color: #FB7185; }}
         """
         self._mem_clear_btn.setStyleSheet(subtle_danger_css)
+        if hasattr(self, "_gmail_disconnect_btn"):
+            self._gmail_disconnect_btn.setStyleSheet(subtle_danger_css)
+        if hasattr(self, "_gmail_upgrade_btn"):
+            self._gmail_upgrade_btn.setStyleSheet(pill_btn_css)
 
         scroll_css = f"""
             QScrollArea {{ background: transparent; border: none; }}
