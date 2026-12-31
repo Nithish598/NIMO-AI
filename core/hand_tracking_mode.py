@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/hand_tracking_mode.py — Restored Original Working Minority Hand Gesture Engine (+ 0.5s Dwell).
 

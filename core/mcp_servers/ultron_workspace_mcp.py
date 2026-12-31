@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/mcp_servers/ultron_workspace_mcp.py — Genuine Standalone MCP Stdio Server.
 

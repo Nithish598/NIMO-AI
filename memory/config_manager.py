@@ -371,12 +371,12 @@ def get_ultron_voice_warp() -> bool:
 
 
 def save_ultron_voice_warp(enabled: bool) -> None:
-    """Persist the MCU robotic metallic vocoder filter toggle."""
+    """Persist the ULTRON robotic metallic vocoder filter toggle."""
     _save_flag("ultron_voice_warp", bool(enabled))
 
 
 def get_voice_warp_intensity() -> float:
-    """Return the intensity of Ultron's James Spader voice warp DSP (0.0 to 1.0, default 0.55)."""
+    """Return the intensity of ULTRON's robotic voice warp DSP (0.0 to 1.0, default 0.55)."""
     val = load_api_keys().get("voice_warp_intensity", 0.55)
     try:
         return max(0.0, min(1.0, float(val)))
@@ -667,7 +667,7 @@ def get_hud_style() -> str:
     """Which centrepiece the HUD draws: the animated head, or the reactor core.
 
     Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LIV shipped
+    about the same. Defaults to the head because that is what ULTRON shipped
     with; anyone who preferred the older look can switch back in ⚙ and the
     choice survives a restart.
     """

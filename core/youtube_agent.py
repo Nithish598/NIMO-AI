@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/youtube_agent.py — PHASE 6: Dedicated Complete YouTube Intelligence Agent.
 

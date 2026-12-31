@@ -1,7 +1,7 @@
 """
 core/task_animator.py — Sci-Fi Procedural Task Animations for Ultron HUD.
 
-Renders authentic, task-specific Marvel/Ultron holographic visualizations at 60 FPS:
+Renders task-specific ULTRON holographic visualizations at 60 FPS:
   1. SEARCH / HUNT (web_search, web_autopilot, price_hunter):
      - Dual-frequency counter-rotating compass azimuth dials with 64 tick marks.
      - 360° sweeping radar beam with phosphor glow persistence.

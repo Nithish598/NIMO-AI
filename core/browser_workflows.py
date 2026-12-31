@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/browser_workflows.py — Specialized Website Workflow Modules for ULTRON.
 
@@ -8467,7 +8470,7 @@ class FoodGroceryWorkflow:
                 }
               }
               if (!addr) {
-                // Zepto header pattern: 'Home - no 77 chinna street...' or 'Other - sivan kovil opposite...'
+                // Zepto header pattern: 'Home - 123 Main Street...' or 'Other - Park Avenue...'
                 const zm = rawBody.match(/\\b((?:Home|Work|Other)\\s*-\\s*[^\\n]{8,140})/i);
                 if (zm) addr = clean(zm[1].split(/\\b(?:Search|Profile|Cart|Login)\\b/)[0]).slice(0, 150);
               }

@@ -1,6 +1,6 @@
 """
 actions/audio_matrix.py — Cinematic Sci-Fi SFX Soundboard & Audio Matrix for Ultron AI.
-Procedurally synthesizes and plays movie-grade MCU sound effects in real time:
+Procedurally synthesizes and plays sci-fi audio feedback sound effects in real time:
   - Repulsor Power-up / Ion Charge
   - Red Alert / Lockdown Klaxon Siren
   - Mechanical Servo & Hydraulic Motion
@@ -45,7 +45,7 @@ def _normalize(audio: np.ndarray, peak: float = 0.85) -> np.ndarray:
 
 
 def synth_repulsor(duration: float = 0.8) -> np.ndarray:
-    """Iron Man / Ultron repulsor charge & ion whine."""
+    """Synthesized repulsor charge & ion whine audio cue."""
     t = np.linspace(0, duration, int(_SAMPLE_RATE * duration), endpoint=False)
     # Exponential frequency sweep from 60 Hz to 1200 Hz
     f_sweep = 60 + 1140 * (t / duration) ** 2.2
@@ -219,7 +219,7 @@ def list_available_sfx() -> str:
         "🔊 ULTRON SCI-FI AUDIO MATRIX CATALOG",
         "─" * 45,
         "PROCEDURAL SOUND GENERATORS:",
-        "  • repulsor / charge   — Iron Man / Ultron ion charging whine",
+        "  • repulsor / charge   — ULTRON ion charging whine",
         "  • alarm / klaxon      — Red Alert tactical emergency siren",
         "  • bass_drop / drop    — Deep 30Hz cinematic earthquake impact",
         "  • servo / hydraulic   — Mechanical pneumatic motion whirr",
@@ -268,7 +268,7 @@ def audio_matrix_handler(parameters: dict, player=None, **kwargs) -> str:
             save_ultron_voice_warp(new_state)
             status_text = "ENGAGED (Metallic Vibranium Resonance Active)" if new_state else "BYPASSED (Standard Speech Output)"
             play_sound_async("sonar" if new_state else "power_down")
-            return f"MCU Ultron Movie Voice Warp: {status_text}."
+            return f"ULTRON Robotic Voice Warp: {status_text}."
 
         elif action in ("list", "catalog", "sounds"):
             return list_available_sfx()
@@ -284,7 +284,7 @@ TOOL = {
     "name": "audio_matrix",
     "description": (
         "Cinematic Sci-Fi SFX Soundboard & Audio Matrix. Procedurally synthesizes and plays movie-grade "
-        "Marvel/Ultron sound effects in real time: 'repulsor' (ion charge whine), 'alarm' (Red Alert klaxon), "
+        "ULTRON synthesized sound effects in real time: 'repulsor' (ion charge whine), 'alarm' (Red Alert klaxon), "
         "'bass_drop' (30Hz earthquake sub-bass), 'servo' (pneumatic mechanical whirr), 'sonar' (high-tech radar ping), "
         "'glitch' (data burst stream), 'power_down' (systems deactivation), or 'boot' (cinematic charge + sub-bass combo). "
         "Use whenever user asks to play a sound effect, sound alarm, repulsor sound, bass drop, or show off audio effects."

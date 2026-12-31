@@ -1,5 +1,6 @@
 """
-Speech-to-Text engines for MARK XL.
+Speech-to-Text engines for ULTRON.
+Maintained by Nithish (https://github.com/Nithish598/astra).
 
 Whisper  – offline transcription via faster-whisper (VAD-buffered)
 Vosk     – offline streaming transcription (lighter)

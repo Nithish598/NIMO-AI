@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/minimal_ui_widgets.py — Minimalist Glassmorphism UI Components for ULTRON.
 
@@ -693,6 +696,12 @@ class _AccordionHeader(QPushButton):
             p.drawRoundedRect(QRectF(ix - 7.8, cy - 5.4, 15.6, 10.8), 2.4, 2.4)
             p.drawLine(QLineF(ix - 7.2, cy - 4.6, ix, cy + 0.8))
             p.drawLine(QLineF(ix + 7.2, cy - 4.6, ix, cy + 0.8))
+        elif self._icon_kind == "about":
+            p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 40)))
+            p.setPen(QPen(ic, 1.65, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawEllipse(QPointF(ix, cy), 7.2, 7.2)
+            p.drawPoint(QPointF(ix, cy - 3.2))
+            p.drawLine(QLineF(ix, cy - 0.5, ix, cy + 3.6))
 
         # Section title
         p.setPen(QPen(QColor(th["text"]), 1))
@@ -1765,6 +1774,7 @@ class GlassSettingsDrawer(QWidget):
         self._build_appearance_section()
         self._build_memory_section()
         self._build_gmail_section()
+        self._build_about_section()
         self._body.addStretch()
 
         self._scroll.setWidget(body_host)
@@ -2293,6 +2303,33 @@ class GlassSettingsDrawer(QWidget):
             elif ev in ("connect", "connect_compose") and err:
                 self.gmail_log_event.emit(f"ULTRON: Gmail sign-in failed — {err[:160]}")
 
+    # ── E. About ULTRON (Project & Developer Identity) ────────────────────────
+    def _build_about_section(self) -> None:
+        box = QWidget()
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(4)
+
+        self._about_title_lbl = QLabel("ULTRON — Developed by Nithish")
+        self._about_title_lbl.setFont(_ui_font(9, bold=True))
+        self._about_title_lbl.setWordWrap(True)
+        lay.addWidget(self._about_title_lbl)
+
+        self._about_details_lbl = QLabel(
+            "Project: ULTRON\n"
+            "Developer: Nithish\n"
+            "Education: Third-Year B.Sc. Computer Science Student\n"
+            "Career Goal: Aspiring AI Engineer\n"
+            "GitHub: github.com/Nithish598/astra"
+        )
+        self._about_details_lbl.setFont(_ui_font(8))
+        self._about_details_lbl.setWordWrap(True)
+        lay.addWidget(self._about_details_lbl)
+
+        self._add_accordion("about", "About ULTRON", "about", "#38BDF8", box)
+
     # ── Theming & Glass Painting ─────────────────────────────────────────────
     def set_theme(self, theme: str) -> None:
         self._theme = theme
@@ -2314,6 +2351,9 @@ class GlassSettingsDrawer(QWidget):
         if hasattr(self, "_gmail_account_lbl"):
             self._gmail_account_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
             self._gmail_scope_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_about_title_lbl"):
+            self._about_title_lbl.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
+            self._about_details_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
 
         sep_col = "rgba(15,23,42,0.12)" if is_light else "rgba(255,255,255,0.12)"
         self._hdr_sep.setStyleSheet(f"background: {sep_col}; border: none;")

@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/browser_interaction_engine.py — Phase 1 Universal Browser Interaction,
 Verified Scrolling, Mouse/Keyboard Primitives, Page-Load Readiness,

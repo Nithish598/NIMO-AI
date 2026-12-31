@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/paint_artist.py — Microsoft Paint Professional Multi-Stage Drawing, Color & Tool Agent (Phase 7).
 

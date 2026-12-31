@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 actions/autonomous_browser.py — Single Auto-Discovered Live Tool for ULTRON's
 Autonomous Browser Intelligence & Vercel Agent Browser Integration.

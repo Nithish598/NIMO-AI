@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/autonomous_browser_engine.py — Universal Autonomous Browser Intelligence,
 Observe-Understand-Act-Verify Loop, Prompt-Injection Defense, Gate/Auth Handoff,

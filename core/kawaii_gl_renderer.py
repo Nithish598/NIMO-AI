@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/kawaii_gl_renderer.py — Real-Time GPU OpenGL 3.3 Core Renderer for the
 User's Blender Kawaii 3D Companion (`White_Emoji_Expressive_Character_Colored.blend`).

@@ -1,5 +1,6 @@
 """
-Text-to-Speech engines for MARK XL.
+Text-to-Speech engines for ULTRON.
+Maintained by Nithish (https://github.com/Nithish598/astra).
 
 EdgeTTS     – free Microsoft TTS (internet required, no API key)
 Kokoro      – fully offline neural TTS (~330 MB model)
@@ -98,7 +99,7 @@ def _play_np(samples, sample_rate: int, is_first: bool = True, is_last: bool = T
     sd.wait()
 
 
-# ── MCU Ultron Cinematic Voice Warp DSP ──────────────────────────────────────
+# ── ULTRON Robotic Voice Warp DSP ────────────────────────────────────────────
 
 def apply_ultron_voice_warp(
     audio: np.ndarray,
@@ -106,7 +107,7 @@ def apply_ultron_voice_warp(
     intensity: float = 0.50,
 ) -> np.ndarray:
     """
-    Applies authentic Marvel Cinematic Universe Ultron robotic voice modulation:
+    Applies optional ULTRON robotic voice modulation:
       1. Dual-stage metallic comb filters (8.5ms and 13.5ms delay with phase inversion)
          simulating the internal reflections of a vibranium vocal chassis.
       2. Sub-octave harmonic underlay: deepens fundamental frequencies (60Hz - 110Hz).
@@ -399,7 +400,7 @@ class Pyttsx3TTSEngine:
                 )
                 samples = np.array(decoded.samples, dtype=np.float32)
 
-                # Apply MCU Ultron robotic voice warp
+                # Apply ULTRON robotic voice warp
                 try:
                     from memory.config_manager import get_ultron_voice_warp, get_voice_warp_intensity
                     if get_ultron_voice_warp():

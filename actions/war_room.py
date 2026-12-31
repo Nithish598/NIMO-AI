@@ -1,6 +1,6 @@
 """
-actions/war_room.py — Sci-Fi Multi-Monitor War Room Matrix for Ultron AI.
-Transforms your workstation into an Avengers / Tony Stark command center:
+actions/war_room.py — Multi-Monitor Command Matrix for ULTRON.
+Transforms your workstation into a multi-monitor command center:
   - Multi-Monitor Hardware Detection & Resolution Mapping via Win32.
   - War Room Matrix Deployment: automatically organizes primary and secondary displays.
   - Telemetry Dashboard anchoring: assigns secondary monitor to tactical dashboard.

@@ -23,7 +23,7 @@ from memory.config_manager import (
 
 
 def set_warp_parameters(enabled: Optional[bool] = None, intensity: Optional[float] = None) -> str:
-    """Configures the MCU Ultron robotic voice warp DSP parameters."""
+    """Configures the ULTRON robotic voice warp DSP parameters."""
     if enabled is not None:
         save_ultron_voice_warp(bool(enabled))
     if intensity is not None:
@@ -71,7 +71,7 @@ def get_vocal_status() -> str:
         f"* ElevenLabs Model:     {el_mid}",
         f"* ElevenLabs API Key:   {el_key}",
         f"* Active Profile:       {voice}",
-        f"* MCU Robotic DSP Warp: {'ACTIVE' if (enabled and not el_primary) else 'DISABLED'}",
+        f"* Robotic DSP Warp:     {'ACTIVE' if (enabled and not el_primary) else 'DISABLED'}",
         f"* DSP Warp Intensity:   {intensity * 100:.1f}%",
         "=" * 55,
     ]
@@ -152,7 +152,7 @@ TOOL = {
             },
             "enabled": {
                 "type": "BOOLEAN",
-                "description": "Enable or disable MCU robotic metallic warp filter"
+                "description": "Enable or disable robotic metallic warp filter"
             },
             "intensity": {
                 "type": "NUMBER",

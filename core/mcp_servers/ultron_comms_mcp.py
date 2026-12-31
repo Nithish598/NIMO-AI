@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/mcp_servers/ultron_comms_mcp.py — Gmail OAuth2, Outlook/Office, SEO & Google Services MCP Server.
 

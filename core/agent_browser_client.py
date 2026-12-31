@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/agent_browser_client.py — Official Vercel Agent Browser CLI Wrapper,
 Hybrid CDP / System-Chrome Session Manager, Shared Lock, Redacted Telemetry,

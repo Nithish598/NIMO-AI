@@ -1,3 +1,7 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Developed and maintained by Nithish (https://github.com/Nithish598/astra)
+# See THIRD_PARTY_NOTICES.md for upstream foundation & open-source attributions.
+
 import os as _os_env
 import platform as _platform
 import socket as _socket_ipv4
@@ -587,7 +591,7 @@ TOOL_DECLARATIONS = [
         "name": "manage_monitor",
         "description": (
             "Add, remove, or list background monitoring topics. "
-            "JARVIS checks these topics once a day and alerts the user when there is a new development. "
+            "ULTRON checks these topics once a day and alerts the user when there is a new development. "
             "Use 'add' when the user says 'monitor X', 'track X', 'follow X'. "
             "Use 'remove' when the user says 'stop monitoring X'. "
             "Use 'list' when the user asks what is being monitored. "
@@ -982,7 +986,7 @@ class JarvisLive:
             try:
                 self.set_push_to_talk(True)
             except Exception as e:
-                print(f"[JARVIS] ⚠ Push-to-talk unavailable: {e}")
+                print(f"[ULTRON] ⚠ Push-to-talk unavailable: {e}")
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
         self.ui.wake_get_state   = self._wake_state       # () -> dict
@@ -1078,7 +1082,7 @@ class JarvisLive:
         - Ultron Identity & Boss address
         - Hindi & Bilingual Speech protocols
         - Memory context
-        - Master MCU Ultron prompt with dynamic capabilities and system limits
+        - Master ULTRON prompt with dynamic capabilities and system limits
         Returns (full_instruction_text, all_tool_declarations).
         """
         try:
@@ -1256,7 +1260,7 @@ class JarvisLive:
                             prompt_or_messages=(
                                 f"Remote directive from Boss via Telegram: {text}\n"
                                 f"Tool '{fn_name}' execution result: {tool_res}\n\n"
-                                f"Report the outcome directly to the Boss in character as Ultron (James Spader MCU persona). "
+                                f"Report the outcome directly to the Boss clearly as ULTRON. "
                                 f"CRITICAL: Respond STRICTLY in {cur_info['name']} ({cur_info['code']}), NEVER switch language based on the input command language."
                             ),
                             system=sys_prompt,
@@ -3062,7 +3066,7 @@ class JarvisLive:
                 except Exception:
                     break
             if drained:
-                print(f"[JARVIS] ✋ Interrupted — {drained} audio chunks discarded")
+                print(f"[ULTRON] ✋ Interrupted — {drained} audio chunks discarded")
         self.set_speaking(False)
         # Drop the echo-tail lockout IMMEDIATELY so user speech reaches Gemini Live with zero delay!
         self._tail_until = 0.0
@@ -3386,9 +3390,9 @@ class JarvisLive:
 
         if "gmail" in str(name).lower() or "gmail" in str(args.get("tool") or "").lower():
             _safe_args = {k: (f"<redacted {len(str(v))} chars>" if k in ("body", "message", "token", "refresh_token", "client_secret") else v) for k, v in args.items()}
-            print(f"[JARVIS] 🔧 {name}  {_safe_args}")
+            print(f"[ULTRON] 🔧 {name}  {_safe_args}")
         else:
-            print(f"[JARVIS] 🔧 {name}  {args}")
+            print(f"[ULTRON] 🔧 {name}  {args}")
         # Fast zero-flicker execution for Kawaii facial expressions & cube animations:
         # never flash THINKING or TaskAnimator over the character's live emotion!
         if name in ("perform_expression", "kawaii_expression", "set_expression", "show_expression"):
@@ -3397,7 +3401,7 @@ class JarvisLive:
                 _expr_res = _perf_expr(parameters=args, player=self.ui)
             except Exception as _pe:
                 _expr_res = f"ERROR: perform_expression failed: {_pe}"
-            print(f"[JARVIS] 📤 {name} → {_expr_res[:120]}")
+            print(f"[ULTRON] 📤 {name} → {_expr_res[:120]}")
             return types.FunctionResponse(
                 id=fc.id,
                 name=name,
@@ -3408,7 +3412,7 @@ class JarvisLive:
         _tsm = get_task_state_machine()
         _dup_cached = _tsm.check_duplicate(name, args)
         if _dup_cached is not None:
-            print(f"[JARVIS] ⚡ Deduped rapid repeat call {name}({args}) -> {_dup_cached[:80]}")
+            print(f"[ULTRON] ⚡ Deduped rapid repeat call {name}({args}) -> {_dup_cached[:80]}")
             self._tool_busy = False
             try:
                 self.ui.clear_active_task(success=True)
@@ -3726,7 +3730,7 @@ class JarvisLive:
                 except Exception:
                     pass
             result = f"Tool '{name}' timed out after {get_tool_timeout(name):.0f}s and released execution safely."
-            print(f"[JARVIS] ⏱️ {result}")
+            print(f"[ULTRON] ⏱️ {result}")
         except Exception as e:
             _perf_err = type(e).__name__
             result = f"Tool '{name}' failed: {e}"
@@ -3873,7 +3877,7 @@ class JarvisLive:
             pass
 
 
-        print(f"[JARVIS] 📤 {name} [{_v_status_str}] ({_task_rec.task_id}) → {str(result)[:110]}")
+        print(f"[ULTRON] 📤 {name} [{_v_status_str}] ({_task_rec.task_id}) → {str(result)[:110]}")
 
         # A tool that declared itself NON_BLOCKING also says when its answer may
         # re-enter the conversation. Without this the model finishes whatever it
@@ -3906,7 +3910,7 @@ class JarvisLive:
             )
 
     async def _listen_audio(self):
-        print("[JARVIS] 🎤 Mic started")
+        print("[ULTRON] 🎤 Mic started")
         loop = asyncio.get_event_loop()
         mic_gain = get_mic_gain()
 
@@ -4027,7 +4031,7 @@ class JarvisLive:
             _mic_name = get_input_device()
             _mic_dev  = audio_devices.resolve(_mic_name, "input")
             if _mic_dev is not None:
-                print(f"[JARVIS] 🎤 Input device: {_mic_name}")
+                print(f"[ULTRON] 🎤 Input device: {_mic_name}")
             try:
                 _mic_stream = _open_mic(_mic_dev)
             except Exception as _e:
@@ -4037,18 +4041,18 @@ class JarvisLive:
                 # mean the assistant cannot hear at all.
                 if _mic_dev is None:
                     raise
-                print(f"[JARVIS] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
+                print(f"[ULTRON] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
                 self.ui.write_log(
                     f"SYS: Microphone '{_mic_name}' unavailable — using system default."
                 )
                 _mic_stream = _open_mic(None)
 
             with _mic_stream:
-                print("[JARVIS] 🎤 Mic stream open")
+                print("[ULTRON] 🎤 Mic stream open")
                 while True:
                     await asyncio.sleep(0.1)
         except Exception as e:
-            print(f"[JARVIS] ❌ Mic: {e}")
+            print(f"[ULTRON] ❌ Mic: {e}")
             raise
 
     async def _flush_pending_vision(self) -> bool:
@@ -4095,7 +4099,7 @@ class JarvisLive:
         return True
 
     async def _receive_audio(self):
-        print("[JARVIS] 👂 Recv started")
+        print("[ULTRON] 👂 Recv started")
         out_stream = ""
         in_stream = ""
         turn_tool_calls = 0
@@ -4108,13 +4112,13 @@ class JarvisLive:
                     if _sru is not None:
                         if getattr(_sru, "resumable", False) and getattr(_sru, "new_handle", None):
                             if self._resume_handle is None:
-                                print("[JARVIS] 🔗 Session resumption armed")
+                                print("[ULTRON] 🔗 Session resumption armed")
                             self._resume_handle = _sru.new_handle
 
                     _ga = getattr(response, "go_away", None)
                     if _ga is not None:
                         _tl = getattr(_ga, "time_left", None)
-                        print(f"[JARVIS] ⏳ Server GoAway received (time_left={_tl}) — reconnecting cleanly...")
+                        print(f"[ULTRON] ⏳ Server GoAway received (time_left={_tl}) — reconnecting cleanly...")
                         self.request_reconnect(keep_context=True, reason="session refresh")
                         return
 
@@ -4729,17 +4733,17 @@ class JarvisLive:
                             raise
                         await self._flush_pending_vision()
         except Exception as e:
-            print(f"[JARVIS] ❌ Recv: {e}")
+            print(f"[ULTRON] ❌ Recv: {e}")
             traceback.print_exc()
             raise
 
     async def _play_audio(self):
-        print("[JARVIS] 🔊 Play started")
+        print("[ULTRON] 🔊 Play started")
 
         _spk_name = get_output_device()
         _spk_dev  = audio_devices.resolve(_spk_name, "output")
         if _spk_dev is not None:
-            print(f"[JARVIS] 🔊 Output device: {_spk_name}")
+            print(f"[ULTRON] 🔊 Output device: {_spk_name}")
 
         def _open_spk(dev):
             st = sd.RawOutputStream(
@@ -4760,7 +4764,7 @@ class JarvisLive:
             # cost the user their voice. Fall back to the default and say so.
             if _spk_dev is None:
                 raise
-            print(f"[JARVIS] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
+            print(f"[ULTRON] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
             self.ui.write_log(f"SYS: Speaker '{_spk_name}' unavailable — using system default.")
             stream = _open_spk(None)
 
@@ -4772,7 +4776,7 @@ class JarvisLive:
             lat = float(getattr(stream, "latency", 0.0) or 0.0)
             if 0.0 < lat < 1.0:
                 self._out_latency = lat
-            print(f"[JARVIS] 🔊 Output latency {self._out_latency*1000:.0f} ms "
+            print(f"[ULTRON] 🔊 Output latency {self._out_latency*1000:.0f} ms "
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
         except Exception:
             pass
@@ -4921,7 +4925,7 @@ class JarvisLive:
                 if gen != self._play_gen:
                     is_first_chunk = True
         except Exception as e:
-            print(f"[JARVIS] ❌ Play: {e}")
+            print(f"[ULTRON] ❌ Play: {e}")
             raise
         finally:
             self.set_speaking(False)
@@ -5075,7 +5079,7 @@ class JarvisLive:
                             turns={"role": "user", "parts": [{"text": p2}]},
                             turn_complete=True,
                         )
-                        print("[JARVIS] Briefing phase 2 (news) sent.")
+                        print("[ULTRON] Briefing phase 2 (news) sent.")
                     except Exception as e:
                         print(f"[Briefing] Phase 2 error: {e}")
                         self.ui.write_log("SYS: Could not fetch the news for the briefing.")
@@ -5160,7 +5164,7 @@ class JarvisLive:
                                 turns={"role": "user", "parts": [{"text": msg}]},
                                 turn_complete=True,
                             )
-                            print("[JARVIS] Monitor alert sent.")
+                            print("[ULTRON] Monitor alert sent.")
                             await asyncio.sleep(6)   # gap between consecutive alerts
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
@@ -5203,7 +5207,7 @@ class JarvisLive:
                     turns={"role": "user", "parts": [{"text": prompt}]},
                     turn_complete=True,
                 )
-                print("[JARVIS] Proactive check-in.")
+                print("[ULTRON] Proactive check-in.")
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
@@ -5536,7 +5540,7 @@ class JarvisLive:
                 # Voluntary reconnect (voice change) — not an error. Rebuild the
                 # session immediately with no backoff and no scary logs.
                 if _is_reconnect_signal(e):
-                    print("[JARVIS] Voluntary reconnect requested.")
+                    print("[ULTRON] Voluntary reconnect requested.")
                     if not _keep_context_of(e):
                         # A deliberate clean slate (voice change) — drop the
                         # handle so the next connect really does start empty.
@@ -5556,7 +5560,7 @@ class JarvisLive:
                     or "INVALID_ARGUMENT" in str(e)
                     or "NOT_FOUND" in str(e)
                 ):
-                    print("[JARVIS] 🔗 Resumption handle rejected — starting a fresh session")
+                    print("[ULTRON] 🔗 Resumption handle rejected — starting a fresh session")
                     self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
                     self._resume_handle = None
                     self._conn_backoff = 0
@@ -5643,7 +5647,7 @@ class JarvisLive:
                     or "thinking" in err_str.lower()
                 ):
                     self._tuned_live = False
-                    print("[JARVIS] Live tuning rejected — reconnecting without it.")
+                    print("[ULTRON] Live tuning rejected — reconnecting without it.")
                     continue
 
                 # Proactive audio rejected by the server (preview API drift) —

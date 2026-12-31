@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/eye_tracking_mode.py — Strictly Independent, Genuine Iris-Based Eye Tracking Mode.
 

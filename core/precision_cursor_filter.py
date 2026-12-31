@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/precision_cursor_filter.py — Adaptive Precision Cursor Stabilization & Configurable Dwell Engine.
 

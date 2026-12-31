@@ -11,6 +11,7 @@ config/gmail_token*.json
 *credentials*.json.*
 .env
 .env.*
+!.env.example
 
 # ── Personal Data & Storage ────────────────────────────────────────
 memory/long_term.json

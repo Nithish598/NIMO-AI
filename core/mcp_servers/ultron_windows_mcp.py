@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/mcp_servers/ultron_windows_mcp.py — Windows 11 System, Settings, Store (winget),
 Universal App Launcher (with Readiness), File Explorer & Local Media MCP Server.

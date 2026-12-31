@@ -1,5 +1,6 @@
 """
-dashboard/server.py — Ultron Local HTTP Dashboard
+dashboard/server.py — ULTRON Local Encrypted Remote Dashboard.
+Developed and maintained by Nithish (https://github.com/Nithish598/astra).
 
 Plain HTTP on port 8000 (no SSL warnings, no firewall issues).
 Security at the application layer: AES-256-CBC with session-key-derived key.
@@ -597,12 +598,13 @@ class DashboardServer:
             tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
             return bool(tok) and tok in self._tokens
 
-        # serve avatar image for mobile UI
+        # serve avatar image for mobile UI (original ULTRON Kawaii character)
         @app.get("/avatar.png")
         @app.get("/static/ultron_avatar.png")
         async def serve_avatar():
             for candidate in [
                 STATIC_DIR / "ultron_avatar.png",
+                BASE_DIR / "docs" / "assets" / "ultron_kawaii_character.png",
                 BASE_DIR / "ultron_avatar.png",
             ]:
                 if candidate.exists():
@@ -782,7 +784,8 @@ class DashboardServer:
 
             return HTMLResponse(f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>Ultron Uplink</title>
+<meta name="author" content="Nithish">
+<title>ULTRON Uplink — Developed by Nithish</title>
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{

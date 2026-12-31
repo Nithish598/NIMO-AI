@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/kawaii_expressions.py — Complete Anime Emotion, Facial Expression, Cheek-Hugging 3D Tear
 Physics, Emotion Progression Engine, and Full-Body Procedural Animation System for ULTRON.

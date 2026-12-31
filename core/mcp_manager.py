@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/mcp_manager.py — Centralized MCP Server Registry, Verified Connection Pool,
 Dynamic Tool Discovery & First-Class ULTRON Tool Exporter (Phases 1 & 15).

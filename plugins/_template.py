@@ -1,8 +1,9 @@
 """
-Drop-in JARVIS plugin template.
+Drop-in ULTRON plugin template.
+ULTRON — Intelligent AI Desktop Assistant | Developed and maintained by Nithish.
 
 Copy this file, rename it (no leading underscore), fill in PLUGIN and run().
-No other file needs to change — JARVIS discovers this automatically at startup.
+No other file needs to change — ULTRON discovers this automatically at startup.
 """
 
 PLUGIN = {
@@ -25,7 +26,7 @@ PLUGIN = {
 def run(parameters: dict, player=None, session_memory=None) -> str:
     """
     parameters: dict of the args Gemini extracted, matching PLUGIN['parameters'].
-    player: the JarvisUI instance — use player.write_log(f"JARVIS: ...") to log,
+    player: the JarvisUI instance — use player.write_log(f"ULTRON: ...") to log,
             same as actions/*.py. May be None.
     session_memory: reserved, usually None today (core tools mostly pass None too).
     Return a short natural-language string — this is spoken back to the user.
@@ -39,7 +40,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         return f"Sir, my_plugin failed: {e}"
     if player:
         try:
-            player.write_log(f"JARVIS: {result_text}")
+            player.write_log(f"ULTRON: {result_text}")
         except Exception:
             pass
     return result_text

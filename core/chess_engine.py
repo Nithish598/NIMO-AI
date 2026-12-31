@@ -1,3 +1,6 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
 core/chess_engine.py — Complete FIDE-Legal Chess Engine, Alpha-Beta Analyzer & Visual Board Controller (Phase 9).
 

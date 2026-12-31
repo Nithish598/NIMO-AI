@@ -1,4 +1,6 @@
-# ULTRON Autonomous Desktop Agent — Complete Overhaul Changelog
+# ULTRON – Intelligent AI Desktop Assistant: Autonomous Agent Overhaul Changelog
+
+> **Developed and maintained by Nithish** (`https://github.com/Nithish598/astra`)
 
 ## Overhaul Phase 1–17: Autonomous Intelligence, MCP Repair, Live Tool Budget, WhatsApp, Coding, Paint & Chess
 - Backed up pre-overhaul files to `backups/overhaul_backup_v3/`.

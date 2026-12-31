@@ -1,7 +1,8 @@
 """
-Ultron Cybernetic Holographic 3D Avatar for the HUD.
+ULTRON Holographic 2D/3D Fallback Avatar for the HUD.
+Maintained by Nithish (https://github.com/Nithish598/astra).
 
-Engineered to authentically match the official MCU Ultron Prime:
+Legacy fallback renderer when OpenGL Kawaii 3D avatar is unavailable:
   * High-fidelity multi-layer compositor using authentic Ultron Prime chassis
   * Precision-masked articulated titanium mandible plate with real-time lip-sync
   * Deep internal 3D throat cavity with glowing crimson vocal furnace & titanium grill slats
@@ -32,7 +33,7 @@ def _clamp(val: float, lo: float, hi: float) -> float:
 
 
 class UltronAvatar:
-    """Authentic MCU Ultron Prime 3D Cybernetic Avatar with real-time vocal articulation."""
+    """ULTRON Holographic Fallback Avatar with real-time vocal articulation."""
 
     SPAN: float = 1.35  # Normalized vertical span for HUD layout calculation
 
@@ -92,9 +93,9 @@ class UltronAvatar:
             candidates.append(Path(image_path))
         candidates.extend([
             Path("ultron_avatar.png"),
-            Path("ultron.jpeg"),
             Path(__file__).resolve().parent.parent / "ultron_avatar.png",
-            Path(__file__).resolve().parent.parent / "ultron.jpeg",
+            Path(__file__).resolve().parent.parent / "docs" / "assets" / "ultron_kawaii_character.png",
+            Path(__file__).resolve().parent.parent / "assets" / "kawaii" / "cache" / "ultron_profile_icon.png",
         ])
 
         for c in candidates:
