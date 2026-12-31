@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/ultron_ui_dark.png" alt="NIMO (நிமோ) — Your Intelligent AI Companion Running on Windows 11" width="100%" />
+<img src="docs/assets/nimo_ui_dark.png" alt="NIMO (நிமோ) — Your Intelligent AI Companion Running on Windows 11" width="100%" />
 
 # NIMO (நிமோ)
 
@@ -34,20 +34,20 @@
 
 *(Launch via `python nimo.py` or `python main.py`.)*
 
-Designed for practical everyday workflows rather than isolated demos, ULTRON interprets natural-language voice and text commands, plans multi-step operations across browsers and desktop applications, verifies execution outcomes through live DOM, UI Automation, and visual checks, and enforces explicit human-in-the-loop safety gates before sensitive actions.
+Designed for practical everyday workflows rather than isolated demos, **NIMO** interprets natural-language voice and text commands, plans multi-step operations across browsers and desktop applications, verifies execution outcomes through live DOM, UI Automation, and visual checks, and enforces explicit human-in-the-loop safety gates before sensitive actions.
 
 ---
 
 ## Core Capabilities
 
 ### 1. Multimodal AI Intelligence
-ULTRON combines real-time conversational streaming (`Gemini Live`) with structured intent recognition, multi-turn context management, and secondary REST LLM connectors (`core/gemini.py`, `core/llm_client.py`, `core/task_understanding_agent.py`). Requests are classified cleanly into direct responses, deterministic browser workflows, MCP tool calls, or native desktop actions.
+**NIMO** combines real-time conversational streaming (`Gemini Live`) with structured intent recognition, multi-turn context management, and secondary REST LLM connectors (`core/gemini.py`, `core/llm_client.py`, `core/task_understanding_agent.py`). Requests are classified cleanly into direct responses, deterministic browser workflows, MCP tool calls, or native desktop actions.
 
 ### 2. Multilingual Voice Assistant
-ULTRON supports natural multilingual voice interaction with **English** as the primary documentation and presentation language alongside **Tamil**, **Tanglish**, and configurable language switching—subject to the configured AI model, voice provider, and language capabilities (`core/language_manager.py`, `core/voice_manager.py`). Full-duplex audio streaming combines **Silero ONNX VAD**, acoustic echo handling, instant barge-in interruption, and unified speech-queue management (`core/audio_preprocess.py`, `core/echo.py`, `core/tts.py`).
+**NIMO** supports natural multilingual voice interaction with **English** as the primary documentation and presentation language alongside **Tamil**, **Tanglish**, and configurable language switching—subject to the configured AI model, voice provider, and language capabilities (`core/language_manager.py`, `core/voice_manager.py`). Full-duplex audio streaming combines **Silero ONNX VAD**, acoustic echo handling, instant barge-in interruption, and unified speech-queue management (`core/audio_preprocess.py`, `core/echo.py`, `core/tts.py`).
 
 ### 3. Autonomous Browser Agent
-Powered by **Vercel Agent Browser** and **Playwright** (`core/agent_browser_client.py`, `core/autonomous_browser_engine.py`, `core/browser_interaction_engine.py`), ULTRON operates live visible browser sessions using DOM and accessibility-tree inspection rather than brittle screen coordinates. It supports verified window scrolling, nested-container scrolling, horizontal scrolling, infinite scroll handling, SPA readiness waiting, and automatic recovery from stale elements or modal overlays.
+Powered by **Vercel Agent Browser** and **Playwright** (`core/agent_browser_client.py`, `core/autonomous_browser_engine.py`, `core/browser_interaction_engine.py`), **NIMO** operates live visible browser sessions using DOM and accessibility-tree inspection rather than brittle screen coordinates. It supports verified window scrolling, nested-container scrolling, horizontal scrolling, infinite scroll handling, SPA readiness waiting, and automatic recovery from stale elements or modal overlays.
 
 ### 4. Intelligent Web Form Automation
 A website-independent form automation engine (`core/browser_form_engine.py`) dynamically inspects Google Forms and semantic web forms without hardcoding form URLs or field IDs. It handles short answers, paragraphs, radio buttons, checkboxes, dropdowns, ratings, linear scales, multiple-choice and checkbox grids, multi-section navigation (`Next` / `Back`), spelling corrections, clear-and-refill rebuilds, and pre-submission review gates.
@@ -56,7 +56,7 @@ A website-independent form automation engine (`core/browser_form_engine.py`) dyn
 Structured product research and shopping workflows (`core/browser_workflows.py`) support product search, strict budget filtering, multi-page specification comparison, exact product identity and variant verification, text and icon-based Add-to-Cart interaction, cart quantity updates, item removal, live cart verification, and interactive login/checkout handoff—stopping strictly before payment.
 
 ### 6. Food & Grocery Automation
-Supports natural-language restaurant, dish, and instant-grocery workflows (`core/browser_workflows.py`) across platforms such as Zomato, Swiggy, Blinkit, and Zepto. ULTRON compares ratings and prices, applies platform filters, manages cart quantities and removals, inspects delivery location prompts, pauses for user sign-in when required, and hands off cleanly at checkout.
+Supports natural-language restaurant, dish, and instant-grocery workflows (`core/browser_workflows.py`) across platforms such as Zomato, Swiggy, Blinkit, and Zepto. **NIMO** compares ratings and prices, applies platform filters, manages cart quantities and removals, inspects delivery location prompts, pauses for user sign-in when required, and hands off cleanly at checkout.
 
 ### 7. Travel & Entertainment Workflows
 Dedicated workflow modules (`core/browser_workflows.py`, `actions/flight_finder.py`) support train route, schedule, class, and fare inspection; flight schedule, fare, and baggage comparison; and movie discovery, cinema showtimes, and DOM/SVG seat-map inspection with manual handoff when opaque canvas layouts or portal verification checks appear.
@@ -68,42 +68,42 @@ Multi-website research (`core/browser_workflows.py`, `core/google_search_engine.
 Native Windows 11 integration (`core/autonomous_computer_use.py`, `core/windows_system_control.py`, `core/file_explorer_agent.py`) combines an out-of-process C# **Windows UI Automation** helper (`vendor/windows-helper.cs`) with Win32 APIs (`pywin32`, `pywinauto`, `pyautogui`, `pycaw`, `psutil`) for application launching, window management, File Explorer operations, keyboard/mouse control, display settings, volume control, and live process monitoring.
 
 ### 10. Computer Vision & Gesture Control
-Real-time webcam intelligence (`core/camera_tracking_manager.py`, `core/hand_tracking_mode.py`, `core/face_tracking_mode.py`, `core/eye_tracking_mode.py`) uses **OpenCV** and **MediaPipe** to enable hand tracking, face-pose navigation, and calibrated iris-based eye-gaze tracking—complete with **One Euro Filter** cursor stabilization (`core/precision_cursor_filter.py`), pinch clicks, gesture scrolling, and a 0.5-second visual gaze dwell ring.
+Real-time webcam intelligence (`core/camera_tracking_manager.py`, `core/hand_tracking_mode.py`, `core/face_tracking_mode.py`, `core/eye_tracking_mode.py`) uses **OpenCV** and **MediaPipe** to enable hand tracking, face-pose navigation, and iris-based eye-gaze tracking—complete with **One Euro Filter** cursor stabilization (`core/precision_cursor_filter.py`), pinch clicks, gesture scrolling, and a 0.5-second visual gaze dwell ring.
 
 ### 11. 3D Kawaii Assistant Interface
-At the center of ULTRON's translucent **PyQt6** glassmorphism desktop UI (`ui.py`, `core/minimal_ui_widgets.py`) sits ULTRON's original 3D Kawaii character rendered live via **QOpenGLWidget** (`core/kawaii_gl_renderer.py`, `core/kawaii_expressions.py`, `core/viseme.py`). The character responds dynamically with blinking, idle breathing, listening/thinking/speaking states, facial expressions, and real-time audio-driven jaw lip-sync.
+At the center of NIMO's translucent **PyQt6** glassmorphism desktop UI (`ui.py`, `core/minimal_ui_widgets.py`) sits NIMO's original 3D Kawaii character rendered live via **QOpenGLWidget** (`core/kawaii_gl_renderer.py`, `core/kawaii_expressions.py`, `core/viseme.py`). The character responds dynamically with blinking, idle breathing, listening/thinking/speaking states, facial expressions, and real-time audio-driven jaw lip-sync.
 
 ### 12. Memory & Personalization
-ULTRON pairs local JSON personal memory and multi-turn conversation history (`memory/memory_manager.py`, `memory/conversation_history.py`) with **SQLite** persistence, **SQLite FTS5** workspace full-text search (`actions/workspace_recall.py`), and the **Cerebro** local semantic knowledge graph (`memory/cerebro_graph.py`) for contextual recall across sessions.
+**NIMO** pairs local JSON personal memory and multi-turn conversation history (`memory/memory_manager.py`, `memory/conversation_history.py`) with a **20 GB configurable SQLite + FTS5 local memory database & storage manager** (`memory/nimo_memory_db.py`, `memory/storage_manager.py`, `actions/memory_control.py`) featuring SHA-256 backup/restore and the **Cerebro** local semantic knowledge graph (`memory/cerebro_graph.py`) for contextual recall across sessions.
 
 ### 13. MCP Tool Integration
-A built-in **Model Context Protocol (MCP)** architecture (`core/mcp_manager.py`, `core/mcp_client.py`, `config/mcp_servers.json`) orchestrates **5 stdio MCP servers exposing 64 live tools** alongside **73 auto-discovered action modules** spanning workspace Git/SQLite/shell operations, Windows UIA desktop controls, Windows system settings, developer apps, and communication workflows.
+A built-in **Model Context Protocol (MCP)** architecture (`core/mcp_manager.py`, `core/mcp_client.py`, `config/mcp_servers.json`) orchestrates **5 stdio MCP servers exposing 64 live tools** alongside **74 auto-discovered action modules** spanning workspace Git/SQLite/shell operations, Windows UIA desktop controls, Windows system settings, developer apps, and communication workflows.
 
 ### 14. Developer & Productivity Tools
 Specialized desktop agents handle **Gmail** composition and editing (`core/gmail_browser_agent.py`, `core/gmail_agent.py`), **YouTube** playback and OCR-assisted ad skipping (`core/youtube_agent.py`), **WhatsApp Desktop** unread inspection (`core/whatsapp_inspector.py`), **Microsoft Paint** vector artwork (`core/paint_artist.py`), **VS Code** coding/debugging & online compiler execution (`core/coding_agent.py`, `core/online_compiler.py`), a FIDE **Chess** engine (`core/chess_engine.py`), and an encrypted **FastAPI** mobile companion dashboard (`dashboard/server.py`).
 
 ### 15. Security & Action Verification
-Every consequential operation passes through independent postcondition verification (`core/action_verification_engine.py`), single-owner browser locking, duplicate-action and idempotency guards, a 4-layer safety gate (`core/safety_gate.py`), hardware-level double-tap **`Esc×2`** emergency stop, and user-controlled login checkpoints. ULTRON never captures passwords or OTPs, never bypasses CAPTCHA or authentication protections, and always stops before payments, final orders, real bookings, or unauthorized submissions.
+Every consequential operation passes through independent postcondition verification (`core/action_verification_engine.py`), single-owner browser locking, duplicate-action and idempotency guards, a 4-layer safety gate (`core/safety_gate.py`), hardware-level double-tap **`Esc×2`** emergency stop, DPAPI credential storage (`core/secure_credentials.py`), and user-controlled login checkpoints. **NIMO** never captures passwords or OTPs, never bypasses CAPTCHA or authentication protections, and always stops before payments, final orders, real bookings, or unauthorized submissions.
 
 ---
 
 ## 3D Kawaii Assistant Interface
 
-### Workspace View — Settings, `About ULTRON` & Live Activity Log
+### Workspace View — Settings, `About NIMO` & Live Activity Log
 
 <div align="center">
-<img src="docs/assets/ultron_ui_workspace.png" alt="ULTRON Desktop Workspace with Settings Drawer, About ULTRON, and Activity Log" width="100%" />
+<img src="docs/assets/nimo_ui_workspace.png" alt="NIMO Desktop Workspace with Settings Drawer, About NIMO, and Live Activity Log" width="100%" />
 </div>
 
-*Live capture of ULTRON's interactive workspace on Windows 11: centered real-time 3D OpenGL Kawaii character with luminous reflection and audio waveform, left Settings drawer (`Voice Synthesis`, `Appearance`, `Memory`, `Gmail`, and `About ULTRON`), and right real-time Activity Log.*
+*Live capture of NIMO's interactive workspace on Windows 11: centered real-time 3D OpenGL Kawaii character with luminous reflection and audio waveform, left Settings drawer (`Voice Synthesis`, `Appearance`, `Memory`, `Gmail`, `Performance & Hardware`, `Gemini API Key`, and `About NIMO`), and right real-time Activity Log.*
 
 ### Frosted Light Theme Mode
 
 <div align="center">
-<img src="docs/assets/ultron_ui_light.png" alt="ULTRON Desktop Interface in Light Theme Mode" width="100%" />
+<img src="docs/assets/nimo_ui_light.png" alt="NIMO Desktop Interface in Light Theme Mode" width="100%" />
 </div>
 
-*ULTRON running in Light Theme mode with frosted glassmorphism controls, live `Online` indicator, multi-color audio waveform, and radiant 3D Kawaii presence.*
+*NIMO running in Light Theme mode with frosted glassmorphism controls, live `Online` indicator, multi-color audio waveform, and radiant 3D Kawaii presence.*
 
 ---
 
@@ -153,7 +153,7 @@ flowchart TD
 
 ## Feature Catalogue Summary (F-001 to F-150)
 
-ULTRON's capabilities are documented across **150 ordered, source-verified feature entries (`F-001` – `F-150`)** in **[FEATURE_CATALOGUE.md](FEATURE_CATALOGUE.md)**, each mapped to real repository modules and honest verification status (`Live Verified`, `Tested Locally`, or `Implemented`).
+NIMO's capabilities are documented across **150 ordered, source-verified feature entries (`F-001` – `F-150`)** in **[FEATURE_CATALOGUE.md](FEATURE_CATALOGUE.md)**, each mapped to real repository modules and honest verification status (`Live Verified`, `Tested Locally`, or `Implemented`).
 
 | # | Category | Feature IDs | Focus Area |
 | :---: | :--- | :---: | :--- |
@@ -222,22 +222,23 @@ Every technology below is verified directly against the repository's source file
 ## Project Structure
 
 ```text
-Ultron/
+NIMO/
+├── nimo.py                      # Official NIMO (நிமோ) desktop launcher
 ├── main.py                      # Application bootstrap, Gemini Live voice loop & orchestration
 ├── ui.py                        # PyQt6 translucent window, HUD & desktop integration
 ├── setup.py                     # Guided dependency & browser setup utility
 ├── requirements.txt             # Python package manifest
 ├── .env.example                 # Safe environment variable template
-├── actions/                     # Dynamic action modules (73 active auto-discovered tools)
+├── actions/                     # Dynamic action modules (74 active auto-discovered tools)
 ├── core/                        # Core AI, browser, vision, voice, UI & verification engines
 │   └── mcp_servers/             # 5 built-in stdio MCP servers (64 live tools)
 ├── config/
 │   ├── api_keys.json.example    # Safe configuration template
 │   ├── mcp_servers.json         # MCP server configuration
-│   ├── ultron.ico               # Application icon
+│   ├── nimo.ico                 # Application icon
 │   └── models/                  # Silero VAD ONNX & MediaPipe Hand/Face task models
 ├── dashboard/                   # Encrypted FastAPI + Uvicorn remote mobile dashboard
-├── memory/                      # Local personal memory, history & Cerebro SQLite graph
+├── memory/                      # Local personal memory, SQLite+FTS5 & Cerebro graph
 ├── assets/kawaii/               # Original 3D Kawaii character mesh & render cache
 ├── docs/assets/                 # README banners, character showcase & UI screenshots
 ├── FEATURE_CATALOGUE.md         # Ordered 150-feature verified catalogue (F-001 to F-150)
@@ -294,7 +295,7 @@ Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/
 
 ```json
 {
-    "assistant_name": "Ultron",
+    "assistant_name": "NIMO",
     "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
     "os_system": "windows",
     "provider": "gemini",
@@ -311,12 +312,12 @@ Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/
 - **Microphone:** *Settings → Privacy & security → Microphone* → Allow desktop apps to access your microphone.
 - **Camera (optional):** *Settings → Privacy & security → Camera* → Allow desktop apps to access your camera.
 
-### 7. Run ULTRON
+### 7. Run NIMO
 ```powershell
-python main.py
+python nimo.py
 ```
 
-Press **`Esc` twice (`Esc×2`)** or say **`"ULTRON STOP"`** at any time to immediately halt active desktop or browser automation.
+Press **`Esc` twice (`Esc×2`)** or say **`"Goodbye NIMO"`** to stop automation or exit cleanly.
 
 ### Troubleshooting
 
@@ -324,9 +325,9 @@ Press **`Esc` twice (`Esc×2`)** or say **`"ULTRON STOP"`** at any time to immed
 | :--- | :--- |
 | **`agent-browser` not recognized** | Run `npm install -g agent-browser`, restart PowerShell so global npm binaries are on `PATH`, and confirm with `agent-browser --version`. |
 | **Microphone not capturing audio** | Verify Windows Privacy → Microphone permissions and ensure your input device is not exclusively locked by another app. |
-| **Gemini connection error** | Check that `gemini_api_key` in `config/api_keys.json` has no extra whitespace and that outbound HTTPS/WebSocket access is available. |
+| **Gemini connection error** | Check that `gemini_api_key` in `config/api_keys.json` (or **Settings → Gemini API Key**) has no extra whitespace and that outbound HTTPS/WebSocket access is available. |
 | **Camera tracking does not open** | Close other apps using the webcam and adjust `"camera_index"` (`0`, `1`, …) in `config/api_keys.json`. |
-| **Website prompts for login or CAPTCHA** | Complete verification directly in the visible Chrome window; ULTRON pauses safely and resumes from its checkpoint once authenticated. |
+| **Website prompts for login or CAPTCHA** | Complete verification directly in the visible Chrome window; **NIMO** pauses safely and resumes from its checkpoint once authenticated. |
 
 ---
 
@@ -345,7 +346,7 @@ Third-Year B.Sc. Computer Science Student · Aspiring AI Engineer
 
 ```text
 Copyright © 2026 Nithish.
-ULTRON — Intelligent AI Desktop Assistant.
+NIMO (நிமோ) — Your Intelligent AI Companion.
 ```
 
 </div>
