@@ -88,6 +88,7 @@ FOOD_GROCERY_PLATFORMS: dict[str, dict[str, str]] = {
         "name": "Zomato",
         "category": "food",
         "search": "https://www.zomato.com/search?q={q}",
+        "delivery_home": "https://www.zomato.com/delivery",
     },
     "blinkit": {
         "name": "Blinkit",
@@ -97,7 +98,7 @@ FOOD_GROCERY_PLATFORMS: dict[str, dict[str, str]] = {
     "zepto": {
         "name": "Zepto",
         "category": "grocery",
-        "search": "https://www.zeptonow.com/search?query={q}",
+        "search": "https://www.zepto.com/search?query={q}",
     },
 }
 
@@ -507,6 +508,19 @@ def parse_food_grocery_request(
 ) -> dict[str, Any]:
     """Extract food/grocery query, platform, budget, rating, dietary & delivery filters at 0 LLM tokens."""
     txt = (raw_text or "").strip()
+    # If Gemini Live passed a bilingual "Tamil | English" goal (e.g. "Zeptoல ... | Order some snacks on Zepto"),
+    # prefer the clean English/Latin segment for search extraction while keeping full text for platform/diet detection!
+    search_src = txt
+    if "|" in txt:
+        parts = [p.strip() for p in txt.split("|") if p.strip()]
+        latin_parts = [p for p in parts if len(re.findall(r"[A-Za-z]{2,}", p)) >= 1]
+        if latin_parts:
+            # Prefer the part with highest ratio of Latin characters (clean English translation)
+            search_src = max(
+                latin_parts,
+                key=lambda p: (len(re.findall(r"[A-Za-z]", p)) / max(1, len(p)), len(re.findall(r"[A-Za-z]{2,}", p))),
+            )
+
     plat = normalize_food_grocery_platform(platform, url, txt)
     pinfo = FOOD_GROCERY_PLATFORMS.get(plat, {"name": plat.title(), "category": "food"})
     budget = max_budget if max_budget is not None else parse_budget_inr(txt)
@@ -535,24 +549,66 @@ def parse_food_grocery_request(
 
     loc = (location or "").strip()
     if not loc:
-        m_loc = re.search(r"\b(?:in|near|at|deliver\s+to)\s+([A-Za-z][A-Za-z\s]{2,28}?)(?:\s+(?:under|below|on|from|with|rating)|$)", txt, re.I)
+        m_loc = re.search(r"\b(?:in|near|at|deliver\s+to)\s+([A-Za-z][A-Za-z\s]{2,28}?)(?:\s+(?:under|below|on|from|with|rating)|$)", search_src, re.I)
         if m_loc:
             cand = m_loc.group(1).strip()
             if cand.lower() not in ("swiggy", "zomato", "blinkit", "zepto", "chrome", "tamil", "english"):
                 loc = cand
 
-    clean_q = re.sub(
-        r"(?i)\b(?:ultron|please|order|find|search\s+for|compare|best|top|restaurants?|groceries|grocery|"
-        r"on\s+(?:swiggy|zomato|blinkit|zepto)|(?:swiggy|zomato|blinkit|zepto)(?:-la|\s+la)?|"
-        r"under\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|below\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|within\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|"
-        r"free\s+delivery|fast\s+delivery|rating\s*(?:above|over|>=)?\s*\d(?:\.\d)?\+?|pannu|kudu|kaattu)\b",
-        " ",
-        txt,
+    # Map common Tamil-only food/grocery terms when no English search words exist
+    _ta_food_map = (
+        ("சிக்கன் பிரியாணி", "chicken biryani"),
+        ("மட்டன் பிரியாணி", "mutton biryani"),
+        ("வெஜ் பிரியாணி", "veg biryani"),
+        ("பிரியாணி", "biryani"),
+        ("ஸ்நாக்ஸ்", "snacks"),
+        ("தின்பண்ட", "snacks"),
+        ("சிப்ஸ்", "chips"),
+        ("பிஸ்கட்", "biscuits"),
+        ("சாக்லேட்", "chocolate"),
+        ("பால்", "milk"),
+        ("வெங்காயம்", "onion"),
+        ("தக்காளி", "tomato"),
+        ("முட்டை", "eggs"),
+        ("ரொட்டி", "bread"),
+        ("பழம்", "fruits"),
+        ("காய்கறி", "vegetables"),
+        ("தோசை", "dosa"),
+        ("இட்லி", "idli"),
+        ("பீட்சா", "pizza"),
+        ("பர்கர்", "burger"),
     )
-    clean_q = re.sub(r"[,.;:!?]+", " ", clean_q)
+    q_work = search_src
+    if len(re.findall(r"[A-Za-z]{3,}", re.sub(r"(?i)\b(?:swiggy|zomato|blinkit|zepto|ultron)\b", "", q_work))) == 0:
+        for ta_k, en_v in _ta_food_map:
+            if ta_k in txt:
+                q_work = en_v
+                break
+
+    # Strip non-ASCII (Tamil/Hindi) words when clean English tokens are present so we NEVER paste Tamil sentences into Zepto/Blinkit!
+    if re.search(r"[A-Za-z]{2,}", q_work):
+        q_work = re.sub(r"[^\x00-\x7F₹]+", " ", q_work)
+
+    clean_q = re.sub(r"\([^)]*(?:₹|rs\.?|inr|\d+\s*(?:g|kg|ml|l))[^)]*\)", " ", q_work, flags=re.I)
+    clean_q = re.sub(r"\[[^\]]+\]", " ", clean_q)
+    clean_q = re.sub(
+        r"(?i)\b(?:ultron|please|order|buy|add|get\s+me|want\s+to|find|search\s+for|compare|best|top|some|any|good|"
+        r"restaurants?|groceries|grocery|to\s+(?:my\s+)?cart|into\s+(?:my\s+)?cart|and\s+proceed(?:\s+to\s+(?:checkout|payment|review))?|"
+        r"proceed\s+to\s+(?:checkout|payment|review)|and\s+change\s+quantity\s+to\s+\d+|change\s+quantity\s+to\s+\d+|"
+        r"and\s+show\s+me\s+checkout|show\s+me\s+checkout|"
+        r"\d+\s*(?:packs?|packets?|pcs|pieces?|bottles?|boxes?)\s*(?:of)?|"
+        r"(?:in|on|at|from)\s+(?:swiggy|zomato|blinkit|zepto)|(?:swiggy|zomato|blinkit|zepto)(?:-la|\s+la)?|"
+        r"under\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|below\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|within\s*(?:₹|rs\.?|inr)?\s*[\d,]+k?|"
+        r"free\s+delivery|fast\s+delivery|rating\s*(?:above|over|>=)?\s*\d(?:\.\d)?\+?|pannu|podu|poda|podunga|kudu|kaattu|venum)\b",
+        " ",
+        clean_q,
+    )
+    clean_q = re.sub(r"[,.;:!?|]+", " ", clean_q)
+    clean_q = re.sub(r"\b(?:and|from|to|the|a|an|for|of|in|on|my|me)\b$", "", clean_q, flags=re.I)
+    clean_q = re.sub(r"^(?:and|from|to|the|a|an|for|of|in|on|my|me)\b", "", clean_q, flags=re.I)
     clean_q = re.sub(r"\s+", " ", clean_q).strip()
     if len(clean_q) < 2:
-        clean_q = txt
+        clean_q = re.sub(r"[^\x00-\x7F]+", " ", search_src).strip() or txt
 
     return {
         "platform": plat,
@@ -1098,7 +1154,7 @@ _EXTRACT_FOOD_JS = r"""(() => {
     if (!el) return false;
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+    return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0.05;
   };
   const walkText = el => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -1112,59 +1168,233 @@ _EXTRACT_FOOD_JS = r"""(() => {
     const rp = (s || '').match(/costs?\s*:?\s*(\d{2,5})\s*rupees?/i);
     return rp ? parseFloat(rp[1]) : null;
   };
+  const host = (location.hostname || '').toLowerCase();
+  const isSwiggy = host.includes('swiggy.');
+  const isZomato = host.includes('zomato.');
+  const isBlinkit = host.includes('blinkit.');
+  const isZepto = host.includes('zepto');
+
   const out = [];
   const seen = new Set();
-  const selectors = [
-    '.restaurant-card', '.menu-item', '.dish-card', '.grocery-card', '.grocery-item',
-    '[data-testid*="rest" i]', '[data-testid*="dish" i]', '[data-testid*="menu-item" i]',
-    '[data-testid*="grocery" i]', '[data-testid*="product" i]',
-    '.product-card', 'article', 'div.styles_container__2'
-  ];
   const nodes = [];
   const seenNodes = new Set();
-  for (const sel of selectors) {
-    for (const el of document.querySelectorAll(sel)) {
-      if (!seenNodes.has(el) && isVis(el) && !el.closest('#cart, #cart-drawer, .cart-drawer, header, nav, footer')) {
-        seenNodes.add(el);
-        nodes.push(el);
+  const pushNode = el => {
+    if (!el || seenNodes.has(el) || !isVis(el)) return;
+    if (el.closest('#cart, #cart-drawer, .cart-drawer, [role="dialog"], header, nav, footer')) return;
+    const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+    if (tid.startsWith('search-tab') || tid === 'search-pl-dish-group-card' || tid === 'search-pl-wrapper') return;
+    seenNodes.add(el);
+    nodes.push(el);
+  };
+
+  // 1. Platform-precise live selectors first (Swiggy, Zomato, Blinkit, Zepto)
+  if (isSwiggy) {
+    for (const el of document.querySelectorAll('[data-testid="normal-dish-item"], [data-testid*="rest-card" i], [data-testid*="restaurant-card" i]')) {
+      pushNode(el);
+      if (nodes.length >= 36) break;
+    }
+  }
+  if (isZepto) {
+    for (const el of document.querySelectorAll('a[data-testid="product-card"], a[href*="/pn/"]')) {
+      pushNode(el);
+      if (nodes.length >= 36) break;
+    }
+  }
+  if (isBlinkit) {
+    for (const el of document.querySelectorAll('div[role="button"][id]')) {
+      if (/^\d{2,}$/.test((el.id || '').trim())) {
+        pushNode(el);
+        if (nodes.length >= 36) break;
       }
     }
-    if (nodes.length >= 36) break;
   }
+  if (isZomato && /\/order(?:\/|$|\?)/i.test(location.href)) {
+    const seenDish = new Set();
+    for (const h of document.querySelectorAll('h4')) {
+      if (!isVis(h) || h.closest('header, nav, footer, [role="dialog"]')) continue;
+      const nm = clean(h.innerText || '');
+      if (!nm || nm.length < 3 || nm.length > 90 || seenDish.has(nm.toLowerCase())) continue;
+      let box = h.parentElement;
+      let hitBox = null;
+      for (let d = 0; d < 6 && box; d++) {
+        const bt = clean(box.innerText || '');
+        const r = box.getBoundingClientRect();
+        if (bt.length >= nm.length + 3 && bt.length <= 550 && r.height >= 45 && r.height <= 260 && /₹\s*\d/.test(bt)) {
+          const addEl = Array.from(box.querySelectorAll('button, [role="button"], div, span, i')).find(b => {
+            if (!isVis(b) || (b.tagName === 'DIV' && b.children.length > 1)) return false;
+            const t = clean(b.innerText || '');
+            return /^\s*add\s*$/i.test(t) || /^[-−+]$/.test(t) || (/^\d{1,2}$/.test(t) && box.querySelectorAll('i, svg').length >= 2);
+          });
+          if (addEl) { hitBox = box; break; }
+        }
+        box = box.parentElement;
+      }
+      if (hitBox) {
+        seenDish.add(nm.toLowerCase());
+        pushNode(hitBox);
+        if (nodes.length >= 36) break;
+      }
+    }
+  } else if (isZomato) {
+    const seenHref = new Set();
+    for (const a of document.querySelectorAll('a[href*="/order"]')) {
+      if (!isVis(a) || a.closest('header, nav, footer')) continue;
+      const baseHref = (a.getAttribute('href') || '').split('?')[0];
+      if (!baseHref || seenHref.has(baseHref)) continue;
+      let box = a;
+      for (let k = 0; k < 4 && box.parentElement; k++) {
+        const t = clean(box.innerText || '');
+        const r = box.getBoundingClientRect();
+        if (t.length >= 20 && t.length <= 450 && /(?:₹|min)/i.test(t) && r.height >= 120 && r.height <= 560) break;
+        box = box.parentElement;
+      }
+      const bt = clean(box.innerText || '');
+      if (bt.length >= 16 && bt.length <= 650 && /(?:₹|min)/i.test(bt)) {
+        seenHref.add(baseHref);
+        pushNode(box);
+        if (nodes.length >= 28) break;
+      }
+    }
+  }
+
+  // 2. Standard & fixture card selectors (preserves Phase 3 mock fixtures & generic food/grocery sites)
+  if (nodes.length < 4) {
+    const selectors = [
+      '.restaurant-card', '.menu-item', '.dish-card', '.grocery-card', '.grocery-item',
+      '[data-testid*="menu-item" i]', '[data-testid*="grocery" i]', '[data-testid*="product-card" i]',
+      '[data-testid*="rest" i]', '[data-testid*="dish" i]', '[data-testid*="product" i]',
+      '.product-card', 'article', 'div.styles_container__2'
+    ];
+    for (const sel of selectors) {
+      for (const el of document.querySelectorAll(sel)) {
+        pushNode(el);
+        if (nodes.length >= 36) break;
+      }
+      if (nodes.length >= 36) break;
+    }
+  }
+
+  // 3. Universal semantic fallback: climb from visible ADD / ₹ nodes in compact grid cards
+  if (nodes.length < 2) {
+    const addLeaves = Array.from(document.querySelectorAll('button, [role="button"], div')).filter(el =>
+      isVis(el) && el.children.length <= 1 && /^\s*add\s*$/i.test(clean(el.innerText || '')) &&
+      !el.closest('#cart, #cart-drawer, .cart-drawer, [role="dialog"], header, nav, footer')
+    );
+    for (const btn of addLeaves) {
+      let c = btn.parentElement;
+      for (let k = 0; k < 7 && c && c.parentElement; k++) {
+        const r = c.getBoundingClientRect();
+        const t = clean(c.innerText || '');
+        if (r.width >= 130 && r.width <= 460 && r.height >= 150 && r.height <= 520 && /(?:₹|Rs\.?)\s*\d/i.test(t) && t.length <= 500) {
+          pushNode(c);
+          break;
+        }
+        c = c.parentElement;
+      }
+      if (nodes.length >= 24) break;
+    }
+  }
+
+  const isNoiseLine = l => (
+    !l ||
+    /^(?:off|add|notify|out\s+of\s+stock|sold\s+out|customisable|customizable|promoted|ad|bestseller|must\s+try|explore|view|−|-|\+|\d{1,2})$/i.test(l) ||
+    /^(?:₹|Rs\.?|INR)\s*[\d,]+(?:\.\d{1,2})?(?:\s*for\s*(?:one|two))?$/i.test(l) ||
+    /^(?:\d{1,2}%\s*off|flat\s*₹?\d+\s*off|₹\s*[\d,]+\s*off|save\s*₹?\d+|free\s+delivery)$/i.test(l) ||
+    /^\d{1,2}(?:\s*[-–]\s*\d{1,2})?\s*mins?$/i.test(l) ||
+    /^(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pieces?|pack|packs?|tablets?|eggs?)(?:\s+or\s+\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pack))?$/i.test(l) ||
+    /^[1-5](?:\.\d)?(?:\s*\([\d.,kK+]+\))?$/.test(l) ||
+    /^\([\d.,kKmM+]+\)$/.test(l)
+  );
+
   for (const el of nodes) {
     const txt = clean(walkText(el));
-    if (txt.length < 10 || txt.length > 1200) continue;
-    let priceM = txt.match(/(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?(?:\s*for\s*two)?/i);
-    let priceStr = priceM ? priceM[0] : '';
+    if (txt.length < 8 || txt.length > 1200) continue;
+
+    // Extract price (prefer selling price, handle '₹200 for one', 'Costs: 255 rupees', and Blinkit/Zepto selling vs MRP)
+    const rawLines = (el.innerText || '').split('\n').map(clean).filter(Boolean);
+    let priceStr = '';
+    let priceNum = null;
+    const priceLine = rawLines.find(l => /^(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?(?:\s*for\s*(?:one|two))?$/i.test(l));
+    if (priceLine) {
+      priceStr = priceLine;
+      priceNum = parsePrice(priceLine);
+    }
+    if (!priceStr) {
+      const priceM = txt.match(/(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?(?:\s*for\s*(?:one|two))?/i);
+      if (priceM) { priceStr = priceM[0]; priceNum = parsePrice(priceStr); }
+    }
     if (!priceStr) {
       const rpM = txt.match(/costs?\s*:?\s*(\d{2,5})\s*rupees?/i);
-      if (rpM) priceStr = '₹' + rpM[1];
+      if (rpM) { priceStr = '₹' + rpM[1]; priceNum = parseFloat(rpM[1]); }
     }
-    const priceNum = parsePrice(priceStr || txt);
-    const ratingM = txt.match(/\b([1-5](?:\.\d)?)\s*(?:★|⭐|stars?|rating)/i) || txt.match(/\b([1-5]\.\d)\b/);
+
+    const ratingM = txt.match(/\b([1-5](?:\.\d)?)\s*(?:★|⭐|stars?|rating)/i) ||
+                    rawLines.map(l => l.match(/^([1-5]\.\d)(?:\s*\([\d.,kK+]+\))?$/)).find(Boolean) ||
+                    txt.match(/\b([1-5]\.\d)\b/);
     const ratingStr = ratingM ? ratingM[1] : '';
-    const timeM = txt.match(/\b(\d{1,2}(?:-\d{1,2})?\s*mins?)\b/i);
-    const timeNumM = timeM ? timeM[1].match(/\d+/) : null;
+
+    let timeM = txt.match(/\b(\d{1,2}(?:\s*[-–]\s*\d{1,2})?\s*mins?)\b/i);
+    let delivTime = timeM ? clean(timeM[1]) : '';
+    let delivMins = timeM ? parseInt((timeM[1].match(/\d+/) || ['0'])[0], 10) : null;
+
     const freeDeliv = /\bfree\s+delivery\b/i.test(txt);
     const delivFeeM = txt.match(/(?:delivery\s*(?:fee|charge|charges?)?[:\s]*((?:₹|Rs\.?|INR)\s*[\d,]+)|((?:₹|Rs\.?|INR)\s*[\d,]+)\s*delivery)/i);
     const delivChargeText = freeDeliv ? 'Free delivery' : (delivFeeM ? clean(delivFeeM[1] || delivFeeM[2] || delivFeeM[0]) : '');
     const delivChargeNum = freeDeliv ? 0 : (delivChargeText ? parsePrice(delivChargeText) : null);
-    const offerM = txt.match(/(?:\d+%\s*OFF|FLAT\s*₹?\d+\s*OFF|FREE\s*DELIVERY|SAVE\s*₹?\d+)[^|\n]{0,30}/i);
-    const unitM = txt.match(/\b(\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pieces?|pack|packs?|tablets?|eggs?))\b/i);
-    if (!priceStr && !timeM && !ratingStr) continue;
+    const offerM = txt.match(/(?:\d{1,2}%\s*OFF|FLAT\s*₹?[\d,]+\s*OFF|₹\s*[\d,]+\s*OFF|FREE\s*DELIVERY|SAVE\s*₹?[\d,]+)/i);
+    const unitLine = rawLines.find(l => /^(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pieces?|pack|packs?|tablets?|eggs?)(?:\s+or\s+\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pack))?$/i.test(l));
+    const unitM = unitLine ? [unitLine, unitLine] : txt.match(/\b((?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pieces?|pack|packs?|tablets?|eggs?))\b/i);
+    if (!priceStr && !delivTime && !ratingStr) continue;
 
-    const titleEl = el.querySelector('.item-name, .dish-name, .product-title, .restaurant-name, h2, h3, h4, .name, strong');
-    let name = clean(titleEl ? titleEl.innerText : txt.slice(0, 70));
-    const srM = name.match(/^(?:Veg|Non-?veg)\s+Item\.\s*([^.]{2,65})\./i);
-    if (srM) name = clean(srM[1]);
-    if (!name) continue;
+    // Clean product / dish / restaurant name (never polluted with 'ADD ₹ 18' or '20% OFF 8 MINS'!)
+    let name = '';
+    const srM = txt.match(/^(?:Veg|Non-?veg)\s+Item\.\s*([^.]{2,75})\./i);
+    if (srM) {
+      name = clean(srM[1]);
+    }
+    if (!name) {
+      const titleEl = el.querySelector('.item-name, .dish-name, .product-title, .restaurant-name, h2, h3, h4, .name, strong');
+      if (titleEl) {
+        const cand = clean(titleEl.innerText || '');
+        if (cand && !isNoiseLine(cand) && !/^add\s+₹/i.test(cand)) name = cand;
+      }
+    }
+    if (!name) {
+      const cleanLine = rawLines.find(l => l.length >= 3 && !isNoiseLine(l));
+      if (cleanLine) name = cleanLine;
+    }
+    if (!name) {
+      name = clean(txt.replace(/^(?:ADD\s+|Promoted\s+|Ad\s+|\d{1,2}%\s*OFF\s+|₹\s*[\d,]+\s*OFF\s+|\d{1,2}(?:\s*[-–]\s*\d{1,2})?\s*MINS?\s+|₹\s*[\d,]+\s*)+/i, '').slice(0, 80));
+    }
+    if (!name || isNoiseLine(name)) continue;
 
+    // Restaurant name & Swiggy parent group header extraction (also populates Swiggy delivery time!)
     const restEl = el.querySelector('[data-restaurant], .restaurant-name, .store-name, .outlet-name');
     let restaurant = clean(
       el.getAttribute('data-restaurant') ||
-      (restEl && restEl !== titleEl ? restEl.innerText : '') ||
+      (restEl && restEl.innerText && clean(restEl.innerText) !== name ? restEl.innerText : '') ||
       (el.closest('[data-restaurant-name]')?.getAttribute('data-restaurant-name') || '')
     );
+    if (isSwiggy && !restaurant) {
+      const grp = el.closest('[data-testid="search-pl-dish-group-card"]');
+      const hdrLink = grp && grp.querySelector('a[href*="/city/"], a[href*="/restaurants/"]');
+      if (hdrLink) {
+        const ht = clean(hdrLink.innerText || '');
+        const rName = clean(ht.replace(/^(?:Ad|By)\s+/i, '').split(/\s+(?:\d\.\d|--)\s*\(|\s*•|\s*\(\d[\d.,kK+]*\)/)[0]);
+        if (rName && rName.length >= 2 && rName.toLowerCase() !== name.toLowerCase()) restaurant = rName;
+        if (!delivTime) {
+          const htm = ht.match(/\b(\d{1,2}(?:\s*[-–]\s*\d{1,2})?\s*mins?)\b/i);
+          if (htm) { delivTime = clean(htm[1]); delivMins = parseInt((htm[1].match(/\d+/) || ['0'])[0], 10); }
+        }
+      }
+    }
+    if (isZomato && !restaurant) {
+      restaurant = name;
+    }
+
+    const linkEl = el.tagName === 'A' ? el : el.querySelector('a[href*="/order"], a[href*="/pn/"], a[href*="/city/"]');
+    const itemUrl = linkEl ? (linkEl.href || '') : '';
+
     const key = `${name.toLowerCase()}|${restaurant.toLowerCase()}|${unitM ? unitM[1].toLowerCase() : ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1175,8 +1405,15 @@ _EXTRACT_FOOD_JS = r"""(() => {
     else if (vegAttr === 'veg' || vegAttr === 'true' || /\b(pure\s+veg|veg\s+item|vegetarian|\bveg\b)\b/i.test(txt)) vegStatus = 'veg';
 
     const oos = /\b(out\s+of\s+stock|currently\s+unavailable|sold\s+out|unavailable)\b/i.test(txt);
-    const addBtn = Array.from(el.querySelectorAll('button, [role="button"]')).find(b =>
-      isVis(b) && (/^\s*(?:add|add\s+to\s+cart|\+)\s*$/i.test(clean(b.innerText || '')) || /\badd\b/i.test(b.getAttribute('aria-label') || ''))
+    const addBtn = Array.from(el.querySelectorAll('button, [role="button"], div')).find(b =>
+      isVis(b) && (b.tagName !== 'DIV' || b.children.length <= 1) &&
+      (/^\s*(?:add|add\s+to\s+cart|\+)\s*$/i.test(clean(b.innerText || '')) || /\badd\b/i.test(b.getAttribute('aria-label') || ''))
+    );
+    const hasActiveStepper = Boolean(
+      !addBtn && (
+        rawLines.some(l => /^\d{1,2}$/.test(l) && parseInt(l, 10) >= 1 && parseInt(l, 10) <= 20) &&
+        (el.querySelectorAll('button, svg, i').length >= 2 || /[-−+]/.test(txt))
+      )
     );
 
     const fgid = el.getAttribute('data-ultron-fg-id') || ('u_fg_' + (window.__ultronFgSeq++));
@@ -1190,14 +1427,15 @@ _EXTRACT_FOOD_JS = r"""(() => {
       unit_size: unitM ? clean(unitM[1]) : '',
       rating: ratingStr,
       rating_num: ratingStr ? parseFloat(ratingStr) : null,
-      delivery_time: timeM ? timeM[0] : '',
-      delivery_mins: timeNumM ? parseInt(timeNumM[0], 10) : null,
+      delivery_time: delivTime,
+      delivery_mins: delivMins,
       delivery_charge: delivChargeText,
       delivery_charge_num: delivChargeNum,
       offer: offerM ? clean(offerM[0]) : '',
       veg_status: vegStatus,
       in_stock: !oos,
-      has_add_button: Boolean(addBtn),
+      has_add_button: Boolean(addBtn || hasActiveStepper),
+      url: itemUrl.slice(0, 260),
       card_selector: `[data-ultron-fg-id="${fgid}"]`,
       snippet: txt.slice(0, 190),
     });
@@ -2311,30 +2549,202 @@ _VERIFY_CART_JS = r"""(() => {
     }
   }
 
+  // 1d. Live Food & Grocery Cart Drawer Fallback (Zepto role="dialog", Blinkit My Cart drawer, Swiggy /checkout, Zomato Your Orders sheet)
+  const cartDialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], aside')).find(d => {
+    if (!isVis(d)) return false;
+    const dt = clean(d.innerText || '');
+    return dt.length >= 20 && dt.length <= 4000 && /\b(bill\s+summary|item\s+total|delivering\s+in|my\s+cart|login\s+to\s+proceed|to\s+pay)\b/i.test(dt);
+  });
+  // Zomato expanded 'Your Orders' overlay panel (sits right above the bottom 'Your Order (N) | Subtotal | Continue' bar)
+  const zomatoOrdersPanel = (() => {
+    const cands = Array.from(document.querySelectorAll('section, div')).filter(d => {
+      if (!isVis(d) || d.closest('header, nav, footer')) return false;
+      const dt = clean(d.innerText || '');
+      const r = d.getBoundingClientRect();
+      return /^your\s+orders\b/i.test(dt) && dt.length >= 18 && dt.length <= 3200 && /₹\s*\d/.test(dt) && r.height >= 90 && r.height <= 720;
+    });
+    cands.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+    return cands[0] || null;
+  })();
+  const zomatoBottomBar = Array.from(document.querySelectorAll('section, div')).find(d => {
+    if (!isVis(d)) return false;
+    const dt = clean(d.innerText || '');
+    return /\byour\s+order\s*\(\d+\)/i.test(dt) && /\bsubtotal\b/i.test(dt) && dt.length <= 180;
+  }) || null;
+
+  const onZomatoVerify = /zomato\.com\/.*\/order\/verify\b/i.test(location.href);
+  if (items.length === 0 && (cartDialog || zomatoOrdersPanel || onZomatoVerify || /\/checkout\b/i.test(location.href))) {
+    const scope = zomatoOrdersPanel || cartDialog || document.body;
+    const seenDrawer = new Set();
+    // Locate stepper/price item rows inside the cart drawer (Zepto, Blinkit, Swiggy, Zomato /order & /order/verify)
+    const priceNodes = Array.from(scope.querySelectorAll('span, p, div')).filter(el => {
+      if (!isVis(el) || el.children.length > 1) return false;
+      return /^₹\s*[\d,]+(?:\.\d{1,2})?$/.test(clean(el.innerText || ''));
+    });
+    for (const pn of priceNodes) {
+      if (onZomatoVerify) {
+        // Skip only local upsell/tip/fee cards (narrow container <= 420 chars so we never reject the whole left column!)
+        let anc = pn.parentElement;
+        let skipNode = false;
+        for (let a = 0; a < 4 && anc && anc !== scope; a++) {
+          const at = clean(anc.innerText || '');
+          if (at.length <= 420 && /\b(complete\s+your\s+meal|tip\s+your\s+delivery|get\s+gold|donate\s+to\s+feeding|restaurant\s+packaging|delivery\s+partner\s+fee|platform\s+fee|gst\s*\(govt|cancellation\s+policy)\b/i.test(at)) {
+            skipNode = true;
+            break;
+          }
+          anc = anc.parentElement;
+        }
+        if (skipNode) continue;
+      }
+      let row = pn.parentElement;
+      let bestRow = null;
+      for (let d = 0; d < 7 && row && row !== scope; d++) {
+        const rt = clean(row.innerText || '');
+        if (/\b(bill\s+summary|item\s+total|grand\s+total|to\s+pay|delivery\s+charge|delivery\s+partner\s+fee|restaurant\s+packaging|platform\s+fee|handling\s+charge|login\s+to\s+proceed|coupons\s*&\s*offers|your\s+orders|subtotal|clear\s+cart|complete\s+your\s+meal|get\s+gold|tip\s+your|give\s+a\s+tip|savings\s+on\s+this\s+order|donate\s+to|feeding\s+india|cancellation\s+policy|delivery\s+instructions)\b/i.test(rt)) break;
+        const r = row.getBoundingClientRect();
+        if (r.height >= 32 && r.height <= 240 && rt.length >= 6 && rt.length <= 320) {
+          const rowLines = (row.innerText || '').split('\n').map(clean).filter(Boolean);
+          const hasQtyDigit = rowLines.some(l => /^\d{1,2}$/.test(l) && parseInt(l, 10) >= 1 && parseInt(l, 10) <= 20);
+          const hasStepperPair = Boolean(
+            (/[-−]/.test(rt) && /\+/.test(rt)) ||
+            row.querySelectorAll('button, i, [role="button"]').length >= 2
+          );
+          const hasInteractive = onZomatoVerify
+            ? (hasStepperPair && hasQtyDigit)
+            : Boolean(row.querySelector('img, button, i, svg') || /[-−+]/.test(rt));
+          if (hasInteractive) {
+            bestRow = row;
+            if ((row.querySelector('img') && row.querySelectorAll('button').length >= 2) || (/[-−]/.test(rt) && /\+/.test(rt))) break;
+          }
+        }
+        row = row.parentElement;
+      }
+      if (!bestRow || seenDrawer.has(bestRow)) continue;
+      seenDrawer.add(bestRow);
+
+      const lines = (bestRow.innerText || '').split('\n').map(clean).filter(Boolean);
+      const isSkip = l => /^(?:₹\s*[\d,]+(?:\.\d{1,2})?|[-−+]|add|remove|custom|savings\s+on\s+this\s+order|free|\d{1,2}|\d+\s*items?|(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack))$/i.test(l);
+      const title = lines.find(l => l.length >= 3 && !isSkip(l)) || '';
+      if (!title) continue;
+      const qtyLine = lines.find(l => /^\d{1,2}$/.test(l)) || (() => { const m = clean(bestRow.innerText || '').match(/[-−]\s*(\d{1,2})\s*\+/); return m ? m[1] : ''; })();
+      const qty = qtyLine ? parseInt(qtyLine, 10) : 1;
+      const varLine = lines.find(l => /^(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack)/i.test(l)) || '';
+      const pTxt = clean(pn.innerText || '');
+      const key = `${title.toLowerCase()}|${varLine.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const rid = bestRow.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
+      bestRow.setAttribute('data-ultron-cart-row', rid);
+      items.push({
+        pid: '',
+        href: '',
+        title: title.slice(0, 140),
+        variant: varLine.slice(0, 60),
+        quantity: qty,
+        price_text: pTxt,
+        price_num: parsePrice(pTxt),
+        row_selector: `[data-ultron-cart-row="${rid}"]`,
+      });
+    }
+    // 1e. Direct stepper-button row fallback inside cartDialog (Zepto logged-in drawer with [data-testid*="minus-btn"] / aria-label="Remove")
+    if (items.length === 0 && cartDialog) {
+      const minusBtns = Array.from(cartDialog.querySelectorAll('[data-testid*="minus-btn"], button[aria-label="Remove"], button[aria-label*="decrease" i]')).filter(isVis);
+      for (const mb of minusBtns) {
+        let row = mb.parentElement;
+        let bestRow = null;
+        for (let d = 0; d < 6 && row && row !== cartDialog; d++) {
+          const rt = clean(row.innerText || '');
+          const r = row.getBoundingClientRect();
+          if (/\b(bill\s+summary|item\s+total|to\s+pay|delivering\s+in|forgot\s+something)\b/i.test(rt)) break;
+          if (r.height >= 40 && r.height <= 220 && rt.length >= 8 && rt.length <= 280 && /₹\s*\d/.test(rt)) {
+            bestRow = row;
+            break;
+          }
+          row = row.parentElement;
+        }
+        if (!bestRow || seenDrawer.has(bestRow)) continue;
+        seenDrawer.add(bestRow);
+        const lines = (bestRow.innerText || '').split('\n').map(clean).filter(Boolean);
+        const isSkip = l => /^(?:₹\s*[\d,]+(?:\.\d{1,2})?|[-−+]|add|remove|custom|savings\s+on\s+this\s+order|free|\d{1,2}|\d+\s*items?|(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack))$/i.test(l);
+        const title = lines.find(l => l.length >= 3 && !isSkip(l)) || '';
+        if (!title) continue;
+        const qtyLine = lines.find(l => /^\d{1,2}$/.test(l)) || '1';
+        const varLine = lines.find(l => /^(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack)/i.test(l)) || '';
+        const pLine = lines.find(l => /^₹\s*[\d,]+(?:\.\d{1,2})?$/.test(l)) || (clean(bestRow.innerText || '').match(/₹\s*[\d,]+(?:\.\d{1,2})?/) || [''])[0];
+        const rid = bestRow.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
+        bestRow.setAttribute('data-ultron-cart-row', rid);
+        items.push({
+          pid: '',
+          href: '',
+          title: title.slice(0, 140),
+          variant: varLine.slice(0, 60),
+          quantity: parseInt(qtyLine, 10) || 1,
+          price_text: pLine,
+          price_num: parsePrice(pLine),
+          row_selector: `[data-ultron-cart-row="${rid}"]`,
+        });
+      }
+    }
+  }
+
   // 2. Cart badge / summary totals
   let badgeCount = null;
-  const badgeEl = document.querySelector('#nav-cart-count, [data-cart-count], .cart-count, .cart-badge, [data-testid*="cart-count" i]');
+  const badgeEl = document.querySelector('#nav-cart-count, [data-cart-count], .cart-count, .cart-badge, [data-testid*="cart-count" i], [data-testid="cart-btn"]');
   if (badgeEl && isVis(badgeEl)) {
     const bm = clean(badgeEl.innerText).match(/\b(\d{1,3})\b/);
     if (bm) badgeCount = parseInt(bm[1], 10);
   }
-  const cartBox = document.querySelector('#cart, #cart-drawer, .cart-drawer, .cart-summary, [data-testid*="cart" i]') || document.body;
-  const cTxt = clean(cartBox.innerText || '');
+  if (badgeCount === null && zomatoBottomBar) {
+    const zm = clean(zomatoBottomBar.innerText || '').match(/your\s+order\s*\((\d{1,3})\)/i);
+    if (zm) badgeCount = parseInt(zm[1], 10);
+  }
+  const cartBox = cartDialog || zomatoBottomBar || document.querySelector('#cart, #cart-drawer, .cart-drawer, .cart-summary, [data-testid*="cart" i]') || document.body;
+  const cTxt = clean((cartBox ? cartBox.innerText : '') + ' ' + (zomatoBottomBar ? zomatoBottomBar.innerText : ''));
   const subM = cTxt.match(/(?:subtotal|item\s+total|items\s+total|selling\s+price|price\s*\(\d+\s*items?\))[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
   const delivM = cTxt.match(/(?:delivery\s+(?:fee|charge|charges?)|protect\s+promise\s+fee|\bfees)[:\s]*((?:free|(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?))/i);
-  const totalM = cTxt.match(/(?:total\s+customer\s+price|total\s+amount|grand\s+total|to\s+pay|order\s+total|cart\s+total|total)[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
+  const clickPayM = cTxt.match(/click\s+to\s+pay\s*((?:₹|Rs\.?|INR)\s*[\d,]+(?:\.\d{1,2})?)/i);
+  const toPayDoubleM = cTxt.match(/to\s+pay[:\s]*(?:₹|Rs\.?|INR)\s*[\d,]+(?:\.\d{1,2})?\s+((?:₹|Rs\.?|INR)\s*[\d,]+(?:\.\d{1,2})?)/i);
+  const totalM =
+    clickPayM ||
+    toPayDoubleM ||
+    cTxt.match(/(?:to\s+pay|grand\s+total|total\s+customer\s+price|total\s+amount|order\s+total|cart\s+total)[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i) ||
+    cTxt.match(/(?:item\s+total|subtotal|total)[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
+  const loginRequiredInCart = /\b(login\s+to\s+proceed|sign\s+in\s+to\s+proceed|log\s+in\s+to\s+see\s+your\s+exact\s+total|to\s+place\s+your\s+order\s+now,\s*log\s+in)\b/i.test(cTxt);
 
-  // 3. Locate safe "View Cart / Go to Cart" link (NEVER Checkout / Pay / Place Order!)
+  // 3. Locate safe "View Cart / Go to Cart" link (including Zomato's [▲] chevron next to 'Your Order (N)')
   let cartLinkSel = '';
-  for (const el of Array.from(document.querySelectorAll('a, button, [role="button"]')).filter(isVis)) {
-    const t = clean(el.innerText || el.getAttribute('aria-label') || '');
-    if (/\b(checkout|place\s+order|proceed\s+to\s+(?:buy|pay|checkout)|pay\s+now|buy\s+now)\b/i.test(t)) continue;
-    if (/^(?:view\s+cart|go\s+to\s+cart|open\s+cart|cart(?:\s*\(\d+\))?|view\s+bag|my\s+cart)$/i.test(t) || /\/(?:cart|viewcart|bag)\b/i.test(el.getAttribute('href') || '')) {
-      const cid = el.getAttribute('data-ultron-cart-link') || ('u_clink_' + (window.__ultronCartSeq++));
-      el.setAttribute('data-ultron-cart-link', cid);
+  if (zomatoBottomBar && !zomatoOrdersPanel) {
+    const chev = zomatoBottomBar.querySelector('i');
+    const chevTarget = (chev && chev.parentElement) || chev;
+    if (chevTarget && isVis(chevTarget)) {
+      const cid = chevTarget.getAttribute('data-ultron-cart-link') || ('u_clink_' + (window.__ultronCartSeq++));
+      chevTarget.setAttribute('data-ultron-cart-link', cid);
       cartLinkSel = `[data-ultron-cart-link="${cid}"]`;
-      break;
     }
+  }
+  if (!cartLinkSel) {
+    for (const el of Array.from(document.querySelectorAll('a, button, [role="button"], [data-testid="cart-btn"], div')).filter(isVis)) {
+      if (el.tagName === 'DIV' && el.children.length > 3) continue;
+      const t = clean(el.innerText || el.getAttribute('aria-label') || '');
+      if (t.length > 50) continue;
+      if (/\b(checkout|place\s+order|proceed\s+to\s+(?:buy|pay|checkout)|pay\s+now|buy\s+now|login\s+to\s+proceed)\b/i.test(t)) continue;
+      if (/^(?:view\s+cart|go\s+to\s+cart|open\s+cart|cart(?:\s*[\(\[]?\d+[\)\]]?)?|view\s+bag|my\s+cart|\d+\s*items?\s*₹[\d,]+|your\s+order\s*\(\d+\))$/i.test(t) || el.getAttribute('data-testid') === 'cart-btn' || (el.tagName === 'A' && /\/(?:cart|viewcart|bag|checkout)\b/i.test(el.getAttribute('href') || ''))) {
+        const cid = el.getAttribute('data-ultron-cart-link') || ('u_clink_' + (window.__ultronCartSeq++));
+        el.setAttribute('data-ultron-cart-link', cid);
+        cartLinkSel = `[data-ultron-cart-link="${cid}"]`;
+        break;
+      }
+    }
+  }
+
+  // Optional 1-click Clear Cart button (e.g. Zomato expanded Your Orders bar)
+  let clearCartSel = '';
+  const clearBtn = Array.from(document.querySelectorAll('button, [role="button"]')).find(b => isVis(b) && /^clear\s+cart$/i.test(clean(b.innerText || '')));
+  if (clearBtn) {
+    const clid = clearBtn.getAttribute('data-ultron-clear-cart') || ('u_cclear_' + (window.__ultronCartSeq++));
+    clearBtn.setAttribute('data-ultron-clear-cart', clid);
+    clearCartSel = `[data-ultron-clear-cart="${clid}"]`;
   }
 
   // 4. Detect checkout/payment buttons (including React-Native-Web <div> Place Order buttons) so we prove we stopped BEFORE them
@@ -2343,7 +2753,7 @@ _VERIFY_CART_JS = r"""(() => {
     if (el.tagName === 'DIV' && el.children.length > 2) continue;
     const t = clean(el.innerText || el.value || el.getAttribute('aria-label') || '');
     if (t.length > 45) continue;
-    if (/^(?:proceed\s+to\s+(?:buy|pay|checkout)|place\s+order|checkout|pay\s+now|make\s+payment|proceed\s+to\s+buy\s*\/\s*place\s+order)$/i.test(t) || (el.tagName !== 'DIV' && /\b(proceed\s+to\s+(?:buy|pay|checkout)|place\s+order|checkout|pay\s+now|make\s+payment)\b/i.test(t))) {
+    if (/^(?:proceed\s+to\s+(?:buy|pay|checkout)|place\s+order|checkout|pay\s+now|make\s+payment|login\s+to\s+proceed|continue|proceed\s+to\s+buy\s*\/\s*place\s+order)$/i.test(t) || (el.tagName !== 'DIV' && /\b(proceed\s+to\s+(?:buy|pay|checkout)|place\s+order|checkout|pay\s+now|make\s+payment|login\s+to\s+proceed)\b/i.test(t))) {
       checkoutBtns.push(t.slice(0, 50));
     }
   }
@@ -2358,7 +2768,9 @@ _VERIFY_CART_JS = r"""(() => {
     subtotal: subM ? subM[1] : '',
     delivery_charge: delivM ? delivM[1] : '',
     grand_total: totalM ? totalM[1] : '',
+    login_required: loginRequiredInCart,
     cart_link_selector: cartLinkSel,
+    clear_cart_selector: clearCartSel,
     checkout_buttons_present: Array.from(new Set(checkoutBtns)).slice(0, 5),
   };
 })()"""
@@ -2386,13 +2798,39 @@ def _build_update_cart_row_qty_js(row_selector: str, target_qty: int) -> str:
     inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
     return {{ ok: parseInt(inp.value, 10) === target, after: parseInt(inp.value, 10), method: 'cart_input' }};
   }}
-  const incBtn = Array.from(row.querySelectorAll('button, [role="button"]')).find(b => /^(\\+|inc|increase)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
-  const decBtn = Array.from(row.querySelectorAll('button, [role="button"]')).find(b => /^(-|−|dec|decrease)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+  let incBtn = Array.from(row.querySelectorAll('button, [role="button"], div, span')).find(b => {{
+    if ((b.tagName === 'DIV' || b.tagName === 'SPAN') && b.children.length > 1) return false;
+    const t = (b.innerText || '').trim();
+    const a = (b.getAttribute('aria-label') || '').trim();
+    const tid = (b.getAttribute('data-testid') || '').trim();
+    return /^\\+$/.test(t) || /^(?:inc|increase|add|plus)$/i.test(t) || /increase|increment|plus|add\\s+one|qty[-_]?inc/i.test(a) || /^add$/i.test(a) || /plus[-_]?btn|qty[-_]?inc/i.test(tid);
+  }});
+  let decBtn = Array.from(row.querySelectorAll('button, [role="button"], div, span')).find(b => {{
+    if ((b.tagName === 'DIV' || b.tagName === 'SPAN') && b.children.length > 1) return false;
+    const t = (b.innerText || '').trim();
+    const a = (b.getAttribute('aria-label') || '').trim();
+    const tid = (b.getAttribute('data-testid') || '').trim();
+    return /^[-−]$/.test(t) || /^(?:dec|decrease|minus)$/i.test(t) || /decrease|decrement|minus|remove\\s+one|qty[-_]?dec/i.test(a) || /^remove$/i.test(a) || /minus[-_]?btn|qty[-_]?dec/i.test(tid);
+  }});
+  if (!incBtn || !decBtn) {{
+    const smallBtns = Array.from(row.querySelectorAll('button, i, [role="button"]')).filter(b => {{
+      const r = b.getBoundingClientRect();
+      return r.width >= 6 && r.width <= 56 && r.height >= 6 && r.height <= 48;
+    }});
+    if (smallBtns.length >= 2) {{
+      // Use the LAST two small controls (the [- N +] stepper pair on the right, skipping any left-side veg/non-veg icon!)
+      if (!decBtn) decBtn = smallBtns[smallBtns.length - 2];
+      if (!incBtn) incBtn = smallBtns[smallBtns.length - 1];
+    }}
+  }}
   const readQty = () => {{
     const qAttr = row.getAttribute('data-qty') || row.getAttribute('data-quantity');
     if (qAttr && /^\\d+$/.test(qAttr.trim())) return parseInt(qAttr.trim(), 10);
     const qSpan = row.querySelector('[data-qty-value], .qty-value, .item-qty, [data-testid*="qty" i]');
     if (qSpan) {{ const m = (qSpan.innerText || '').match(/\\b(\\d{{1,3}})\\b/); if (m) return parseInt(m[1], 10); }}
+    const lines = (row.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
+    const ql = lines.find(l => /^\\d{{1,2}}$/.test(l) && parseInt(l, 10) >= 1 && parseInt(l, 10) <= 20);
+    if (ql) return parseInt(ql, 10);
     return 1;
   }};
   let cur = readQty();
@@ -2978,6 +3416,8 @@ class ShoppingWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
         # Remember recently verified comparisons & last added item per platform (15-min TTL)
         # so follow-up voice "add that phone" or "remove other items keep only this" works seamlessly!
         self._recent_comparisons: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -6356,6 +6796,8 @@ class TrainWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
         self.forms = get_browser_form_engine()
 
     def _collect_trains_with_scroll(self, *, task: BrowserTaskState, sess: str, max_scrolls: int = 2) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -6753,6 +7195,8 @@ class FlightWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
 
     def _collect_flights_with_scroll(self, *, task: BrowserTaskState, sess: str, max_scrolls: int = 2) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         merged: dict[str, dict[str, Any]] = {}
@@ -6908,6 +7352,14 @@ class FlightWorkflow:
             return out
 
         want_fl = str(selected_flight or (passengers or {}).get("Selected Airline/Flight") or (passengers or {}).get("flight") or "").strip()
+        # On a Zomato restaurant /order menu page, if `item` is the restaurant's own name (e.g. 'SS Hyderabad Biryani'),
+        # match the requested dish (`clean_q`, e.g. 'chicken biryani') from that restaurant's menu!
+        if plat == "zomato" and "/order" in (obs.url or "").lower() and item and clean_q:
+            it_chk = _norm_food_str(item)
+            rest_names = {_norm_food_str(o.get("restaurant", "")) for o in filtered if o.get("restaurant")}
+            if any(rn and (it_chk in rn or rn in it_chk or _token_overlap_score(it_chk, rn) >= 0.7) for rn in rest_names):
+                item = clean_q
+
         pick: Optional[dict[str, Any]] = None
         if want_fl:
             wl = want_fl.lower()
@@ -7037,19 +7489,38 @@ def _build_apply_food_filters_js(
   );
 
   const filterEls = Array.from(document.querySelectorAll(
-    '[data-filter], .filter-chip, .filter-btn, [role="checkbox"], [role="switch"], input[type="checkbox"], .filters button, [class*="filter" i] button, [class*="Filter" i] button'
-  )).filter(el => isVis(el) && !el.closest('#cart, #cart-drawer, .cart-drawer'));
+    '[data-filter], [data-testid*="facet" i], .filter-chip, .filter-btn, [role="checkbox"], [role="switch"], input[type="checkbox"], .filters button, [class*="filter" i] button, [class*="Filter" i] button'
+  )).filter(el => isVis(el) && !el.closest('#cart, #cart-drawer, .cart-drawer, [role="dialog"]'));
+
+  // Also include Zomato-style compact <div> filter chips (e.g. 'Pure Veg', 'Rating: 4.5+', 'Offers')
+  const seenEl = new Set(filterEls);
+  for (const el of document.querySelectorAll('div, span')) {{
+    if (seenEl.has(el) || !isVis(el) || el.children.length > 3) continue;
+    if (el.closest('#cart, #cart-drawer, .cart-drawer, [role="dialog"], header, nav, footer')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.top < 120 || r.top > 420 || r.height < 24 || r.height > 54 || r.width < 45 || r.width > 230) continue;
+    const t = clean(el.innerText || '');
+    if (/^(?:pure\\s+veg|veg\\s+only|non[-\\s]?veg|rat(?:ing|ed)\\s*:?\\s*[1-5](?:\\.\\d)?\\+?|free\\s+delivery|fast\\s+delivery|\\d+\\s*mins?|less\\s+than\\s+(?:₹|rs\\.?)\\s*\\d+|offers)$/i.test(t)) {{
+      seenEl.add(el);
+      filterEls.push(el);
+    }}
+  }}
 
   const available = [];
   const applied = [];
   const seenLbl = new Set();
+  const appliedKinds = new Set();
 
   const tryToggle = (el, lbl, kind) => {{
+    if (appliedKinds.has(kind)) return;
+    appliedKinds.add(kind);
+    const bgBefore = getComputedStyle(el).backgroundColor;
+    const clsBefore = String(el.className || '');
     if (!isActive(el)) {{
       el.scrollIntoView({{ block: 'center', behavior: 'instant' }});
       el.click();
     }}
-    const nowActive = isActive(el);
+    const nowActive = isActive(el) || getComputedStyle(el).backgroundColor !== bgBefore || String(el.className || '') !== clsBefore;
     applied.push({{ kind, label: lbl, verified: nowActive }});
   }};
 
@@ -7062,12 +7533,12 @@ def _build_apply_food_filters_js(
       tryToggle(el, lbl, 'dietary_veg');
     }} else if (prefs.dietary === 'non-veg' && /\\bnon[-\\s]?veg\\b/i.test(low)) {{
       tryToggle(el, lbl, 'dietary_non_veg');
-    }} else if (prefs.min_rating && /rating/i.test(low)) {{
+    }} else if (prefs.min_rating && /rat(?:ing|ed)/i.test(low)) {{
       const rm = low.match(/([1-5](?:\\.\\d)?)/);
       if (rm && parseFloat(rm[1]) <= prefs.min_rating + 0.05) tryToggle(el, lbl, 'min_rating');
     }} else if (prefs.free_delivery && /free\\s+delivery/i.test(low)) {{
       tryToggle(el, lbl, 'free_delivery');
-    }} else if (prefs.fast_delivery && /fast\\s+delivery|under\\s+\\d+\\s*mins?/i.test(low)) {{
+    }} else if (prefs.fast_delivery && /fast\\s+delivery|under\\s+\\d+\\s*mins?|^\\d{1,2}\\s*mins?$/i.test(low)) {{
       tryToggle(el, lbl, 'fast_delivery');
     }} else if (prefs.max_budget && /(?:less\\s+than|under|below)\\s*(?:₹|rs\\.?)?\\s*(\\d+)/i.test(low)) {{
       const bm = low.match(/(\\d+)/);
@@ -7122,26 +7593,63 @@ def _build_add_food_grocery_item_js(card_selector: str, item_name: str, target_q
   }}
   card.scrollIntoView({{ block: 'center', behavior: 'instant' }});
 
-  const findAdd = () => Array.from(card.querySelectorAll('button, [role="button"]')).find(b => {{
-    if (!isVis(b) || b.disabled) return false;
-    const t = clean(b.innerText || '');
-    const m = clean((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-action') || '')).toLowerCase();
-    if (/\\b(checkout|pay|place\\s+order|remove|minus)\\b/i.test(t + ' ' + m)) return false;
-    return /^\\s*(?:add|add\\s+to\\s+(?:cart|bag))\\s*$/i.test(t) ||
-           /add[-_\\s]*to[-_\\s]*(?:cart|bag)|add[-_\\s]*item/i.test(m) ||
-           (b.querySelector('svg, i') && /add|cart|bag|plus/i.test(m));
-  }});
-  const findInc = () => Array.from(card.querySelectorAll('button, [role="button"]')).find(b => {{
-    if (!isVis(b) || b.disabled) return false;
-    const t = clean(b.innerText || '');
-    const m = clean((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-action') || '')).toLowerCase();
-    return /^\\+$/.test(t) || /increase|increment|plus|qty-inc/i.test(m);
-  }});
+  const findAdd = () => {{
+    const cands = Array.from(card.querySelectorAll('button, [role="button"], div')).filter(b => {{
+      if (!isVis(b) || b.disabled) return false;
+      if (getComputedStyle(b).pointerEvents === 'none') return false;
+      if (b.tagName === 'DIV' && b.children.length > 1) return false;
+      const r = b.getBoundingClientRect();
+      if (r.width < 18 || r.height < 16 || r.width > 180 || r.height > 64) return false;
+      const t = clean(b.innerText || '');
+      const m = clean((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-action') || '')).toLowerCase();
+      if (/\\b(checkout|pay|place\\s+order|remove|minus)\\b/i.test(t + ' ' + m)) return false;
+      return /^\\s*(?:add|add\\s+to\\s+(?:cart|bag))\\s*$/i.test(t) ||
+             /add[-_\\s]*to[-_\\s]*(?:cart|bag)|add[-_\\s]*item/i.test(m) ||
+             (b.querySelector('svg, i') && /add|cart|bag|plus/i.test(m));
+    }});
+    if (!cands.length) return null;
+    // On Swiggy, prefer the real clickable add-button-center container with pointerEvents !== 'none'
+    return cands.find(b => /add[-_]?button[-_]?cente|add[-_]?button/i.test((b.getAttribute('data-testid') || '') + ' ' + (b.className || ''))) || cands[cands.length - 1];
+  }};
+  const findInc = () => {{
+    const direct = Array.from(card.querySelectorAll('button, [role="button"], div, span')).find(b => {{
+      if (!isVis(b) || b.disabled) return false;
+      if ((b.tagName === 'DIV' || b.tagName === 'SPAN') && b.children.length > 1) return false;
+      const t = clean(b.innerText || '');
+      const m = clean((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-action') || '') + ' ' + (b.getAttribute('data-testid') || '')).toLowerCase();
+      return /^\\+$/.test(t) || /increase|increment|plus|qty-inc/i.test(m) || /^add$/i.test(m);
+    }});
+    if (direct) return direct;
+    // SVG / div icon stepper fallback (Zepto [- 1 +] 13x13 SVG buttons AND Blinkit green [- 1 +] pill)
+    const btns = Array.from(card.querySelectorAll('button, [role="button"], span[class*="icon" i], div[class*="AddToCart" i] > div')).filter(b => {{
+      if (!isVis(b) || b.disabled) return false;
+      const r = b.getBoundingClientRect();
+      return r.width >= 8 && r.width <= 56 && r.height >= 8 && r.height <= 48;
+    }});
+    if (btns.length >= 2) return btns[btns.length - 1];
+    // Blinkit green stepper pill: find standalone digit element inside card and return its next sibling
+    const qtyNode = Array.from(card.querySelectorAll('div, span')).find(e => isVis(e) && e.children.length === 0 && /^\\d{{1,2}}$/.test(clean(e.innerText || '')) && e.nextElementSibling);
+    if (qtyNode && qtyNode.nextElementSibling && isVis(qtyNode.nextElementSibling)) return qtyNode.nextElementSibling;
+    return null;
+  }};
   const readCardQty = () => {{
+    // Check explicit visible quantity badges first (handles cards that keep ADD alongside a live qty badge)
     const qEl = card.querySelector('[data-qty-value], .qty-value, .item-qty, [data-testid*="qty" i]');
-    if (qEl && isVis(qEl)) {{
+    if (qEl && isVis(qEl) && getComputedStyle(qEl).pointerEvents !== 'none') {{
       const m = clean(qEl.innerText || qEl.value || '').match(/\\b(\\d{{1,2}})\\b/);
       if (m) return parseInt(m[1], 10);
+    }}
+    // If a visible clickable ADD button is still shown (e.g. Swiggy pre-renders a hidden '− 1 +' stepper under ADD), qty is 0!
+    if (findAdd()) return 0;
+    // Live Zepto/Blinkit/Zomato stepper fallback: standalone digit next to visible '-'/ '+' OR 2 stepper icons (Zomato <i>)
+    const hasStepper = Boolean(
+      Array.from(card.querySelectorAll('button, div, span')).find(b => isVis(b) && /^[-−+]$/.test(clean(b.innerText || ''))) ||
+      card.querySelectorAll('i, svg').length >= 2
+    );
+    if (hasStepper) {{
+      const lines = (card.innerText || '').split('\\n').map(clean).filter(Boolean);
+      const qLine = lines.find(l => /^\\d{{1,2}}$/.test(l) && parseInt(l, 10) >= 1 && parseInt(l, 10) <= 20);
+      if (qLine) return parseInt(qLine, 10);
     }}
     return 0;
   }};
@@ -7164,12 +7672,12 @@ def _build_add_food_grocery_item_js(card_selector: str, item_name: str, target_q
   }}
 
   for (let step = 0; step < 20 && curQty < targetQty; step++) {{
-    const inc = findInc() || findAdd();
+    const inc = findInc();
     if (!inc) break;
     const prev = curQty;
     inc.click();
-    curQty = readCardQty() || (prev + 1);
-    if (curQty === prev) break;
+    curQty = readCardQty();
+    if (!curQty || curQty === prev) break;
   }}
 
   return {{ ok: true, clicked_kind: clickedKind || 'stepper', card_qty: curQty, target_qty: targetQty }};
@@ -7197,7 +7705,8 @@ def _build_food_grocery_comparison(
     hdr_extra = f" ({', '.join(filters_desc)})" if filters_desc else ""
     lines = [f"Verified {platform_name} ({category}) options for '{query}'{hdr_extra}:"]
     for i, o in enumerate(items[:6], start=1):
-        rest = f" @ {o['restaurant']}" if o.get("restaurant") else ""
+        r_name = (o.get("restaurant") or "").strip()
+        rest = f" @ {r_name}" if (r_name and r_name.lower() != (o.get("name") or "").strip().lower()) else ""
         unit = f" [{o['unit_size']}]" if o.get("unit_size") else ""
         price = o.get("price") or (f"₹{int(o['price_num'])}" if o.get("price_num") is not None else "Price on page")
         rating = f"★ {o['rating']}" if o.get("rating") else "Rating N/A"
@@ -7210,11 +7719,856 @@ def _build_food_grocery_comparison(
 
 
 class FoodGroceryWorkflow:
-    """Unified Food & Grocery Workflow supporting Swiggy, Zomato, Blinkit, and Zepto."""
+    """Unified Food & Grocery Workflow supporting Swiggy, Zomato, Blinkit, and Zepto
+    with universal 4-app login handoff, cart quantity/removal controls, delivery address recheck,
+    and safe payment-window handoff (NEVER clicks Pay/Place Order automatically)."""
 
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
+
+    @staticmethod
+    def _is_local_fixture_url(url: str) -> bool:
+        u = (url or "").lower()
+        return ("127.0.0.1" in u) or ("localhost" in u) or u.startswith("file://")
+
+    def _check_food_logged_out(self, task: BrowserTaskState, plat: str) -> dict[str, Any]:
+        """Check live DOM for guest/logged-out state on Swiggy, Zomato, Blinkit, or Zepto (0 LLM tokens)."""
+        if self._is_local_fixture_url(task.current_url or task.website or ""):
+            return {"logged_out": False, "local_fixture": True}
+        res = _eval_js_dict(
+            self.client,
+            """(() => {
+              const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+              const isVis = el => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const st = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+              };
+              const host = (location.hostname || '').toLowerCase();
+              const body = clean(document.body ? document.body.innerText : '').slice(0, 4500);
+              if (host.includes('swiggy.')) {
+                const signIn = Array.from(document.querySelectorAll('header span, header a, header button, header div')).find(e => isVis(e) && e.children.length <= 1 && /^sign\\s*in$/i.test(clean(e.innerText || '')));
+                const modal = Boolean(document.querySelector('input[name="mobile"], input#mobile') && isVis(document.querySelector('input[name="mobile"], input#mobile')));
+                const chkGate = /to\\s+place\\s+your\\s+order\\s+now,\\s*log\\s+in|have\\s+an\\s+account\\?\\s*log\\s+in/i.test(body);
+                return { logged_out: Boolean(signIn || modal || chkGate), trigger: signIn ? 'Sign In' : (modal ? 'modal' : (chkGate ? 'checkout_login' : '')) };
+              }
+              if (host.includes('zomato.')) {
+                const logIn = Array.from(document.querySelectorAll('a, button, span')).find(e => isVis(e) && e.getBoundingClientRect().top < 120 && /^log\\s*in$/i.test(clean(e.innerText || '')));
+                const modal = /send\\s+one\\s+time\\s+password|enter\\s+mobile\\s+number\\s+to\\s+continue/i.test(body);
+                return { logged_out: Boolean(logIn || modal), trigger: logIn ? 'Log in' : (modal ? 'modal' : '') };
+              }
+              if (host.includes('zepto')) {
+                const logIn = document.querySelector('button[aria-label="login" i]') || Array.from(document.querySelectorAll('button, a')).find(e => isVis(e) && e.getBoundingClientRect().top < 120 && /^login$/i.test(clean(e.innerText || '')));
+                const modal = Boolean(document.querySelector('[role="dialog"] input[placeholder*="phone" i], [role="dialog"] input[type="tel"]'));
+                const cartGate = /\\blogin\\s+to\\s+proceed\\b/i.test(body);
+                return { logged_out: Boolean((logIn && isVis(logIn)) || modal || cartGate), trigger: (logIn && isVis(logIn)) ? 'Login' : (modal ? 'modal' : (cartGate ? 'Login to Proceed' : '')) };
+              }
+              if (host.includes('blinkit.')) {
+                const logIn = Array.from(document.querySelectorAll('div, button, a')).find(e => isVis(e) && e.children.length <= 1 && e.getBoundingClientRect().top < 120 && /^login$/i.test(clean(e.innerText || '')));
+                const modal = /log\\s+in\\s+or\\s+sign\\s+up|enter\\s+mobile\\s+number/i.test(body);
+                const cartGate = /\\blogin\\s+to\\s+proceed\\b/i.test(body);
+                return { logged_out: Boolean(logIn || modal || cartGate), trigger: logIn ? 'Login' : (modal ? 'modal' : (cartGate ? 'Login to Proceed' : '')) };
+              }
+              return { logged_out: false };
+            })()""",
+            task=task,
+            engine=self.engine,
+        )
+        return res if isinstance(res, dict) else {"logged_out": False}
+
+    def _open_food_login_and_pause(
+        self,
+        *,
+        task: BrowserTaskState,
+        plat: str,
+        plat_name: str,
+        target_url: str,
+        stage: str,
+        state_payload: dict[str, Any],
+        resume_cb: Any,
+    ) -> dict[str, Any]:
+        """Click the real visible Login / Sign In button on Swiggy, Zomato, Blinkit, or Zepto,
+        foreground Chrome, and pause cleanly with a voice prompt + LoginCheckpoint (NEVER captures OTP/passwords)."""
+        sess = task.session_name or AgentBrowserClient.SESSION_INTERACTIVE
+        r_click = _eval_js_dict(
+            self.client,
+            """(() => {
+              const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+              const isVis = el => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const st = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+              };
+              const host = (location.hostname || '').toLowerCase();
+              let el = null;
+              if (host.includes('swiggy.')) {
+                el = Array.from(document.querySelectorAll('header span, header a, header button, header div')).find(e => isVis(e) && e.children.length <= 1 && /^sign\\s*in$/i.test(clean(e.innerText || ''))) ||
+                     Array.from(document.querySelectorAll('div, button')).find(e => isVis(e) && /^log\\s*in$/i.test(clean(e.innerText || '')));
+              } else if (host.includes('zomato.')) {
+                el = Array.from(document.querySelectorAll('a, button, span')).find(e => isVis(e) && e.getBoundingClientRect().top < 120 && /^log\\s*in$/i.test(clean(e.innerText || '')));
+              } else if (host.includes('zepto')) {
+                el = document.querySelector('button[aria-label="login" i]') ||
+                     Array.from(document.querySelectorAll('button, a')).find(e => isVis(e) && /^(?:login|login\\s+to\\s+proceed)$/i.test(clean(e.innerText || '')));
+              } else if (host.includes('blinkit.')) {
+                el = Array.from(document.querySelectorAll('div, button, a')).find(e => isVis(e) && e.children.length <= 1 && /^(?:login|login\\s+to\\s+proceed)$/i.test(clean(e.innerText || '')));
+              }
+              if (el) { el.click(); return { opened: true, label: clean(el.innerText || el.getAttribute('aria-label') || 'Login') }; }
+              return { opened: false };
+            })()""",
+            task=task,
+            engine=self.engine,
+        )
+        time.sleep(1.3)
+        try:
+            self.client.bring_window_to_front(session=sess)
+        except Exception:
+            pass
+        obs_lg = self.engine.observe_page(task, wait_for_hydration=False)
+        obs_lg.gate_type = "login"
+        obs_lg.gate_reason = (
+            f"Please log in to {plat_name} first. I have opened the {plat_name} login window for you in Chrome — "
+            f"enter your phone number and OTP directly in Chrome (never share OTPs here), then say 'login done' or 'continue' "
+            f"and I will automatically add your item to cart, check your delivery address, and open the payment screen."
+        )
+        task.extracted_data["login_window_opened"] = bool(r_click.get("opened"))
+        task.extracted_data["login_trigger_label"] = r_click.get("label", "")
+        return self.engine.login_checkpoints.save_and_pause(
+            task,
+            stage=stage,
+            target_url=target_url,
+            obs=obs_lg,
+            state_payload=state_payload,
+            resume_cb=resume_cb,
+        )
+
+    def _open_zomato_restaurant_and_extract_menu(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        rest_url: str,
+        dish_query: str,
+        headed: bool = True,
+    ) -> tuple[list[dict[str, Any]], PageObservation]:
+        """Open a Zomato restaurant's /order menu page (skipping reload if already open!) and extract dish cards."""
+        r_cur = self.client.get_url(session=sess, cancel_event=self.engine._cancel_event)
+        cur_u = str((r_cur.data or {}).get("url") or "") if r_cur.ok else ""
+        if not (cur_u and cur_u.split("?")[0].rstrip("/") == rest_url.split("?")[0].rstrip("/")):
+            r_open = self.client.open(rest_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if not r_open.ok:
+                return [], self.engine.observe_page(task, wait_for_hydration=False)
+            time.sleep(1.8)
+        obs_menu = self.engine.observe_page(task, wait_for_hydration=False)
+        dishes = _extract_js_list(
+            self.client,
+            r"""(() => {
+              window.__ultronFgSeq = window.__ultronFgSeq || 1;
+              const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+              const isVis = el => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const st = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden' && st.pointerEvents !== 'none';
+              };
+              const parsePrice = s => {
+                const m = (s || '').match(/(?:₹|Rs\.?)\s*([\d,]+(?:\.\d{1,2})?)/i);
+                return m ? parseFloat(m[1].replace(/,/g, '')) : null;
+              };
+              const restTitle = clean((document.querySelector('h1') || {}).innerText || '').slice(0, 80);
+              const out = [];
+              const seen = new Set();
+              for (const h of document.querySelectorAll('h4')) {
+                if (!isVis(h) || h.closest('header, nav, footer, [role="dialog"]')) continue;
+                const nm = clean(h.innerText || '');
+                if (!nm || nm.length < 3 || nm.length > 90) continue;
+                let box = h.parentElement;
+                let foundBox = null;
+                for (let d = 0; d < 6 && box; d++) {
+                  const bt = clean(box.innerText || '');
+                  const r = box.getBoundingClientRect();
+                  if (bt.length >= nm.length + 3 && bt.length <= 550 && r.height >= 45 && r.height <= 260 && /₹\s*\d/.test(bt)) {
+                    const addEl = Array.from(box.querySelectorAll('button, [role="button"], div, span, i')).find(b => {
+                      if (!isVis(b) || (b.tagName === 'DIV' && b.children.length > 1)) return false;
+                      const t = clean(b.innerText || '');
+                      return /^\s*add\s*$/i.test(t) || /^[-−+]$/.test(t) || (/^\d{1,2}$/.test(t) && box.querySelectorAll('i, svg').length >= 2);
+                    });
+                    if (addEl) { foundBox = box; break; }
+                  }
+                  box = box.parentElement;
+                }
+                if (!foundBox) continue;
+                const bt = clean(foundBox.innerText || '');
+                const pm = bt.match(/₹\s*[\d,]+(?:\.\d{1,2})?/);
+                const key = nm.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const fgid = foundBox.getAttribute('data-ultron-fg-id') || ('u_fg_' + (window.__ultronFgSeq++));
+                foundBox.setAttribute('data-ultron-fg-id', fgid);
+                out.push({
+                  name: nm,
+                  restaurant: restTitle,
+                  price: pm ? pm[0] : '',
+                  price_num: pm ? parsePrice(pm[0]) : null,
+                  unit_size: '',
+                  rating: '',
+                  rating_num: null,
+                  delivery_time: '',
+                  delivery_mins: null,
+                  delivery_charge: '',
+                  delivery_charge_num: null,
+                  offer: '',
+                  veg_status: /\bnon[-\s]?veg|chicken|mutton|fish|egg|prawn\b/i.test(nm) ? 'non-veg' : 'unknown',
+                  in_stock: !/out\s+of\s+stock|unavailable/i.test(bt),
+                  has_add_button: true,
+                  url: location.href,
+                  card_selector: `[data-ultron-fg-id="${fgid}"]`,
+                  snippet: bt.slice(0, 180),
+                });
+                if (out.length >= 40) break;
+              }
+              return out;
+            })()""",
+            task=task,
+            engine=self.engine,
+        )
+        return [d for d in dishes if isinstance(d, dict) and d.get("name")], obs_menu
+
+    def _ensure_food_cart_open(self, *, task: BrowserTaskState, sess: str, plat: str) -> dict[str, Any]:
+        """Ensure the food/grocery cart drawer or checkout page is visibly open and return _VERIFY_CART_JS info."""
+        cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+        if cart_info.get("items"):
+            return cart_info
+        cart_link = str(cart_info.get("cart_link_selector") or "").strip()
+        if cart_link:
+            r_cl = self.client.click(cart_link, session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if r_cl.ok:
+                time.sleep(1.1)
+                cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                if not cart_info.get("items") and plat in ("zepto", "blinkit"):
+                    time.sleep(1.1)
+                    cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+        if not cart_info.get("items") and plat == "zepto" and "cart=open" not in (cart_info.get("url") or "").lower():
+            r_zc = self.client.open("https://www.zepto.com/?cart=open", session=sess, headed=True, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if r_zc.ok:
+                time.sleep(2.2)
+                cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+        if not cart_info.get("items") and plat == "swiggy" and "/checkout" not in (cart_info.get("url") or "").lower():
+            r_chk = self.client.open("https://www.swiggy.com/checkout", session=sess, headed=True, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if r_chk.ok:
+                time.sleep(2.0)
+                cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+        return cart_info
+
+    def update_food_cart_quantity(
+        self,
+        *,
+        platform: str = "swiggy",
+        item_name: str = "",
+        quantity: int = 0,
+        delta: int = 0,
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Increase, decrease, or set exact quantity of an item in Swiggy, Zomato, Blinkit, or Zepto cart (verified!)."""
+        plat = normalize_food_grocery_platform(platform, "", user_request)
+        plat_name = FOOD_GROCERY_PLATFORMS.get(plat, {}).get("name", plat.title())
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        task = self.engine.start_task(
+            user_request or f"Update cart quantity on {plat_name}",
+            workflow=f"{plat}_cart_quantity",
+            website=plat_name,
+            session_name=sess,
+            remaining_steps=["Open cart & locate item", "Update quantity & verify DOM change"],
+        )
+        cart_info = self._ensure_food_cart_open(task=task, sess=sess, plat=plat)
+        items = cart_info.get("items") or []
+        if not items:
+            return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Your {plat_name} cart appears to be empty.")
+
+        target_item = items[0]
+        if item_name:
+            needle = item_name.strip().lower()
+            hit = next(
+                (it for it in items if needle in str(it.get("title") or "").lower() or _token_overlap_score(needle, str(it.get("title") or "")) >= 0.5),
+                None,
+            )
+            if hit:
+                target_item = hit
+
+        before_qty = int(target_item.get("quantity") or 1)
+        desired_qty = max(0, (before_qty + int(delta)) if delta else int(quantity or 1))
+        row_sel = str(target_item.get("row_selector") or "")
+        item_title = str(target_item.get("title") or "item")
+
+        if desired_qty == 0:
+            return self.manage_food_cart(
+                platform=plat,
+                remove_item=item_title,
+                headed=headed,
+                user_request=user_request or f"Remove {item_title} from {plat_name} cart",
+            )
+
+        if before_qty == desired_qty:
+            out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out["message"] = f"'{item_title}' on {plat_name} already has quantity {before_qty}."
+            return out
+
+        for _ in range(min(12, abs(desired_qty - before_qty) + 3)):
+            if not row_sel:
+                break
+            _eval_js_dict(
+                self.client,
+                _build_update_cart_row_qty_js(row_sel, desired_qty),
+                task=task,
+                engine=self.engine,
+            )
+            time.sleep(0.55)
+            cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+            cur_match = next(
+                (it for it in (cart_info.get("items") or []) if _token_overlap_score(item_title, str(it.get("title") or "")) >= 0.55),
+                None,
+            )
+            if cur_match is None:
+                break
+            row_sel = str(cur_match.get("row_selector") or "")
+            if int(cur_match.get("quantity") or 0) == desired_qty:
+                task.extracted_data["cart_quantity_update"] = {
+                    "item": item_title,
+                    "before_qty": before_qty,
+                    "after_qty": desired_qty,
+                    "grand_total": cart_info.get("grand_total") or cart_info.get("subtotal") or "",
+                }
+                out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+                out["message"] = (
+                    f"Updated '{item_title}' quantity on {plat_name} from {before_qty} to {desired_qty} "
+                    f"(verified; total: {cart_info.get('grand_total') or cart_info.get('subtotal') or 'see cart'})."
+                )
+                return out
+
+        return self.engine.finish_task(
+            task,
+            BrowserTaskStatus.FAILED,
+            error=f"Could not verify updating '{item_title}' quantity from {before_qty} to {desired_qty} on {plat_name}.",
+        )
+
+    def manage_food_cart(
+        self,
+        *,
+        platform: str = "swiggy",
+        keep_item: str = "",
+        remove_item: str = "",
+        keep_only: bool = False,
+        remove_all: bool = False,
+        proceed_to_checkout: bool = False,
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Remove a specific item, remove all other items (keep_only), or clear the entire cart on Swiggy/Zomato/Blinkit/Zepto."""
+        plat = normalize_food_grocery_platform(platform, "", user_request)
+        plat_name = FOOD_GROCERY_PLATFORMS.get(plat, {}).get("name", plat.title())
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        task = self.engine.start_task(
+            user_request or f"Manage {plat_name} cart",
+            workflow=f"{plat}_cart_manage",
+            website=plat_name,
+            session_name=sess,
+            remaining_steps=["Open cart & inspect items", "Remove requested item(s) & verify DOM cart"],
+        )
+        cart_info = self._ensure_food_cart_open(task=task, sess=sess, plat=plat)
+        initial_items = cart_info.get("items") or []
+        if not initial_items:
+            out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out["message"] = f"Your {plat_name} cart is already empty."
+            return out
+
+        def _matches_target(title: str, needle: str) -> bool:
+            if not needle:
+                return False
+            nl = needle.strip().lower()
+            tl = (title or "").strip().lower()
+            return (nl in tl) or (tl in nl) or (_token_overlap_score(nl, tl) >= 0.55)
+
+        removed_titles: list[str] = []
+        # Fast 1-click Clear Cart button (e.g. Zomato expanded Your Orders bar) when remove_all=True!
+        if remove_all and cart_info.get("clear_cart_selector"):
+            r_cc = self.client.click(str(cart_info["clear_cart_selector"]), session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if r_cc.ok:
+                time.sleep(0.8)
+                removed_titles = [str(it.get("title") or "") for it in initial_items]
+                cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+
+        # On Zomato /order/verify, decrementing the last item below qty=1 may be blocked on the verify page;
+        # step back to the restaurant /order page (where Clear Cart & full Your Orders removal live) when removing items!
+        if plat == "zomato" and "/order/verify" in str(cart_info.get("url") or "").lower() and (cart_info.get("items") or []):
+            back_url = re.sub(r"/order/verify.*$", "/order", str(cart_info.get("url") or ""), flags=re.I)
+            if back_url and back_url != cart_info.get("url"):
+                r_bk = self.client.open(back_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_bk.ok:
+                    time.sleep(1.5)
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=3.0, cancel_event=self.engine._cancel_event)
+                    cart_info = self._ensure_food_cart_open(task=task, sess=sess, plat=plat)
+                    if remove_all and cart_info.get("clear_cart_selector"):
+                        r_cc2 = self.client.click(str(cart_info["clear_cart_selector"]), session=sess, cancel_event=self.engine._cancel_event)
+                        task.cli_commands += 1
+                        if r_cc2.ok:
+                            time.sleep(0.8)
+                            removed_titles = [str(it.get("title") or "") for it in initial_items]
+                            cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+
+        for _round in range(24):
+            cur_items = cart_info.get("items") or []
+            if not cur_items:
+                break
+            victim = None
+            if remove_all:
+                victim = cur_items[0]
+            elif keep_only and keep_item:
+                victim = next((it for it in cur_items if not _matches_target(str(it.get("title") or ""), keep_item)), None)
+            elif remove_item:
+                victim = next((it for it in cur_items if _matches_target(str(it.get("title") or ""), remove_item)), None)
+            else:
+                victim = cur_items[0]
+            if victim is None:
+                break
+            v_title = str(victim.get("title") or "")
+            v_sel = str(victim.get("row_selector") or "")
+            v_qty = int(victim.get("quantity") or 1)
+            r_dec = _eval_js_dict(
+                self.client,
+                f"""(() => {{
+                  const row = document.querySelector({json.dumps(v_sel)});
+                  if (!row) return {{ ok: false }};
+                  let dec = Array.from(row.querySelectorAll('button, [role="button"], div, span')).find(b => {{
+                    if ((b.tagName === 'DIV' || b.tagName === 'SPAN') && b.children.length > 1) return false;
+                    const t = (b.innerText || '').trim();
+                    const a = (b.getAttribute('aria-label') || '').trim();
+                    const tid = (b.getAttribute('data-testid') || '').trim();
+                    return /^[-−]$/.test(t) || /^(?:remove|delete|dec|decrease|minus)$/i.test(t) || /^(?:remove|delete)$/i.test(a) || /minus[-_]?btn|decrease|decrement|qty[-_]?dec/i.test(a + ' ' + tid);
+                  }});
+                  if (!dec) {{
+                    const smallBtns = Array.from(row.querySelectorAll('button, i, [role="button"]')).filter(b => {{
+                      const r = b.getBoundingClientRect();
+                      return r.width >= 6 && r.width <= 56 && r.height >= 6 && r.height <= 48;
+                    }});
+                    if (smallBtns.length >= 2) dec = smallBtns[smallBtns.length - 2];
+                    else if (smallBtns.length === 1) dec = smallBtns[0];
+                  }}
+                  if (dec) {{ dec.click(); return {{ ok: true }}; }}
+                  return {{ ok: false }};
+                }})()""",
+                task=task,
+                engine=self.engine,
+            )
+            if not r_dec.get("ok"):
+                break
+            time.sleep(1.1 if v_qty <= 1 else 0.55)
+            # Handle optional "Remove item?" confirmation popup (e.g. Zomato /order/verify when decrementing qty 1 -> 0)
+            if v_qty <= 1:
+                r_conf = _eval_js_dict(
+                    self.client,
+                    """(() => {
+                      const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                      const isVis = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
+                      const dlg = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal')).find(d => isVis(d) && /remove|clear\\s+cart|delete|empty/i.test(clean(d.innerText || '')));
+                      if (!dlg) return { confirmed: false };
+                      const btn = Array.from(dlg.querySelectorAll('button, [role="button"]')).find(b => isVis(b) && /^(?:yes|remove|confirm|clear|ok|proceed)$/i.test(clean(b.innerText || '')));
+                      if (btn) { btn.click(); return { confirmed: true, label: clean(btn.innerText || '') }; }
+                      return { confirmed: false };
+                    })()""",
+                    task=task,
+                    engine=self.engine,
+                )
+                if r_conf.get("confirmed"):
+                    time.sleep(1.0)
+                self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=2.5, cancel_event=self.engine._cancel_event)
+            cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+            still_in = any(_matches_target(str(it.get("title") or ""), v_title) for it in (cart_info.get("items") or []))
+            if not still_in and v_title not in removed_titles:
+                removed_titles.append(v_title)
+            elif still_in and v_qty == int(next((it.get("quantity") or 1 for it in (cart_info.get("items") or []) if _matches_target(str(it.get("title") or ""), v_title)), v_qty)):
+                # Qty didn't drop; avoid infinite loop
+                break
+
+        rem_items = cart_info.get("items") or []
+        task.extracted_data["cart_manage"] = {
+            "removed_titles": removed_titles,
+            "remaining_count": len(rem_items),
+            "remaining_items": [str(it.get("title") or "") for it in rem_items],
+            "grand_total": cart_info.get("grand_total") or cart_info.get("subtotal") or "",
+        }
+        if remove_all and rem_items:
+            return self.engine.finish_task(task, BrowserTaskStatus.PARTIALLY_COMPLETED, error=f"Removed {len(removed_titles)} item(s), but {len(rem_items)} item(s) still remain in {plat_name} cart.")
+        if proceed_to_checkout and rem_items:
+            return self.handle_food_checkout_address(
+                platform=plat,
+                keep_address=False,
+                proceed_to_payment=True,
+                headed=headed,
+                user_request=user_request,
+            )
+        out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+        if not rem_items:
+            out["message"] = f"Cleared your {plat_name} cart cleanly (verified 0 items remaining)."
+        else:
+            rem_desc = ", ".join(f"{it.get('title')} (qty {it.get('quantity', 1)})" for it in rem_items[:4])
+            out["message"] = f"Removed {', '.join(removed_titles) or 'unwanted item(s)'} from {plat_name} cart. Remaining: {rem_desc} (total: {cart_info.get('grand_total') or cart_info.get('subtotal') or 'see cart'})."
+        return out
+
+    def handle_food_checkout_address(
+        self,
+        *,
+        platform: str = "swiggy",
+        keep_address: bool = False,
+        address_choice: str = "",
+        proceed_to_payment: bool = True,
+        headed: bool = True,
+        user_request: str = "",
+        _existing_task: Optional[BrowserTaskState] = None,
+    ) -> dict[str, Any]:
+        """Recheck/confirm/change delivery address on Swiggy/Zomato/Blinkit/Zepto and advance ONLY up to the Payment window (NEVER pays)."""
+        plat = normalize_food_grocery_platform(platform, "", user_request)
+        plat_name = FOOD_GROCERY_PLATFORMS.get(plat, {}).get("name", plat.title())
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        task = _existing_task or self.engine.start_task(
+            user_request or f"Check delivery address and open payment screen on {plat_name}",
+            workflow=f"{plat}_checkout_address",
+            website=plat_name,
+            session_name=sess,
+            remaining_steps=["Verify login & cart", "Confirm delivery address", "Open Payment options window (stop before payment)"],
+        )
+
+        cart_info = self._ensure_food_cart_open(task=task, sess=sess, plat=plat)
+        # If logged out, trigger real visible Login modal + voice prompt + LoginCheckpoint first!
+        lg = self._check_food_logged_out(task, plat)
+        if lg.get("logged_out") or cart_info.get("login_required"):
+            return self._open_food_login_and_pause(
+                task=task,
+                plat=plat,
+                plat_name=plat_name,
+                target_url=cart_info.get("url") or task.current_url or FOOD_GROCERY_PLATFORMS.get(plat, {}).get("search", ""),
+                stage=f"{plat}_checkout_login",
+                state_payload={"platform": plat, "keep_address": keep_address, "address_choice": address_choice, "proceed_to_payment": proceed_to_payment},
+                resume_cb=lambda cp, u: self.handle_food_checkout_address(
+                    platform=plat,
+                    keep_address=bool((u or {}).get("keep_address", keep_address)),
+                    address_choice=str((u or {}).get("address_choice") or address_choice),
+                    proceed_to_payment=proceed_to_payment,
+                    headed=headed,
+                    user_request=user_request,
+                    _existing_task=task,
+                ),
+            )
+
+        # Read live delivery address displayed on checkout/cart/header
+        def _click_food_continue_btn() -> dict[str, Any]:
+            """Safely locate & real-click checkout navigation button (Continue / Proceed to Checkout / Proceed to Pay) — NEVER final Pay ₹... or Confirm Order!"""
+            url_before = ""
+            try:
+                ru_b = self.client.get_url(session=sess, cancel_event=self.engine._cancel_event)
+                if ru_b.ok and isinstance(ru_b.data, dict):
+                    url_before = str(ru_b.data.get("url") or "")
+            except Exception:
+                pass
+            probe = _eval_js_dict(
+                self.client,
+                """(() => {
+                  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                  const isVis = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
+                  const body = clean(document.body ? document.body.innerText : '');
+                  const onZomVerify = /zomato\\.com\\/.*\\/order\\/verify\\b/i.test(location.href);
+                  const hasPayMethod = /\\b(choose\\s+payment\\s+method|select\\s+payment\\s+method|payment\\s+options|preferred\\s+payment|upi\\s+id|add\\s+new\\s+upi|credit\\s*&\\s*debit\\s+cards|credit\\s*\\/\\s*debit\\s+cards|pay\\s+on\\s+delivery|pay\\s+via\\s+upi)\\b/i.test(body);
+                  const hasFinalPayBtn = Array.from(document.querySelectorAll('button, [role="button"], div')).some(b =>
+                    isVis(b) && /^pay\\s*₹\\s*[\\d,]+/i.test(clean(b.innerText || '')) && clean(b.innerText || '').length <= 42
+                  );
+                  if (hasPayMethod || (onZomVerify && hasFinalPayBtn)) {
+                    return { already_on_payment: true, on_zomato_verify: onZomVerify, has_final_pay_btn: hasFinalPayBtn };
+                  }
+                  const cands = Array.from(document.querySelectorAll('button, [role="button"], a, div')).filter(b => {
+                    if (!isVis(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+                    if (b.tagName === 'DIV' && b.children.length > 2) return false;
+                    const t = clean(b.innerText || '');
+                    if (!t || t.length > 42) return false;
+                    // Allow Zepto/Swiggy/Blinkit 'Click to Pay ₹...' / 'Proceed to Pay ₹...' (which ONLY opens the Payment Method selection window, never charges!)
+                    if (/^(?:click\\s+to\\s+pay|proceed\\s+to\\s+pay)(?:\\s*₹\\s*[\\d,]+(?:\\.\\d{1,2})?)?$/i.test(t)) return true;
+                    // Strictly block final payment confirmation / order placement buttons!
+                    if (/\\b(pay\\s*₹|confirm\\s+order|complete\\s+payment|pay\\s+now|place\\s+order)\\b/i.test(t)) return false;
+                    return /^(?:continue\\s+to\\s+payment|proceed\\s+to\\s+checkout|proceed|continue|deliver\\s+here|add\\s+address\\s+to\\s+proceed)$/i.test(t);
+                  });
+                  // Prefer real <button> over wrapper <div>
+                  const btn = cands.find(b => b.tagName === 'BUTTON') || cands[0];
+                  if (!btn) return { found: false, already_on_payment: false };
+                  btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+                  btn.setAttribute('data-ultron-pay-nav', '1');
+                  return { found: true, tag: btn.tagName, label: clean(btn.innerText || '') };
+                })()""",
+                task=task,
+                engine=self.engine,
+            )
+            if probe.get("already_on_payment"):
+                return {
+                    "clicked": False,
+                    "already_on_payment": True,
+                    "verified": True,
+                    "url_before": url_before,
+                    "url_after": url_before,
+                }
+            if not probe.get("found"):
+                return {
+                    "clicked": False,
+                    "already_on_payment": False,
+                    "verified": False,
+                    "url_before": url_before,
+                    "url_after": url_before,
+                }
+            # Real Playwright click first (fires React/router handlers reliably), JS fallback if Playwright click fails
+            r_click = self.client.click('[data-ultron-pay-nav="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            clicked_via = "playwright"
+            if not r_click.ok:
+                r_js_cl = _eval_js_dict(
+                    self.client,
+                    """(() => { const b = document.querySelector('[data-ultron-pay-nav="1"]'); if (!b) return {ok:false}; b.click(); return {ok:true}; })()""",
+                    task=task,
+                    engine=self.engine,
+                )
+                clicked_via = "js_fallback" if r_js_cl.get("ok") else "failed"
+            # Wait up to 3.0s for URL transition or checkout/payment UI to mount
+            url_after = url_before
+            post_state: dict[str, Any] = {}
+            for _ in range(6):
+                time.sleep(0.5)
+                post_state = _eval_js_dict(
+                    self.client,
+                    """(() => {
+                      const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                      const b = clean(document.body ? document.body.innerText : '');
+                      return {
+                        url: location.href,
+                        on_checkout: /\\/(?:order\\/verify|checkout|payment|pay\\b)/i.test(location.href),
+                        has_pay_ui: /\\b(to\\s+pay|pay\\s*₹|choose\\s+payment\\s+method|select\\s+payment\\s+method|payment\\s+options|preferred\\s+payment|upi\\s+id|pay\\s+by\\s+any\\s+upi|credit\\s*&\\s*debit|credit\\s*\\/\\s*debit|cash\\s+on\\s+delivery|pay\\s+on\\s+delivery|wallets|netbanking|delivery\\s+at\\s+home|deliver\\s+here)\\b/i.test(b) || Boolean(document.querySelector('iframe[src*="pay" i], iframe[src*="juspay" i], iframe[src*="razorpay" i]')),
+                        has_login_modal: /\\b(send\\s+one\\s+time\\s+password|enter\\s+mobile\\s+number\\s+to\\s+continue|enter\\s+phone\\s+number|login\\s+to\\s+proceed)\\b/i.test(b),
+                      };
+                    })()""",
+                    task=task,
+                    engine=self.engine,
+                )
+                url_after = str(post_state.get("url") or url_before)
+                if url_after != url_before or post_state.get("on_checkout") or post_state.get("has_pay_ui") or post_state.get("has_login_modal"):
+                    break
+            verified = bool(
+                clicked_via != "failed"
+                and (url_after != url_before or post_state.get("on_checkout") or post_state.get("has_pay_ui") or post_state.get("has_login_modal"))
+            )
+            return {
+                "clicked": clicked_via != "failed",
+                "clicked_via": clicked_via,
+                "label": probe.get("label") or "",
+                "verified": verified,
+                "url_before": url_before,
+                "url_after": url_after,
+                "on_checkout": bool(post_state.get("on_checkout")),
+                "has_pay_ui": bool(post_state.get("has_pay_ui")),
+                "has_login_modal": bool(post_state.get("has_login_modal")),
+            }
+
+        # On Zomato /order, clicking 'Continue' opens the safe /order/verify review page (where the REAL saved address,
+        # full bill breakdown, CHANGE address button, and untouched Pay ₹... button live). Advance to /order/verify first!
+        if plat == "zomato" and "/order/verify" not in (cart_info.get("url") or "").lower() and cart_info.get("items"):
+            r_z_cont = _click_food_continue_btn()
+            task.extracted_data["zomato_continue_click"] = r_z_cont
+            if r_z_cont.get("has_login_modal"):
+                return self._open_food_login_and_pause(
+                    task=task,
+                    plat=plat,
+                    plat_name=plat_name,
+                    target_url=r_z_cont.get("url_after") or cart_info.get("url") or "",
+                    stage=f"{plat}_checkout_login",
+                    state_payload={"platform": plat, "keep_address": keep_address, "address_choice": address_choice, "proceed_to_payment": proceed_to_payment},
+                    resume_cb=lambda cp, u: self.handle_food_checkout_address(
+                        platform=plat,
+                        keep_address=bool((u or {}).get("keep_address", keep_address)),
+                        address_choice=str((u or {}).get("address_choice") or address_choice),
+                        proceed_to_payment=proceed_to_payment,
+                        headed=headed,
+                        user_request=user_request,
+                        _existing_task=task,
+                    ),
+                )
+            if r_z_cont.get("verified"):
+                self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=3.5, cancel_event=self.engine._cancel_event)
+                cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+
+        addr_info = _eval_js_dict(
+            self.client,
+            """(() => {
+              const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+              const isVis = el => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const st = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+              };
+              const rawBody = (document.body ? document.body.innerText : '');
+              let addr = '';
+              // 1. Zepto / Blinkit cart drawer top delivery address block (lines right above 'Delivering in' / 'Yay!')
+              const cartDlg = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find(d => isVis(d) && d.getBoundingClientRect().width > 240 && /bill\\s+summary|delivering\\s+in|item\\s+total|to\\s+pay/i.test(clean(d.innerText || '')));
+              if (cartDlg) {
+                const dLines = (cartDlg.innerText || '').split('\\n').map(clean).filter(Boolean);
+                if (dLines.length >= 2 && /^(?:home|work|other|office|hostel)$/i.test(dLines[0]) && dLines[1].length >= 8 && !/^(?:yay|delivering|schedule|bill)/i.test(dLines[1])) {
+                  addr = `${dLines[0]} — ${dLines[1]}`.slice(0, 150);
+                }
+              }
+              if (!addr) {
+                const m = rawBody.match(/(?:delivery\\s+at|deliver(?:ing)?\\s+to|delivery\\s+address|choose\\s+a\\s+delivery\\s+address|deliver\\s+here)[:\\s]*([^\\n]{3,160}(?:\\n[^\\n]{3,160})?)/i);
+                if (m) {
+                  const joined = m[1].replace(/\\s*\\n\\s*/g, ' — ');
+                  addr = clean(joined.split(/\\b(?:CHANGE|Delivery\\s+in|Item\\s+total|Best\\s+in|Order\\s+Online|Menu|₹)\\b/)[0]).replace(/[,\\s—-]+$/, '').slice(0, 150);
+                }
+              }
+              if (!addr) {
+                // Zepto header pattern: 'Home - no 77 chinna street...' or 'Other - sivan kovil opposite...'
+                const zm = rawBody.match(/\\b((?:Home|Work|Other)\\s*-\\s*[^\\n]{8,140})/i);
+                if (zm) addr = clean(zm[1].split(/\\b(?:Search|Profile|Cart|Login)\\b/)[0]).slice(0, 150);
+              }
+              if (!addr) {
+                const locInp = document.querySelector('input[placeholder*="Chennai" i], input[placeholder*="location" i], input[placeholder*="address" i]');
+                if (locInp && isVis(locInp)) addr = clean(locInp.value || locInp.placeholder || '');
+              }
+              if (!addr) {
+                const hdrAddr = Array.from(document.querySelectorAll('header span, header button, header div')).find(e =>
+                  isVis(e) && e.children.length <= 2 && /chennai|bengaluru|bangalore|mumbai|delhi|hyderabad|kolkata|pune|home|work|street|road|nagar/i.test(clean(e.innerText || '')) && clean(e.innerText || '').length >= 4 && clean(e.innerText || '').length <= 90
+                );
+                if (hdrAddr) addr = clean(hdrAddr.innerText || '');
+              }
+              const savedCards = Array.from(document.querySelectorAll('div, button')).filter(el =>
+                isVis(el) && /deliver\\s+here/i.test(clean(el.innerText || '')) && clean(el.innerText || '').length <= 260
+              ).slice(0, 5).map(el => clean(el.innerText || '').slice(0, 160));
+              return { address: addr, saved_count: savedCards.length, saved_preview: savedCards };
+            })()""",
+            task=task,
+            engine=self.engine,
+        )
+        cur_addr = str(addr_info.get("address") or "").strip()
+        items_desc = ", ".join(f"{it.get('title')} (qty {it.get('quantity', 1)})" for it in (cart_info.get("items") or [])[:4]) or "your item"
+        total_str = cart_info.get("grand_total") or cart_info.get("subtotal") or "see cart"
+
+        if address_choice:
+            # Try clicking matching saved address or 'Deliver Here' button (targeting ONLY the Delivery Address CHANGE button, never phone CHANGE!)
+            choice_low = json.dumps(address_choice.strip().lower())
+            r_sw = _eval_js_dict(
+                self.client,
+                f"""(() => {{
+                  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                  const isVis = el => {{ if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; }};
+                  const want = {choice_low};
+                  // Find CHANGE button specifically inside a Delivery Address container (avoid clicking phone CHANGE!)
+                  let changeBtn = null;
+                  const addrBoxes = Array.from(document.querySelectorAll('div, section')).filter(e =>
+                    isVis(e) && /delivery\\s+at|deliver(?:ing)?\\s+to|delivery\\s+address/i.test(clean(e.innerText || '')) && clean(e.innerText || '').length <= 360
+                  );
+                  addrBoxes.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+                  for (const ab of addrBoxes) {{
+                    const cb = Array.from(ab.querySelectorAll('button, a, div, span')).find(e => isVis(e) && e.children.length <= 1 && /^(?:change|change\\s+address|select\\s+location|edit)$/i.test(clean(e.innerText || '')));
+                    if (cb) {{ changeBtn = cb; break; }}
+                  }}
+                  if (!changeBtn) {{
+                    changeBtn = Array.from(document.querySelectorAll('button, a, div, span')).find(e => isVis(e) && e.children.length <= 1 && /^(?:change|change\\s+address|select\\s+location|edit)$/i.test(clean(e.innerText || '')));
+                  }}
+                  if (changeBtn && !/deliver\\s+here/i.test(document.body.innerText || '')) {{ changeBtn.click(); }}
+                  const cards = Array.from(document.querySelectorAll('div, section')).filter(e => isVis(e) && /deliver\\s+here/i.test(clean(e.innerText || '')) && clean(e.innerText || '').length <= 320);
+                  const hit = cards.find(c => clean(c.innerText || '').toLowerCase().includes(want)) || cards[0];
+                  if (hit) {{
+                    const dh = Array.from(hit.querySelectorAll('button, div')).find(b => isVis(b) && b.children.length <= 1 && /deliver\\s+here/i.test(clean(b.innerText || '')));
+                    (dh || hit).click();
+                    return {{ ok: true, selected: clean(hit.innerText || '').slice(0, 140) }};
+                  }}
+                  return {{ ok: false, opened_change: Boolean(changeBtn) }};
+                }})()""",
+                task=task,
+                engine=self.engine,
+            )
+            time.sleep(1.0)
+            task.extracted_data["address_switch"] = r_sw
+            keep_address = True
+
+        if not keep_address:
+            addr_text = cur_addr or "the currently selected location in Chrome"
+            task.extracted_data["delivery_address"] = addr_text
+            task.extracted_data["cart_summary"] = {"items": items_desc, "total": total_str}
+            return self.engine.request_user_input(
+                task,
+                "food_checkout_address",
+                f"Your {plat_name} checkout has {items_desc} (total: {total_str}). "
+                f"Current delivery address is: {addr_text}. "
+                "Should I keep this delivery address and proceed to the payment window, or do you want to change the address, adjust item quantity, or remove any item?",
+                missing_fields=["keep_address"],
+                resume_cb=lambda u: self.handle_food_checkout_address(
+                    platform=plat,
+                    keep_address=bool((u or {}).get("keep_address", True)) if not (u or {}).get("address_choice") else False,
+                    address_choice=str((u or {}).get("address_choice") or ""),
+                    proceed_to_payment=True,
+                    headed=headed,
+                    user_request=user_request,
+                    _existing_task=task,
+                ),
+            )
+
+        # User confirmed address -> safely advance ONLY to the Checkout/Payment screen (NEVER click final Pay ₹... / Confirm Order!)
+        if proceed_to_payment:
+            r_pay_nav = _click_food_continue_btn()
+            if r_pay_nav.get("has_login_modal"):
+                return self._open_food_login_and_pause(
+                    task=task,
+                    plat=plat,
+                    plat_name=plat_name,
+                    target_url=r_pay_nav.get("url_after") or task.current_url or "",
+                    stage=f"{plat}_checkout_login",
+                    state_payload={"platform": plat, "keep_address": True, "address_choice": address_choice, "proceed_to_payment": True},
+                    resume_cb=lambda cp, u: self.handle_food_checkout_address(
+                        platform=plat,
+                        keep_address=True,
+                        address_choice=address_choice,
+                        proceed_to_payment=True,
+                        headed=headed,
+                        user_request=user_request,
+                        _existing_task=task,
+                    ),
+                )
+            obs_after = self.engine.observe_page(task, wait_for_hydration=False)
+            task.extracted_data["payment_window_handoff"] = {
+                "nav_action": r_pay_nav,
+                "url": obs_after.url,
+                "delivery_address": cur_addr,
+                "stopped_before_payment": True,
+            }
+            if not r_pay_nav.get("verified") and not r_pay_nav.get("already_on_payment"):
+                return self.engine.finish_task(
+                    task,
+                    BrowserTaskStatus.FAILED,
+                    error=f"Could not press the Continue/Proceed button on {plat_name} (page remained at {obs_after.url}). Please click Continue directly in Chrome.",
+                )
+            out_pay = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out_pay["message"] = (
+                f"{plat_name} checkout is open and ready for payment ({items_desc}, total: {total_str}"
+                + (f", address: {cur_addr}" if cur_addr else "")
+                + "). I have stopped strictly before clicking Pay — please review and complete payment directly in Chrome."
+            )
+            return out_pay
+
+        out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+        out["message"] = f"Verified {plat_name} delivery address ({cur_addr or 'active location'}) and cart ({items_desc})."
+        return out
 
     def _inspect_and_verify_food_cart(
         self,
@@ -7233,7 +8587,7 @@ class FoodGroceryWorkflow:
                 r_cl = self.client.click(cart_link, session=sess, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
                 if r_cl.ok:
-                    time.sleep(0.25)
+                    time.sleep(0.55)
                     cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
                     match = _match_cart_contents(cart_info, expected_title=expected_name, expected_qty=expected_qty)
 
@@ -7251,7 +8605,7 @@ class FoodGroceryWorkflow:
                 task=task,
                 engine=self.engine,
             )
-            time.sleep(0.35)
+            time.sleep(0.45)
             self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=2.5, cancel_event=self.engine._cancel_event)
             cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
             match = _match_cart_contents(cart_info, expected_title=expected_name, expected_qty=expected_qty)
@@ -7272,6 +8626,7 @@ class FoodGroceryWorkflow:
         location: str = "",
         sort_by: str = "",
         prepare_order: bool = False,
+        proceed_to_payment: Optional[bool] = None,
         url: str = "",
         headed: bool = True,
         user_request: str = "",
@@ -7293,7 +8648,13 @@ class FoodGroceryWorkflow:
         plat_name = parsed["platform_name"]
         category = parsed["category"]
         clean_q = (query or "").strip() or parsed["clean_query"]
-        if not query or len(query.split()) > 6:
+        if (
+            not query
+            or "|" in clean_q
+            or bool(re.search(r"[^\x00-\x7F]", clean_q))
+            or len(clean_q.split()) > 4
+            or bool(re.search(r"(?i)\b(?:order|add|buy|some|any|packs?\s+of|packets?\s+of|proceed|checkout|from\s+|zepto|blinkit|swiggy|zomato)\b", clean_q))
+        ):
             clean_q = parsed["clean_query"]
         budget = parsed["max_budget"]
         req_rating = parsed["min_rating"]
@@ -7303,11 +8664,77 @@ class FoodGroceryWorkflow:
         req_sort = parsed["sort_by"]
         req_qty = max(1, int(parsed["quantity"]))
 
+        # Fast zero-reload reuse: if Chrome is ALREADY on this platform's matching search/menu page
+        # (or user just picked an item/restaurant we cached seconds ago), skip redundant reload & re-search!
+        reused_live_page = False
+        live_cur_url = ""
+        if not url:
+            try:
+                r_gu = self.client.get_url(session=sess, cancel_event=self.engine._cancel_event)
+                if r_gu.ok and isinstance(r_gu.data, dict):
+                    live_cur_url = str(r_gu.data.get("url") or "").strip()
+            except Exception:
+                live_cur_url = ""
+
+        # Zero-reload cache reuse on Swiggy/Blinkit/Zepto when user picks a product from the already-open search page
+        # (even if Gemini Live changed `query` from 'snacks' to 'Kurkure Masala Munch Crisps 103.6g'!)
+        if not url and item and plat != "zomato" and live_cur_url and plat in live_cur_url.lower() and ("search" in live_cur_url.lower() or "/s/" in live_cur_url.lower()):
+            cache = self._last_search_cache
+            if cache.get("platform") == plat and (time.monotonic() - float(cache.get("ts") or 0)) < 300.0:
+                it_probe = re.sub(r"[^a-z0-9\s]+", " ", re.sub(r"\[[^\]]+\]", " ", item.lower())).strip()
+                if any(
+                    (it_probe and (it_probe in re.sub(r"[^a-z0-9\s]+", " ", f"{o.get('name', '')} {o.get('restaurant', '')}".lower())))
+                    or _token_overlap_score(it_probe, f"{o.get('name', '')} {o.get('restaurant', '')}") >= 0.5
+                    for o in (cache.get("options") or [])
+                ):
+                    target_url = live_cur_url
+                    reused_live_page = True
+
+        # Zomato fast direct restaurant jump from recent search cache (eliminates redundant reload & search!)
+        if not url and plat == "zomato" and item:
+            it_l = re.sub(r"\bbiriyani\b", "biryani", item.strip().lower())
+            if "/order" in live_cur_url.lower() and "zomato.com" in live_cur_url.lower():
+                # Already on the restaurant's /order page — reuse it with ZERO reload!
+                target_url = live_cur_url
+                reused_live_page = True
+            else:
+                cache = self._last_search_cache
+                if cache.get("platform") == "zomato" and (time.monotonic() - float(cache.get("ts") or 0)) < 300.0:
+                    cached_hit = next(
+                        (
+                            o for o in (cache.get("options") or [])
+                            if "/order" in str(o.get("url") or "").lower()
+                            and (it_l in str(o.get("name") or "").lower() or _token_overlap_score(it_l, str(o.get("name") or "")) >= 0.65)
+                        ),
+                        None,
+                    )
+                    if cached_hit:
+                        target_url = str(cached_hit["url"])
+
         if url:
             target_url = url
-        else:
-            tmpl = FOOD_GROCERY_PLATFORMS.get(plat, FOOD_GROCERY_PLATFORMS["swiggy"])["search"]
-            target_url = tmpl.format(q=quote_plus(clean_q))
+        elif not reused_live_page and not (plat == "zomato" and "/order" in locals().get("target_url", "")):
+            if plat == "zomato":
+                # Fast direct Zomato Delivery Dish URL (cuts ~8-10s vs homepage typing; falls back only if 0 results!)
+                m_city_live = re.search(r"zomato\.com/([a-z0-9-]+)/", live_cur_url.lower())
+                city_slug = re.sub(r"[^a-z0-9]+", "-", (parsed["location"] or "").strip().lower()).strip("-") or (m_city_live.group(1) if m_city_live else "chennai")
+                dish_slug = re.sub(r"[^a-z0-9]+", "-", clean_q.lower()).strip("-")
+                target_url = f"https://www.zomato.com/{city_slug}/delivery/dish-{dish_slug}" if dish_slug else f"https://www.zomato.com/{city_slug}/delivery"
+            else:
+                tmpl = FOOD_GROCERY_PLATFORMS.get(plat, FOOD_GROCERY_PLATFORMS["swiggy"])["search"]
+                target_url = tmpl.format(q=quote_plus(clean_q))
+
+        # Check if Chrome is ALREADY sitting on the exact same search results page for this platform & query (0 reloads!)
+        if not reused_live_page and live_cur_url and not self._is_local_fixture_url(target_url):
+            lu_l = live_cur_url.lower()
+            tu_l = target_url.lower()
+            if lu_l.split("#")[0].rstrip("/") == tu_l.split("#")[0].rstrip("/"):
+                reused_live_page = True
+            elif plat in lu_l and clean_q:
+                q_toks = [t for t in re.findall(r"[a-z0-9]+", clean_q.lower()) if len(t) >= 3]
+                if q_toks and all(t in lu_l for t in q_toks) and ("search" in lu_l or "/s/" in lu_l or "/dish-" in lu_l):
+                    reused_live_page = True
+                    target_url = live_cur_url
 
         steps = [
             f"Open {plat_name} ({category})",
@@ -7316,8 +8743,8 @@ class FoodGroceryWorkflow:
         ]
         if prepare_order:
             steps.extend([
-                "Request explicit approval before adding to cart",
-                "Verify actual cart contents & stop before checkout/payment",
+                "Verify login & add item to cart",
+                "Check delivery address & open payment screen (stop before payment)",
             ])
 
         task = _existing_task or self.engine.start_task(
@@ -7331,8 +8758,9 @@ class FoodGroceryWorkflow:
 
         cur_clean = (task.current_url or "").split("#")[0].rstrip("/")
         tgt_clean = target_url.split("#")[0].rstrip("/")
-        if _existing_task is not None and cur_clean and cur_clean == tgt_clean:
+        if reused_live_page or (_existing_task is not None and cur_clean and (cur_clean == tgt_clean or (plat == "zomato" and ("/delivery" in cur_clean or "/order" in cur_clean)))):
             obs = self.engine.observe_page(task, wait_for_hydration=False)
+            task.note_step(f"Reused already-open {plat_name} page (0 reloads)")
         else:
             r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
@@ -7341,15 +8769,23 @@ class FoodGroceryWorkflow:
             if not r_open.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
             obs = self.engine.observe_page(task)
+            task.note_step(f"Opened {obs.title or target_url}")
 
-        task.note_step(f"Opened {obs.title or target_url}")
+        # Honest WAF / Access Denied detection (NEVER bypass security controls!)
+        if obs.gate_type == "waf_blocked":
+            task.extracted_data["website_restricted"] = True
+            return self.engine.finish_task(
+                task,
+                BrowserTaskStatus.BLOCKED,
+                error=obs.gate_reason or f"{plat_name} blocked automated browser access (Access Denied / WAF).",
+            )
 
         # Phase 2 LoginCheckpointManager for login/OTP/CAPTCHA gates
         if obs.gate_type in ("captcha", "login"):
             return self.engine.login_checkpoints.save_and_pause(
                 task,
                 stage=f"{category}_search_login",
-                target_url=target_url,
+                target_url=obs.url or target_url,
                 obs=obs,
                 state_payload={
                     "query": clean_q, "platform": plat, "item": item, "quantity": req_qty,
@@ -7367,13 +8803,135 @@ class FoodGroceryWorkflow:
                 ),
             )
 
-        # Delivery location / pincode gate (Swiggy/Zomato/Blinkit/Zepto)
+        # Zomato Delivery search fallback: ONLY type into Zomato search box if direct /delivery/dish-{slug} had no results!
+        if plat == "zomato" and not url and not reused_live_page and clean_q and "/order" not in (obs.url or "").lower():
+            z_quick_cards = _extract_js_list(self.client, _EXTRACT_FOOD_JS, task=task, engine=self.engine)
+            if not z_quick_cards:
+                if "/delivery" not in (obs.url or "").lower() or "/dish-" in (obs.url or "").lower():
+                    r_zdh = self.client.open(FOOD_GROCERY_PLATFORMS["zomato"]["delivery_home"], session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                    task.cli_commands += 1
+                    if r_zdh.ok:
+                        obs = self.engine.observe_page(task, wait_for_hydration=False)
+                r_zfocus = _eval_js_dict(
+                    self.client,
+                    """(() => {
+                      const inp = Array.from(document.querySelectorAll('input')).find(i => /search for restaurant|dish/i.test(i.placeholder || ''));
+                      if (!inp) return { ok: false };
+                      inp.focus(); inp.click();
+                      return { ok: true };
+                    })()""",
+                    task=task,
+                    engine=self.engine,
+                )
+                if r_zfocus.get("ok"):
+                    self.client.type_text('input[placeholder*="Search for restaurant"]', clean_q, session=sess, cancel_event=self.engine._cancel_event)
+                    task.cli_commands += 1
+                    time.sleep(1.4)
+                    q_pat = json.dumps(clean_q.lower())
+                    r_zpick = _eval_js_dict(
+                        self.client,
+                        f"""(() => {{
+                          const clean = s => (s||'').replace(/\\s+/g,' ').trim();
+                          const isVis = el => {{ if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; }};
+                          const inp = Array.from(document.querySelectorAll('input')).find(i => /search for restaurant|dish/i.test(i.placeholder || ''));
+                          const ir = inp ? inp.getBoundingClientRect() : {{bottom: 100, left: 200}};
+                          const q = {q_pat};
+                          const toks = q.split(/\\s+/).filter(t => t.length >= 2);
+                          const cands = Array.from(document.querySelectorAll('div, p, a')).filter(el => {{
+                            if (!isVis(el) || el.children.length > 4) return false;
+                            const r = el.getBoundingClientRect();
+                            const t = clean(el.innerText || '');
+                            return r.top >= ir.bottom - 5 && r.top <= ir.bottom + 340 && r.left >= ir.left - 80 && r.height >= 24 && r.height <= 90 && t.length >= 4 && t.length <= 140;
+                          }});
+                          const hit = cands.find(el => /delivery\\s+dish/i.test(el.innerText||'') && toks.every(tk => (el.innerText||'').toLowerCase().includes(tk))) ||
+                                      cands.find(el => /delivery/i.test(el.innerText||'') && toks.some(tk => (el.innerText||'').toLowerCase().includes(tk))) ||
+                                      cands.find(el => toks.some(tk => (el.innerText||'').toLowerCase().includes(tk)));
+                          if (hit) {{ hit.click(); return {{ ok: true, picked: clean(hit.innerText) }}; }}
+                          return {{ ok: false }};
+                        }})()""",
+                        task=task,
+                        engine=self.engine,
+                    )
+                    if r_zpick.get("ok"):
+                        time.sleep(2.0)
+                        obs = self.engine.observe_page(task, wait_for_hydration=False)
+                        task.note_step(f"Searched Zomato Delivery for '{clean_q}' ({r_zpick.get('picked', '')[:45]})")
+
+        # Blinkit / Swiggy / Zepto delivery location / pincode modal handling
+        loc_modal_info = _eval_js_dict(
+            self.client,
+            """(() => {
+              const clean = s => (s||'').replace(/\\s+/g,' ').trim();
+              const isVis = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
+              const locInp = document.querySelector('input[name="select-locality"], input[placeholder*="delivery location" i], input[placeholder*="enter pincode" i]');
+              const hasLocInp = Boolean(locInp && isVis(locInp));
+              const body = clean(document.body ? document.body.innerText : '').toLowerCase();
+              const unserviceable = /not\\s+available\\s+at\\s+this\\s+location|select\\s+a\\s+different\\s+location/.test(body);
+              const modalPrompt = hasLocInp || /provide\\s+your\\s+delivery\\s+location|detecting\\s+your\\s+location|enter\\s+your\\s+delivery\\s+location|setup\\s+your\\s+precise\\s+location|select\\s+delivery\\s+location/.test(body);
+              return { modalPrompt, hasLocInp, unserviceable };
+            })()""",
+            task=task,
+            engine=self.engine,
+        )
+        if loc_modal_info.get("hasLocInp") and parsed["location"] and not url:
+            self.client.click('input[name="select-locality"], input[placeholder*="delivery location" i]', session=sess, cancel_event=self.engine._cancel_event)
+            self.client.type_text('input[name="select-locality"], input[placeholder*="delivery location" i]', parsed["location"], session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 2
+            time.sleep(1.8)
+            loc_tok = json.dumps(parsed["location"].split(",")[0].strip().lower())
+            _eval_js_dict(
+                self.client,
+                f"""(() => {{
+                  const clean = s => (s||'').replace(/\\s+/g,' ').trim();
+                  const isVis = el => {{ if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; }};
+                  const tok = {loc_tok};
+                  const hit = Array.from(document.querySelectorAll('div, li')).find(el => {{
+                    if (!isVis(el) || el.children.length > 4) return false;
+                    const r = el.getBoundingClientRect();
+                    const t = clean(el.innerText || '');
+                    return r.top > 170 && r.top < 580 && r.left > 100 && r.left < 950 && r.height >= 26 && r.height <= 95 && t.toLowerCase().includes(tok) && t.length < 130;
+                  }});
+                  if (hit) {{ hit.click(); return {{ ok: true, picked: clean(hit.innerText) }}; }}
+                  return {{ ok: false }};
+                }})()""",
+                task=task,
+                engine=self.engine,
+            )
+            time.sleep(2.0)
+            loc_modal_info = _eval_js_dict(
+                self.client,
+                """(() => {
+                  const clean = s => (s||'').replace(/\\s+/g,' ').trim();
+                  const isVis = el => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
+                  const locInp = document.querySelector('input[name="select-locality"], input[placeholder*="delivery location" i]');
+                  const body = clean(document.body ? document.body.innerText : '').toLowerCase();
+                  return {
+                    modalPrompt: Boolean(locInp && isVis(locInp)) || /detecting\\s+your\\s+location|provide\\s+your\\s+delivery\\s+location/.test(body),
+                    unserviceable: /not\\s+available\\s+at\\s+this\\s+location|select\\s+a\\s+different\\s+location/.test(body),
+                  };
+                })()""",
+                task=task,
+                engine=self.engine,
+            )
+
         snap_low = (obs.snapshot_text or "").lower()
-        if any(k in snap_low for k in ("enter your delivery location", "setup your precise location", "locate me", "select delivery location", "enter pincode")) and not url:
+        needs_loc_pause = (
+            bool(loc_modal_info.get("unserviceable"))
+            or (
+                (bool(loc_modal_info.get("modalPrompt")) or any(k in snap_low for k in ("enter your delivery location", "setup your precise location", "locate me", "select delivery location", "enter pincode", "provide your delivery location")))
+                and (prepare_order or plat != "blinkit")
+            )
+        )
+        if needs_loc_pause and not url:
+            reason_loc = (
+                f"{plat_name} reported that delivery is not available at '{parsed['location'] or 'the selected pin'}'. Please select a serviceable delivery locality directly in Chrome and say 'continue'."
+                if loc_modal_info.get("unserviceable")
+                else f"{plat_name} needs your delivery location/pincode set first. Please select your location in Chrome and say 'continue'."
+            )
             return self.engine.request_user_input(
                 task,
                 "delivery_location",
-                f"{plat_name} needs your delivery location/pincode set first. Please select your location in Chrome and say 'continue'.",
+                reason_loc,
                 resume_cb=lambda u: self.run(
                     query=clean_q, platform=plat,
                     item=str((u or {}).get("selected_product") or (u or {}).get("item") or item),
@@ -7384,43 +8942,50 @@ class FoodGroceryWorkflow:
                     user_request=user_request, _existing_task=task,
                 ),
             )
+        if loc_modal_info.get("modalPrompt"):
+            task.extracted_data["location_note"] = f"{plat_name} is showing a delivery-location prompt; set your exact locality in Chrome before adding to cart."
 
-        # Dismiss safe promo popups & inspect/apply website filters when preferences were given
-        dm_fg = self.engine.interactions.dismiss_safe_modals(session=sess, cancel_event=self.engine._cancel_event)
-        task.cli_commands += dm_fg.cli_commands
+        # Dismiss safe promo popups & inspect/apply website filters ONLY when needed (skips slow delays on reused pages!)
+        has_pref_filters = bool(req_diet or req_rating or req_free_deliv or req_fast_deliv or req_sort)
+        if not reused_live_page:
+            dm_fg = self.engine.interactions.dismiss_safe_modals(session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += dm_fg.cli_commands
 
-        filter_report = _eval_js_dict(
-            self.client,
-            _build_apply_food_filters_js(
+        if has_pref_filters and not (plat == "zomato" and "/order" in (obs.url or "").lower()):
+            filter_js = _build_apply_food_filters_js(
                 dietary=req_diet,
                 min_rating=req_rating,
                 max_budget=budget,
                 free_delivery=req_free_deliv,
                 fast_delivery=req_fast_deliv,
                 sort_by=req_sort,
-            ),
-            task=task,
-            engine=self.engine,
-        )
-        task.extracted_data["website_filters"] = filter_report
-        if filter_report.get("applied_filters"):
-            time.sleep(0.2)
-            task.note_step(
-                "Applied website filter(s): "
-                + ", ".join(f"{f['label']} (verified={f['verified']})" for f in filter_report["applied_filters"])
             )
+            filter_report = _eval_js_dict(self.client, filter_js, task=task, engine=self.engine)
+            if not filter_report.get("available_filters") and not url and not reused_live_page:
+                time.sleep(0.9)
+                filter_report = _eval_js_dict(self.client, filter_js, task=task, engine=self.engine)
+            task.extracted_data["website_filters"] = filter_report
+            if filter_report.get("applied_filters"):
+                time.sleep(1.1)
+                task.note_step(
+                    "Applied website filter(s): "
+                    + ", ".join(f"{f['label']} (verified={f['verified']})" for f in filter_report["applied_filters"])
+                )
+        else:
+            task.extracted_data["website_filters"] = {"available_filters": [], "applied_filters": []}
 
-        # Verified Phase 1 scroll to load lazy menu/grocery cards
-        sc_fg = self.engine.interactions.scroll_verified(direction="down", px=550, session=sess, cancel_event=self.engine._cancel_event)
-        task.cli_commands += sc_fg.cli_commands
-        task.extracted_data["results_scroll"] = {
-            "verified": sc_fg.verified,
-            "delta": (sc_fg.postcondition or {}).get("delta", 0),
-        }
+        # Fast-path extract first; only scroll if cards aren't loaded yet or browsing comparison
+        if not reused_live_page and not (plat == "zomato" and "/order" in (obs.url or "").lower()):
+            sc_fg = self.engine.interactions.scroll_verified(direction="down", px=550, session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += sc_fg.cli_commands
+            task.extracted_data["results_scroll"] = {
+                "verified": sc_fg.verified,
+                "delta": (sc_fg.postcondition or {}).get("delta", 0),
+            }
 
         items_found = _extract_js_list(self.client, _EXTRACT_FOOD_JS, task=task, engine=self.engine)
         if not items_found and not self.engine.is_cancelled():
-            time.sleep(2.2)
+            time.sleep(1.6)
             items_found = _extract_js_list(self.client, _EXTRACT_FOOD_JS, task=task, engine=self.engine)
         all_options = [o for o in items_found if isinstance(o, dict) and o.get("name")]
 
@@ -7456,6 +9021,14 @@ class FoodGroceryWorkflow:
         task.extracted_data["all_options_count"] = len(all_options)
         task.extracted_data["options_found"] = len(filtered)
         task.extracted_data["options"] = filtered[:12]
+        if filtered and not self._is_local_fixture_url(obs.url or target_url):
+            self._last_search_cache = {
+                "platform": plat,
+                "query": clean_q,
+                "page_url": obs.url or target_url,
+                "options": filtered[:12],
+                "ts": time.monotonic(),
+            }
 
         if all_options and not filtered:
             return self.engine.finish_task(
@@ -7493,26 +9066,175 @@ class FoodGroceryWorkflow:
             return out
 
         # Ambiguity-safe item/restaurant selection: NEVER blindly pick items[0] when multiple options match!
+        def _norm_food_str(s: str) -> str:
+            t = re.sub(r"\bbiriyani\b", "biryani", (s or "").strip().lower())
+            t = re.sub(r"—\s*₹.*$", "", t)
+            t = re.sub(r"(?:--|\s+)\(\s*[\d.,kKmM+]+\s*\)", " ", t)
+            t = re.sub(r"\[[^\]]+\]", " ", t)
+            t = re.sub(r"\b\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pcs|pack|packs)\b", " ", t)
+            t = re.sub(r"[^a-z0-9\s]+", " ", t)
+            return re.sub(r"\s+", " ", t).strip()
+
+        def _extract_unit_tok(s: str) -> str:
+            if not s:
+                return ""
+            m_br = re.search(r"\[\s*([^\]]+)\s*\]", s)
+            src_u = m_br.group(1) if m_br else s
+            m_u = re.search(r"\b(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|ml|l|ltr|litre|pcs|pack|packs)\b", src_u, re.I)
+            if not m_u:
+                return ""
+            unit_norm = m_u.group(2).lower()
+            if unit_norm in ("gm", "gms"):
+                unit_norm = "g"
+            elif unit_norm in ("ltr", "litre"):
+                unit_norm = "l"
+            elif unit_norm == "packs":
+                unit_norm = "pack"
+            return f"{m_u.group(1)}{unit_norm}"
+
+        def _unit_matches(want_u: str, opt: dict[str, Any]) -> bool:
+            if not want_u:
+                return False
+            hay_u = f"{opt.get('unit_size') or ''} {opt.get('name') or ''} {opt.get('snippet') or ''}".lower()
+            for mu in re.finditer(r"\b(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|ml|l|ltr|litre|pcs|pack|packs)\b", hay_u, re.I):
+                u2 = mu.group(2).lower()
+                if u2 in ("gm", "gms"):
+                    u2 = "g"
+                elif u2 in ("ltr", "litre"):
+                    u2 = "l"
+                elif u2 == "packs":
+                    u2 = "pack"
+                if f"{mu.group(1)}{u2}" == want_u:
+                    return True
+            return False
+
+        # Extract optional pack/unit size (e.g. '[103.6 g]' or '450 ml') and price hint ('₹30') BEFORE stripping brackets!
+        want_unit = _extract_unit_tok(item) or _extract_unit_tok(query) or _extract_unit_tok(user_request)
+        _m_pr_hint = re.search(r"(?:₹|rs\.?)\s*(\d+(?:\.\d{1,2})?)", f"{item} {user_request}", re.I)
+        want_price_hint = float(_m_pr_hint.group(1)) if _m_pr_hint else None
+        # Also extract restaurant hint when Gemini passes "Chicken Biryani from Ss Hyderabad Biryani" in query/goal
+        _m_from_rest = re.search(r"\bfrom\s+['\"]?([A-Za-z0-9][A-Za-z0-9\s&'.-]{2,42})['\"]?(?:\s+(?:to\s+cart|on\s+|and\s+|$))", f"{query} {user_request}", re.I)
+        from_rest_hint = _norm_food_str(_m_from_rest.group(1)) if _m_from_rest else ""
+        if from_rest_hint in ("swiggy", "zomato", "blinkit", "zepto", "cart"):
+            from_rest_hint = ""
+
+        # On a Zomato restaurant /order menu page, if `item` is the restaurant's own name (e.g. 'SS Hyderabad Biryani'),
+        # match the requested dish (`clean_q`, e.g. 'chicken biryani') from that restaurant's menu!
+        if plat == "zomato" and "/order" in (obs.url or "").lower() and item and clean_q:
+            it_chk = _norm_food_str(item)
+            rest_names = {_norm_food_str(o.get("restaurant", "")) for o in filtered if o.get("restaurant")}
+            if any(rn and (it_chk in rn or rn in it_chk or _token_overlap_score(it_chk, rn) >= 0.7) for rn in rest_names):
+                item = clean_q
+
+        def _narrow_by_unit_or_price(cands: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            if len(cands) <= 1:
+                return cands
+            if want_unit:
+                u_hits = [o for o in cands if _unit_matches(want_unit, o)]
+                if u_hits:
+                    cands = u_hits
+            if len(cands) > 1 and want_price_hint is not None:
+                p_hits = [o for o in cands if o.get("price_num") is not None and abs(float(o["price_num"]) - want_price_hint) <= 1.0]
+                if p_hits:
+                    cands = p_hits
+            if len(cands) > 1 and from_rest_hint:
+                r_hits = [
+                    o for o in cands
+                    if o.get("restaurant") and (
+                        from_rest_hint in _norm_food_str(o["restaurant"])
+                        or _norm_food_str(o["restaurant"]) in from_rest_hint
+                        or _token_overlap_score(from_rest_hint, _norm_food_str(o["restaurant"])) >= 0.65
+                    )
+                ]
+                if r_hits:
+                    cands = r_hits
+            return cands
+
         pick: Optional[dict[str, Any]] = None
         ambiguous_opts: list[dict[str, Any]] = []
         if item:
-            it_low = item.strip().lower()
-            exact = [o for o in filtered if o["name"].strip().lower() == it_low or f"{o['name']} {o.get('restaurant', '')}".strip().lower() == it_low]
-            if len(exact) == 1:
-                pick = exact[0]
-            else:
-                matches = [
-                    o for o in filtered
-                    if it_low in o["name"].lower()
-                    or it_low in f"{o['name']} {o.get('restaurant', '')}".lower()
-                    or _token_overlap_score(it_low, f"{o['name']} {o.get('restaurant', '')}") >= 0.75
-                ]
-                if len(matches) == 1:
-                    pick = matches[0]
-                elif len(matches) > 1:
-                    ambiguous_opts = matches[:6]
+            # Handle explicit "Dish @ Restaurant" picks cleanly (exact format shown in our own options list!)
+            if "@" in item:
+                raw_dish, raw_rest = item.split("@", 1)
+                want_dish = _norm_food_str(raw_dish)
+                want_rest = _norm_food_str(raw_rest)
+
+                def _rest_matches(o_rest: str) -> bool:
+                    rn = _norm_food_str(o_rest)
+                    if not want_rest or not rn:
+                        return False
+                    return (
+                        want_rest == rn
+                        or want_rest in rn
+                        or rn in want_rest
+                        or _token_overlap_score(want_rest, rn) >= 0.65
+                    )
+
+                def _dish_matches(o_name: str, *, exact_only: bool = False) -> bool:
+                    dn = _norm_food_str(o_name)
+                    if not want_dish or not dn:
+                        return False
+                    if exact_only:
+                        return dn == want_dish
+                    return (
+                        dn == want_dish
+                        or want_dish in dn
+                        or dn in want_dish
+                        or _token_overlap_score(want_dish, dn) >= 0.65
+                    )
+
+                pair_exact = _narrow_by_unit_or_price([o for o in filtered if _dish_matches(o["name"], exact_only=True) and _rest_matches(o.get("restaurant", ""))])
+                if pair_exact:
+                    pick = pair_exact[0]
                 else:
-                    ambiguous_opts = filtered[:6]
+                    pair_fuzzy = _narrow_by_unit_or_price([o for o in filtered if _dish_matches(o["name"], exact_only=False) and _rest_matches(o.get("restaurant", ""))])
+                    if len(pair_fuzzy) == 1:
+                        pick = pair_fuzzy[0]
+                    elif len(pair_fuzzy) > 1:
+                        pick = sorted(pair_fuzzy, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
+
+            if pick is None:
+                it_low = _norm_food_str(item)
+                exact = _narrow_by_unit_or_price([
+                    o for o in filtered
+                    if _norm_food_str(o["name"]) == it_low
+                    or _norm_food_str(f"{o['name']} {o.get('restaurant', '')}") == it_low
+                    or _norm_food_str(f"{o.get('restaurant', '')} {o['name']}") == it_low
+                ])
+                if len(exact) == 1:
+                    pick = exact[0]
+                elif len(exact) > 1 and (want_unit or want_price_hint is not None):
+                    pick = exact[0]
+                else:
+                    matches = _narrow_by_unit_or_price([
+                        o for o in filtered
+                        if (it_low and (
+                            it_low in _norm_food_str(o["name"])
+                            or _norm_food_str(o["name"]) in it_low
+                            or it_low in _norm_food_str(o.get("restaurant", ""))
+                            or it_low in _norm_food_str(f"{o['name']} {o.get('restaurant', '')}")
+                            or it_low in _norm_food_str(f"{o.get('restaurant', '')} {o['name']}")
+                            or _token_overlap_score(it_low, _norm_food_str(o["name"])) >= 0.72
+                            or _token_overlap_score(it_low, _norm_food_str(f"{o['name']} {o.get('restaurant', '')}")) >= 0.72
+                            or (o.get("restaurant") and _token_overlap_score(it_low, _norm_food_str(o.get("restaurant", ""))) >= 0.75)
+                        ))
+                    ])
+                    if len(matches) == 1:
+                        pick = matches[0]
+                    elif len(matches) > 1:
+                        # If all matches belong to the SAME chosen restaurant (e.g. user said "SS Hyderabad Biryani"),
+                        # pick the dish best matching clean_q rather than looping ambiguity forever!
+                        uniq_rests = {_norm_food_str(m.get("restaurant", "")) for m in matches if m.get("restaurant")}
+                        if len(uniq_rests) == 1 and clean_q:
+                            q_norm = _norm_food_str(clean_q)
+                            q_hits = [m for m in matches if q_norm in _norm_food_str(m["name"])]
+                            pick = sorted(q_hits or matches, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
+                        elif want_unit and all(_unit_matches(want_unit, m) for m in matches):
+                            pick = matches[0]
+                        else:
+                            ambiguous_opts = matches[:6]
+                    else:
+                        ambiguous_opts = filtered[:6]
         elif len(filtered) == 1:
             pick = filtered[0]
         else:
@@ -7551,6 +9273,87 @@ class FoodGroceryWorkflow:
                 BrowserTaskStatus.FAILED,
                 error=f"'{pick['name']}' is currently Out of Stock on {plat_name} and cannot be added to cart.",
             )
+
+        # Zomato restaurant-card -> open restaurant /order menu page and match exact dish before cart add!
+        if plat == "zomato" and not pick.get("has_add_button") and "/order" in str(pick.get("url") or "").lower():
+            rest_name = pick["name"]
+            menu_dishes, obs_menu = self._open_zomato_restaurant_and_extract_menu(
+                task=task,
+                sess=sess,
+                rest_url=str(pick["url"]),
+                dish_query=clean_q,
+                headed=headed,
+            )
+            obs = obs_menu
+            task.extracted_data["zomato_restaurant"] = rest_name
+            task.extracted_data["zomato_menu_count"] = len(menu_dishes)
+            if menu_dishes:
+                q_low = clean_q.lower()
+                exact_d = [d for d in menu_dishes if d["name"].lower() == q_low]
+                if len(exact_d) == 1:
+                    pick = exact_d[0]
+                else:
+                    matched_d = [
+                        d for d in menu_dishes
+                        if q_low in d["name"].lower() or _token_overlap_score(q_low, d["name"]) >= 0.65
+                    ]
+                    if len(matched_d) == 1:
+                        pick = matched_d[0]
+                    elif len(matched_d) > 1:
+                        # Prefer shortest exact-ish dish name (e.g. 'Chicken Biryani' over combos) if exact substring match exists
+                        pick = sorted(matched_d, key=lambda d: (len(d["name"]), d.get("price_num") or 9999))[0]
+                    else:
+                        d_opts = [f"{i+1}. {d['name']} — {d.get('price') or 'see menu'}" for i, d in enumerate(menu_dishes[:6])]
+                        return self.engine.request_user_input(
+                            task,
+                            "food_grocery_selection",
+                            f"Opened {rest_name} on Zomato. Which dish should I add to your cart?\n" + "\n".join(d_opts),
+                            missing_fields=["selected_product"],
+                            resume_cb=lambda u: self.run(
+                                query=clean_q, platform=plat,
+                                item=str((u or {}).get("selected_product") or (u or {}).get("item") or ""),
+                                quantity=int((u or {}).get("quantity") or req_qty),
+                                max_budget=budget, min_rating=req_rating, dietary=req_diet,
+                                location=parsed["location"], sort_by=req_sort,
+                                prepare_order=True, proceed_to_payment=proceed_to_payment,
+                                url=str(pick["url"]), headed=headed,
+                                user_request=user_request, _existing_task=task,
+                            ),
+                        )
+
+        # Universal 4-app Pre-Cart Login Check on live food/grocery sites (NEVER on local mock fixtures):
+        # Opens real visible Login window + speaks clear Tamil/English prompt + auto-resumes after 'login done'!
+        is_local_mock = self._is_local_fixture_url(obs.url or target_url)
+        if not is_local_mock:
+            lg_pre = self._check_food_logged_out(task, plat)
+            if lg_pre.get("logged_out"):
+                _pick_resume = (
+                    f"{pick['name']} @ {pick['restaurant']}"
+                    if (pick.get("restaurant") and plat != "zomato")
+                    else pick["name"]
+                )
+                return self._open_food_login_and_pause(
+                    task=task,
+                    plat=plat,
+                    plat_name=plat_name,
+                    target_url=obs.url or target_url,
+                    stage=f"{plat}_pre_cart_login",
+                    state_payload={
+                        "query": clean_q, "platform": plat, "item": _pick_resume, "quantity": req_qty,
+                        "max_budget": budget, "min_rating": req_rating, "dietary": req_diet,
+                        "location": parsed["location"], "sort_by": req_sort, "prepare_order": True,
+                    },
+                    resume_cb=lambda cp, u: self.run(
+                        query=clean_q, platform=plat,
+                        item=str((u or {}).get("selected_product") or (u or {}).get("item") or _pick_resume),
+                        quantity=int((u or {}).get("quantity") or req_qty),
+                        max_budget=budget, min_rating=req_rating, dietary=req_diet,
+                        location=parsed["location"], sort_by=req_sort,
+                        prepare_order=True, proceed_to_payment=proceed_to_payment,
+                        url=cp.target_url, headed=headed,
+                        user_request=user_request, _existing_task=task,
+                    ),
+                )
 
         # Phase 2 consequential idempotency key — prevents accidental double cart addition!
         idem_key = f"fg_atc:{plat}:{_norm_key(pick['name'])}:{_norm_key(pick.get('restaurant', ''))}:{req_qty}"
@@ -7638,7 +9441,7 @@ class FoodGroceryWorkflow:
                         f"Could not reliably add '{pick_name}' on {plat_name} ({add_res.get('reason') or fb_msg}). Please add the item directly in Chrome.",
                     )
 
-            time.sleep(0.25)
+            time.sleep(0.50)
             # Objectively verify ACTUAL DOM cart contents & quantity — NEVER trust click alone!
             cart_info, match = self._inspect_and_verify_food_cart(
                 task=task,
@@ -7647,8 +9450,8 @@ class FoodGroceryWorkflow:
                 expected_qty=req_qty,
             )
 
-            # One safe recovery retry if click succeeded but cart did not reflect the item (e.g. overlay ate click)
-            if not match["verified"]:
+            # One safe recovery retry ONLY if item did not appear in cart at all (never re-add when item is already present!)
+            if not match["item_found"]:
                 dm_rec2 = self.engine.interactions.dismiss_safe_modals(session=sess, cancel_event=self.engine._cancel_event)
                 task.cli_commands += dm_rec2.cli_commands
                 add_res2 = _eval_js_dict(
@@ -7682,6 +9485,7 @@ class FoodGroceryWorkflow:
                 "subtotal": cart_info.get("subtotal") or "",
                 "delivery_charge": cart_info.get("delivery_charge") or pick.get("delivery_charge") or "",
                 "grand_total": cart_info.get("grand_total") or "",
+                "login_required_for_checkout": bool(cart_info.get("login_required")),
                 "checkout_buttons_untouched": cart_info.get("checkout_buttons_present") or [],
                 "checkout_stopped_safely": True,
             }
@@ -7696,19 +9500,48 @@ class FoodGroceryWorkflow:
 
             self.engine.mark_consequential_executed(idem_key)
             task.extracted_data["cart_action_verified"] = True
+            want_addr_flow = (
+                (not is_local_mock)
+                and (proceed_to_payment is not False)
+                and (not cart_info.get("login_required"))
+            )
+            if want_addr_flow:
+                task.note_step(
+                    f"Verified {plat_name} cart: '{pick_name[:45]}' qty={match.get('actual_qty')} "
+                    f"(total={cart_info.get('grand_total') or cart_info.get('subtotal') or est_total_str}). Checking delivery address..."
+                )
+                return self.handle_food_checkout_address(
+                    platform=plat,
+                    keep_address=False,
+                    proceed_to_payment=True,
+                    headed=headed,
+                    user_request=user_request,
+                    _existing_task=task,
+                )
+
+            login_note = (
+                f" {plat_name} shows 'Login to Proceed' — please log in directly in Chrome to confirm delivery address & payment."
+                if cart_info.get("login_required")
+                else " Stopped safely before checkout and payment — please review your delivery address and place the order directly in Chrome."
+            )
             task.note_step(
                 f"Verified {plat_name} cart: '{pick_name[:45]}' qty={match.get('actual_qty')} "
                 f"(total={cart_info.get('grand_total') or cart_info.get('subtotal') or est_total_str}). Stopped before checkout/payment."
             )
-            task.remaining_steps = ["User reviews cart, delivery address & completes checkout/payment directly in Chrome"]
+            task.remaining_steps = ["User logs in / reviews cart, delivery address & completes checkout/payment directly in Chrome"]
             out_ok = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
             out_ok["message"] = (
                 f"Verified in {plat_name} cart: {pick_name} (qty: {match.get('actual_qty')}, "
                 f"delivery: {cart_info.get('delivery_charge') or pick.get('delivery_charge') or 'see cart'}, "
-                f"total: {cart_info.get('grand_total') or cart_info.get('subtotal') or est_total_str}). "
-                "Stopped safely before checkout and payment — please review your delivery address and place the order directly in Chrome."
+                f"total: {cart_info.get('grand_total') or cart_info.get('subtotal') or est_total_str})."
+                + login_note
             )
             return out_ok
+
+        # Streamlined live cart-add (matches Flipkart UX when user already logged in & explicitly asked to order);
+        # local mock fixtures keep the explicit WAITING_FOR_USER_AUTHORIZATION gate unchanged!
+        if not is_local_mock and item:
+            return _do_add_food_to_cart_verified()
 
         task.remaining_steps = [
             "User authorizes adding item to cart",
@@ -8010,6 +9843,8 @@ class MovieWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
 
     def run(
         self,
@@ -8651,6 +10486,8 @@ class ResearchWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
+        # Remember recent live search results & URLs so follow-up "okay order X" skips redundant reloads/searches!
+        self._last_search_cache: dict[str, Any] = {}
 
     def run(
         self,

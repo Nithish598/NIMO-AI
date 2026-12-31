@@ -116,10 +116,11 @@ _WAF_BLOCK_RE = re.compile(
 )
 
 _LOGIN_GATE_RE = re.compile(
-    r"(?i)\b(enter\s+otp|one[- ]time\s+password|enter\s+password|sign\s+in\s+to\s+continue|"
+    r"(?i)\b(enter\s+otp|one[- ]time\s+password|send\s+one\s+time\s+password|enter\s+password|sign\s+in\s+to\s+continue|"
     r"login\s+to\s+continue|verify\s+your\s+(?:mobile|phone|email|identity)|"
     r"enter\s+(?:your\s+)?(?:mobile|phone)\s+number\s+to\s+(?:login|sign\s+in|continue)|"
     r"log\s*in\s+for\s+the\s+best\s+experience|sign\s+in\s+or\s+create\s+account|"
+    r"log\s*in\s+or\s+sign\s+up|login\s+or\s+create\s+an\s+account|"
     r"enter\s+mobile\s+number\s+or\s+email|sign\s+up\s+to\s+view\s+your\s+profile)\b"
 )
 
@@ -305,6 +306,22 @@ _LOGIN_STATE_PROBE_JS = r"""(() => {
     hasStoreGuestLoginBtn = Boolean(acctTxt && /\bsign\s*in\b/.test(acctTxt));
   } else if (/(?:^|\.)meesho\.com$/.test(hostLow)) {
     hasStoreGuestLoginBtn = Boolean(/sign\s+up\s+to\s+view\s+your\s+profile|enter\s+phone\s+number/i.test(body));
+  } else if (/(?:^|\.)swiggy\.com$/.test(hostLow)) {
+    const swSignIn = Array.from(document.querySelectorAll('header span, header a, header button, header div')).find(el => isVis(el) && el.children.length <= 1 && /^sign\s*in$/i.test(clean(el.innerText || '')));
+    const swModal = Boolean(document.querySelector('input[name="mobile"], input#mobile') && isVis(document.querySelector('input[name="mobile"], input#mobile')));
+    hasStoreGuestLoginBtn = Boolean(swSignIn || swModal);
+  } else if (/(?:^|\.)zomato\.com$/.test(hostLow)) {
+    const zLogin = Array.from(document.querySelectorAll('a, button, span')).find(el => isVis(el) && el.getBoundingClientRect().top < 120 && /^log\s*in$/i.test(clean(el.innerText || '')));
+    const zModal = /send\s+one\s+time\s+password|enter\s+mobile\s+number\s+to\s+continue/i.test(body);
+    hasStoreGuestLoginBtn = Boolean(zLogin || zModal);
+  } else if (/(?:^|\.)zepto(?:now)?\.com$/.test(hostLow)) {
+    const zpLogin = document.querySelector('button[aria-label="login" i]') || Array.from(document.querySelectorAll('button, a')).find(el => isVis(el) && el.getBoundingClientRect().top < 120 && /^login$/i.test(clean(el.innerText || '')));
+    const zpModal = Boolean(document.querySelector('[role="dialog"] input[placeholder*="phone" i], [role="dialog"] input[type="tel"]'));
+    hasStoreGuestLoginBtn = Boolean((zpLogin && isVis(zpLogin)) || zpModal || /\blogin\s+to\s+proceed\b/i.test(body));
+  } else if (/(?:^|\.)blinkit\.com$/.test(hostLow)) {
+    const blLogin = Array.from(document.querySelectorAll('div, button, a')).find(el => isVis(el) && el.children.length <= 1 && el.getBoundingClientRect().top < 120 && /^login$/i.test(clean(el.innerText || '')));
+    const blModal = /log\s+in\s+or\s+sign\s+up|enter\s+mobile\s+number/i.test(body);
+    hasStoreGuestLoginBtn = Boolean(blLogin || blModal);
   }
   return {
     url: location.href,

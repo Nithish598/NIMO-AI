@@ -28,6 +28,7 @@ from core.browser_workflows import (
 
 
 _ECOM_STORE_TOKENS = ("flipkart", "amazon", "meesho", "shopsy", "shopsee")
+_FOOD_PLATFORM_TOKENS = ("swiggy", "zomato", "blinkit", "grofers", "zepto", "zeptonow")
 
 
 def _detect_explicit_ecommerce_store(params: dict[str, Any]) -> str:
@@ -41,6 +42,45 @@ def _detect_explicit_ecommerce_store(params: dict[str, Any]) -> str:
         for tok in _ECOM_STORE_TOKENS:
             if tok in val:
                 return "shopsy" if tok == "shopsee" else tok
+    return ""
+
+
+def _detect_explicit_food_platform(params: dict[str, Any]) -> str:
+    """Return canonical food/grocery platform ('swiggy'|'zomato'|'blinkit'|'zepto') ONLY when
+    explicitly targeted in site/url/goal/query — guarantees food/grocery requests NEVER hijack to Flipkart."""
+    for key in ("site", "url", "goal", "query"):
+        val = str(params.get(key) or "").strip().lower()
+        if not val:
+            continue
+        if "blinkit" in val or "grofers" in val:
+            return "blinkit"
+        if "zepto" in val:
+            return "zepto"
+        if "zomato" in val:
+            return "zomato"
+        if "swiggy" in val:
+            return "swiggy"
+    return ""
+
+
+def _detect_active_food_platform(eng: Any) -> str:
+    """Return the currently active food/grocery platform if ULTRON's active browser task/checkpoint is on one."""
+    sources = []
+    t = getattr(eng, "_active_task", None)
+    if t is not None:
+        sources.extend([getattr(t, "website", ""), getattr(t, "current_url", ""), getattr(t, "workflow", "")])
+    cp = getattr(getattr(eng, "login_checkpoints", None), "active_checkpoint", None)
+    if cp is not None:
+        sources.extend([getattr(cp, "website", ""), getattr(cp, "target_url", "")])
+    joined = " ".join(str(s or "").lower() for s in sources)
+    if "blinkit" in joined:
+        return "blinkit"
+    if "zepto" in joined:
+        return "zepto"
+    if "zomato" in joined:
+        return "zomato"
+    if "swiggy" in joined:
+        return "swiggy"
     return ""
 
 
@@ -243,7 +283,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 "add to cart", "add into cart", "place order",
             )
         )
-        _req_store = _detect_explicit_ecommerce_store(params)
+        _req_store = _detect_explicit_ecommerce_store(params) or _detect_explicit_food_platform(params)
         _cp_site = str(getattr(_active_cp, "website", "") or "").lower()
         _same_store = (not _req_store) or (_req_store in _cp_site)
         _age_s = time.time() - float(getattr(_active_cp, "created_at", 0.0) or 0.0)
@@ -257,11 +297,32 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             )
             return json.dumps(_hold_snap, ensure_ascii=False)
 
-    # Strict Store-Lock & Unified Shopping Router:
+    # Strict Food/Grocery vs E-Commerce Platform Lock:
+    # 0. If Boss explicitly named Swiggy/Zomato/Blinkit/Zepto (and NOT an e-commerce store),
+    #    NEVER let action='shop', 'research', 'run_task', or stale 'continue_task' hijack to Flipkart!
+    _explicit_store = _detect_explicit_ecommerce_store(params)
+    _explicit_food = _detect_explicit_food_platform(params)
+    _active_food = _detect_active_food_platform(eng)
+    _food_plat_resolved = _explicit_food or ("" if _explicit_store else _active_food)
+
+    if _explicit_food and not _explicit_store:
+        if action in ("shop", "research", "run_task"):
+            _gl_f = f"{params.get('goal') or ''} {params.get('query') or ''}".lower()
+            action = "grocery" if _explicit_food in ("blinkit", "zepto") else "food"
+            params["site"] = _explicit_food
+            if _has_explicit_cart_intent(_gl_f) or any(k in _gl_f for k in ("place order", "payment", "order potru", "order pannu")):
+                params["prepare_checkout"] = True
+        elif (
+            action == "continue_task"
+            and eng._pending_resume_callback is None
+            and eng.login_checkpoints.active_checkpoint is None
+        ):
+            action = "grocery" if _explicit_food in ("blinkit", "zepto") else "food"
+            params["site"] = _explicit_food
+
     # 1. If Gemini Live calls action='research' when Boss explicitly named Flipkart/Amazon/Meesho/Shopsy
     #    (and no external non-store URLs were supplied), route straight to ShoppingWorkflow on THAT store
     #    so ULTRON NEVER wanders to 91mobiles.com / gadgets360.com!
-    _explicit_store = _detect_explicit_ecommerce_store(params)
     _urls_arg = params.get("urls") if isinstance(params.get("urls"), list) else []
     _has_external_urls = bool(
         _urls_arg and any(not any(st in str(u).lower() for st in _ECOM_STORE_TOKENS) for u in _urls_arg)
@@ -272,23 +333,28 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
         params["prepare_checkout"] = False
     # 2. If Gemini Live calls action='run_task' for an e-commerce store or cart preparation,
     #    route straight to deterministic ShoppingWorkflow (0-LLM product extraction + icon ATC + safety gate)!
-    elif action == "run_task" and (
+    elif action == "run_task" and not _explicit_food and (
         _explicit_store
         or bool(params.get("prepare_checkout"))
         or _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}")
     ):
-        action = "shop"
-        if _explicit_store and not params.get("site"):
-            params["site"] = _explicit_store
+        if not _explicit_store and _active_food:
+            action = "grocery" if _active_food in ("blinkit", "zepto") else "food"
+            params["site"] = _active_food
+        else:
+            action = "shop"
+            if _explicit_store and not params.get("site"):
+                params["site"] = _explicit_store
         if _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}"):
             params["prepare_checkout"] = True
     # 3. If Gemini Live calls action='continue_task' with NO paused task waiting, but with an explicit
     #    e-commerce cart/shopping request (e.g. Tamil 'Realme 16x 5G mobile-ஐ கார்ட்டில் சேர்க்கவும்'),
-    #    route straight to ShoppingWorkflow instead of returning stale COMPLETED on a previous task!
+    #    route straight to ShoppingWorkflow (or FoodGroceryWorkflow if active task is food/grocery)!
     elif (
         action == "continue_task"
         and eng._pending_resume_callback is None
         and eng.login_checkpoints.active_checkpoint is None
+        and not _explicit_food
         and (
             _explicit_store
             or _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}")
@@ -298,9 +364,13 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             )
         )
     ):
-        action = "shop"
-        if _explicit_store and not params.get("site"):
-            params["site"] = _explicit_store
+        if not _explicit_store and _active_food:
+            action = "grocery" if _active_food in ("blinkit", "zepto") else "food"
+            params["site"] = _active_food
+        else:
+            action = "shop"
+            if _explicit_store and not params.get("site"):
+                params["site"] = _explicit_store
         if _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}"):
             params["prepare_checkout"] = True
 
@@ -388,6 +458,52 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 extra["text"] = str(params["text"])
             if params.get("goal") and "goal" not in extra:
                 extra["goal"] = str(params["goal"])
+
+            # If a mid-flow action (e.g. cart_quantity or cart_remove) cleared _pending_resume_callback
+            # and the user now says "continue / proceed to payment", route directly to the live checkout/Continue handler!
+            _has_pending_resume = bool(
+                eng.login_checkpoints.active_checkpoint is not None
+                or getattr(eng, "_pending_resume_callback", None) is not None
+            )
+            if not _has_pending_resume:
+                gl_cont = str(params.get("goal") or params.get("query") or params.get("text") or "").lower()
+                wants_pay_cont = bool(
+                    params.get("prepare_checkout")
+                    or params.get("proceed_to_payment")
+                    or params.get("keep_address") is not None
+                    or params.get("address_choice")
+                    or any(k in gl_cont for k in ("continue", "proceed", "payment", "click to pay", "click pay", "checkout", "place order", "deliver", "address", "same address", "keep address", "address is correct"))
+                )
+                if _food_plat_resolved and wants_pay_cont:
+                    wants_change_addr = bool(params.get("address_choice")) or any(
+                        k in gl_cont for k in ("change address", "new address", "different address", "switch address")
+                    )
+                    keep_addr_flag = bool(params.get("keep_address", not wants_change_addr))
+                    res = mgr.food.handle_food_checkout_address(
+                        platform=_food_plat_resolved,
+                        keep_address=keep_addr_flag,
+                        address_choice=str(params.get("address_choice") or ""),
+                        proceed_to_payment=True,
+                        headed=bool(params.get("headed", True)),
+                        user_request=str(params.get("goal") or "Continue to checkout and payment"),
+                    )
+                    return json.dumps(res, ensure_ascii=False)
+                if not _food_plat_resolved and wants_pay_cont:
+                    _cur_u_cont = ""
+                    try:
+                        _ru_c = eng.client.get_url(session=AgentBrowserClient.SESSION_INTERACTIVE)
+                        if _ru_c.ok and isinstance(_ru_c.data, dict):
+                            _cur_u_cont = str(_ru_c.data.get("url") or "").lower()
+                    except Exception:
+                        _cur_u_cont = ""
+                    if any(d in _cur_u_cont for d in ("flipkart.com", "amazon.in", "shopsy.in", "meesho.com")):
+                        res = mgr.shopping.open_payment_window_from_cart(
+                            site=str(params.get("site") or ""),
+                            headed=bool(params.get("headed", True)),
+                            user_request=str(params.get("goal") or "Proceed to payment"),
+                        )
+                        return json.dumps(res, ensure_ascii=False)
+
             res = eng.continue_task(user_values=extra or None)
             return json.dumps(res, ensure_ascii=False)
 
@@ -397,15 +513,25 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             create_new = bool(params.get("create_new", False)) or bool(fv) or bool(
                 any(k in goal_s.lower() for k in ("new address", "add address", "create address", "create new"))
             )
-            res = mgr.shopping.handle_checkout_address(
-                site=str(params.get("site") or "flipkart"),
-                keep_address=bool(params.get("keep_address", False)),
-                address_choice=str(params.get("address_choice") or params.get("target") or params.get("text") or ""),
-                create_new=create_new,
-                new_address_fields=fv or None,
-                headed=bool(params.get("headed", True)),
-                user_request=goal_s,
-            )
+            if _food_plat_resolved:
+                res = mgr.food.handle_food_checkout_address(
+                    platform=_food_plat_resolved,
+                    keep_address=bool(params.get("keep_address", False)),
+                    address_choice=str(params.get("address_choice") or params.get("target") or params.get("text") or ""),
+                    proceed_to_payment=bool(params.get("proceed_to_payment", True)),
+                    headed=bool(params.get("headed", True)),
+                    user_request=goal_s,
+                )
+            else:
+                res = mgr.shopping.handle_checkout_address(
+                    site=str(params.get("site") or "flipkart"),
+                    keep_address=bool(params.get("keep_address", False)),
+                    address_choice=str(params.get("address_choice") or params.get("target") or params.get("text") or ""),
+                    create_new=create_new,
+                    new_address_fields=fv or None,
+                    headed=bool(params.get("headed", True)),
+                    user_request=goal_s,
+                )
             return json.dumps(res, ensure_ascii=False)
 
         if action == "checkout_supercoins":
@@ -436,16 +562,28 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             )
             p2c_raw = params.get("prepare_checkout")
             p2c = bool(p2c_raw) if isinstance(p2c_raw, bool) else None
-            res = mgr.shopping.manage_cart_items(
-                site=str(params.get("site") or "flipkart"),
-                keep_item=str(params.get("select_product") or ""),
-                remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else (params.get("query") or ""))),
-                keep_only=keep_only,
-                remove_all=remove_all,
-                proceed_to_checkout=p2c,
-                headed=bool(params.get("headed", True)),
-                user_request=str(params.get("goal") or ""),
-            )
+            if _food_plat_resolved:
+                res = mgr.food.manage_food_cart(
+                    platform=_food_plat_resolved,
+                    keep_item=str(params.get("select_product") or ""),
+                    remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else (params.get("query") or ""))),
+                    keep_only=keep_only,
+                    remove_all=remove_all,
+                    proceed_to_checkout=bool(p2c) if p2c is not None else False,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or ""),
+                )
+            else:
+                res = mgr.shopping.manage_cart_items(
+                    site=str(params.get("site") or "flipkart"),
+                    keep_item=str(params.get("select_product") or ""),
+                    remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else (params.get("query") or ""))),
+                    keep_only=keep_only,
+                    remove_all=remove_all,
+                    proceed_to_checkout=p2c,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or ""),
+                )
             return json.dumps(res, ensure_ascii=False)
 
         if action == "cart_quantity":
@@ -459,14 +597,24 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                     delta_val = -1
                 else:
                     qty_val = 1
-            res = mgr.shopping.update_cart_quantity(
-                quantity=max(1, qty_val) if not delta_val else 1,
-                delta=delta_val,
-                site=str(params.get("site") or "flipkart"),
-                item_name=str(params.get("select_product") or params.get("target") or ""),
-                headed=bool(params.get("headed", True)),
-                user_request=str(params.get("goal") or ""),
-            )
+            if _food_plat_resolved:
+                res = mgr.food.update_food_cart_quantity(
+                    platform=_food_plat_resolved,
+                    item_name=str(params.get("select_product") or params.get("target") or ""),
+                    quantity=max(1, qty_val) if not delta_val else 0,
+                    delta=delta_val,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or ""),
+                )
+            else:
+                res = mgr.shopping.update_cart_quantity(
+                    quantity=max(1, qty_val) if not delta_val else 1,
+                    delta=delta_val,
+                    site=str(params.get("site") or "flipkart"),
+                    item_name=str(params.get("select_product") or params.get("target") or ""),
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or ""),
+                )
             return json.dumps(res, ensure_ascii=False)
 
         if action == "authorize":
@@ -639,14 +787,64 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
 
         if action in ("food", "grocery"):
             query = str(params.get("query") or params.get("goal") or "")
+            goal_low = str(params.get("goal") or query).lower()
+            default_site = "blinkit" if action == "grocery" else ""
+            food_site = str(params.get("site") or _explicit_food or default_site)
+            # Intercept natural-language food/grocery cart removal, quantity updates, delivery address, or payment-window handoff
+            if any(k in goal_low for k in ("remove all", "clear cart", "clear my cart", "empty cart", "empty my cart", "remove other item", "keep only", "remove from cart", "delete from cart", "remove them")):
+                remove_all = any(k in goal_low for k in ("remove all", "clear cart", "clear my cart", "empty cart", "empty my cart", "delete all", "ella item"))
+                keep_only = (not remove_all) and any(k in goal_low for k in ("remove other", "keep only", "delete other", "remove them"))
+                res = mgr.food.manage_food_cart(
+                    platform=food_site or _active_food or "swiggy",
+                    keep_item=str(params.get("select_product") or ""),
+                    remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else query)),
+                    keep_only=keep_only,
+                    remove_all=remove_all,
+                    proceed_to_checkout=bool(params.get("prepare_checkout", False)),
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            if (
+                not params.get("url")
+                and not any(w in goal_low for w in ("add to cart", "into cart", "to cart", "order "))
+                and any(k in goal_low for k in ("increase quantity", "decrease quantity", "reduce quantity", "change quantity", "update quantity", "increase qty", "decrease qty", "increase product quantity"))
+            ):
+                qv = int(params.get("quantity") or 0)
+                dv = 1 if (qv <= 0 and any(w in goal_low for w in ("increase", "plus", "more"))) else (-1 if (qv <= 0 and any(w in goal_low for w in ("decrease", "reduce", "minus"))) else 0)
+                res = mgr.food.update_food_cart_quantity(
+                    platform=food_site or _active_food or "swiggy",
+                    item_name=str(params.get("select_product") or params.get("target") or ""),
+                    quantity=max(1, qv) if not dv else 0,
+                    delta=dv,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            if (
+                not params.get("select_product")
+                and not params.get("url")
+                and any(k in goal_low for k in ("change delivery address", "confirm delivery address", "keep address", "address is correct", "check delivery address", "proceed to payment", "proceed to pay", "click to pay", "click pay", "continue to payment", "open payment window", "go to payment"))
+            ):
+                keep_addr = any(k in goal_low for k in ("keep address", "same address", "address is correct", "confirm", "no need to change", "proceed to payment", "proceed to pay", "click to pay", "click pay", "continue to payment", "open payment"))
+                res = mgr.food.handle_food_checkout_address(
+                    platform=food_site or _active_food or "swiggy",
+                    keep_address=bool(params.get("keep_address", keep_addr)),
+                    address_choice=str(params.get("address_choice") or ""),
+                    proceed_to_payment=True,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
             budget_raw = params.get("max_budget")
             budget = float(budget_raw) if isinstance(budget_raw, (int, float)) and budget_raw > 0 else parse_budget_inr(str(budget_raw or query))
             min_r_raw = params.get("min_rating")
             min_r = float(min_r_raw) if isinstance(min_r_raw, (int, float)) and 1.0 <= float(min_r_raw) <= 5.0 else None
-            default_site = "blinkit" if action == "grocery" else ""
+            p2p_raw = params.get("proceed_to_payment")
+            p2p = bool(p2p_raw) if isinstance(p2p_raw, bool) else None
             res = mgr.food.run(
                 query=query,
-                platform=str(params.get("site") or default_site),
+                platform=food_site,
                 item=str(params.get("select_product") or ""),
                 quantity=max(1, int(params.get("quantity") or 1)),
                 max_budget=budget,
@@ -655,6 +853,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 location=str(params.get("location") or ""),
                 sort_by=str(params.get("sort_by") or ""),
                 prepare_order=bool(params.get("prepare_checkout", False)),
+                proceed_to_payment=p2p,
                 url=str(params.get("url") or ""),
                 headed=bool(params.get("headed", True)),
                 user_request=str(params.get("goal") or query),
@@ -755,7 +954,10 @@ TOOL = {
         "train search, class availability inspection & booking review (action='train', e.g. IRCTC Chennai to Bangalore), "
         "flight comparison, baggage/missing-info inspection & booking review (action='flight'), "
         "movie showtime discovery & visual seat-map inspection/selection (action='movie', BookMyShow/PVR/District — stops before payment/reservation), "
-        "food & grocery comparison, filtering & verified cart prep (action='food' or 'grocery', Swiggy/Zomato/Blinkit/Zepto), "
+        "food & grocery comparison, filtering, login handoff, cart quantity/removal, delivery address check & payment-window handoff "
+        "(ALWAYS use action='food' for Swiggy/Zomato and action='grocery' for Blinkit/Zepto — NEVER use action='shop' for food or grocery apps! "
+        "Supports action='cart_quantity' to increase/decrease item quantity, action='cart_remove' to remove specific/other/all items, "
+        "and action='checkout_address' to confirm/change delivery address and proceed to the Payment screen while stopping strictly before payment), "
         "universal form inspection & filling (action='fill_form': Google Forms, linear scales/ratings, grids, multi-section Next/Back, college/job/contact/survey forms), "
         "single-field exact spelling correction without reload (action='edit_form_field'), "
         "clearing and optionally refilling a form (action='clear_form'), "
