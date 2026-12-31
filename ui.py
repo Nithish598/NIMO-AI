@@ -111,7 +111,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "ULTRON"
+APP_VERSION  = "NIMO"
 APP_PROTOCOL = APP_VERSION.split()[-1]
 
 _DEFAULT_W, _DEFAULT_H = 1280, 740
@@ -506,7 +506,7 @@ class _SysMetrics:
 _metrics = _SysMetrics()
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "ULTRON", parent=None):
+    def __init__(self, face_path: str, assistant_name: str = "NIMO", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMouseTracking(True)
@@ -735,7 +735,11 @@ class HudCanvas(QWidget):
             or (self._task_animator is not None and self._task_animator.alpha > 0.02)
         ):
             return False
-        return True
+        try:
+            from core.performance_monitor import get_performance_monitor
+            return bool(get_performance_monitor().allow_60fps_chain())
+        except Exception:
+            return True
 
     def _use_direct_gl(self) -> bool:
         return bool(
@@ -772,6 +776,11 @@ class HudCanvas(QWidget):
         if len(self._frame_ts) > 120:
             del self._frame_ts[:-120]
             del self._frame_draw_ms[:-120]
+        try:
+            from core.performance_monitor import get_performance_monitor
+            get_performance_monitor().record_frame(draw_ms, t1)
+        except Exception:
+            pass
 
     def get_fps_stats(self) -> dict:
         """Return real measured UI/3D FPS and frame-time statistics."""
@@ -2488,7 +2497,7 @@ class LogWidget(QTextEdit):
         self._text    = ""
         self._pos     = 0
         self._tag     = "sys"
-        self._ai_name_lc = "ultron"   # updated when assistant name changes
+        self._ai_name_lc = "nimo"   # updated when assistant name changes
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._enqueue)
@@ -2648,7 +2657,7 @@ class FileDropZone(QWidget):
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for ULTRON", str(Path.home()),
+            self, "Select a file for NIMO", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -2963,14 +2972,31 @@ class EyeCalibrationOverlay(QWidget):
         self._timer.timeout.connect(self._poll)
 
     def start_calibration(self) -> None:
-        scr = QApplication.primaryScreen()
-        if scr is not None:
-            self.setGeometry(scr.geometry())
-        else:
-            # Query dynamic virtual screen bounds when QScreen is unavailable
-            from core.eye_tracking_mode import get_eye_display_bounds
-            bm = get_eye_display_bounds(False)
-            self.setGeometry(bm["left"], bm["top"], bm["width"], bm["height"])
+        try:
+            from core.display_calibration import detect_display_configuration
+            from memory.config_manager import get_eye_tracking_config
+            ecfg = get_eye_tracking_config()
+            fp = detect_display_configuration(
+                multi_monitor=bool(ecfg.get("multi_monitor", False)),
+                use_work_area=bool(ecfg.get("use_work_area", False)),
+            )
+            scr = QApplication.primaryScreen()
+            dpr = float(scr.devicePixelRatio() or 1.0) if scr is not None else float(fp.scale or 1.0)
+            if fp.multi_monitor:
+                self.setGeometry(
+                    int(round(fp.active_left / dpr)),
+                    int(round(fp.active_top / dpr)),
+                    max(320, int(round(fp.active_width / dpr))),
+                    max(240, int(round(fp.active_height / dpr))),
+                )
+            elif scr is not None:
+                self.setGeometry(scr.availableGeometry() if fp.use_work_area else scr.geometry())
+            else:
+                self.setGeometry(fp.active_left, fp.active_top, fp.active_width, fp.active_height)
+        except Exception:
+            scr = QApplication.primaryScreen()
+            if scr is not None:
+                self.setGeometry(scr.geometry())
         self._state = {}
         self.show()
         self.raise_()
@@ -3038,7 +3064,9 @@ class EyeCalibrationOverlay(QWidget):
 
         st = self._state
         phase = str(st.get("phase", "COLLECTING"))
-        total = int(st.get("total_steps", 16))
+        total = int(st.get("total_steps", 9))
+        mode_lbl = str(st.get("mode_label") or f"{total}-POINT GUIDED")
+        disp_lbl = str(st.get("display_label") or "")
         completed = list(st.get("completed_uvs") or [])
         all_pts = list(st.get("all_points") or [])
 
@@ -3100,7 +3128,7 @@ class EyeCalibrationOverlay(QWidget):
         p.drawText(
             QRectF(band_x + 12, band_y + 8, band_w - 24, 26),
             Qt.AlignmentFlag.AlignCenter,
-            f"IRIS EYE CALIBRATION ({step + 1}/{total})  —  KEEP HEAD STILL, LOOK AT {name}",
+            f"{mode_lbl} ({step + 1}/{total})  —  KEEP HEAD STILL, LOOK AT {name}" + (f"  [{disp_lbl}]" if disp_lbl else ""),
         )
         # Overall progress bar
         bar_w = min(460.0, band_w - 48.0)
@@ -3674,7 +3702,7 @@ class SetupOverlay(QWidget):
             return w
 
         layout.addWidget(_lbl("◈  INITIALISATION REQUIRED", 12, True))
-        layout.addWidget(_lbl("Configure Ultron AI before startup.", 8, color=C.PRI_DIM))
+        layout.addWidget(_lbl("Configure NIMO AI Companion before startup.", 8, color=C.PRI_DIM))
         layout.addSpacing(3)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
@@ -3787,7 +3815,7 @@ class SetupOverlay(QWidget):
         layout.addSpacing(8)
 
         # ── 5. Submit Button ─────────────────────────
-        init_btn = QPushButton("▸  INITIALISE ULTRON")
+        init_btn = QPushButton("▸  INITIALISE NIMO")
         init_btn.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         init_btn.setFixedHeight(34)
         init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3889,7 +3917,7 @@ class SetupOverlay(QWidget):
             "api_key": key,
             "base_url": url,
             "os_system": self._sel_os,
-            "assistant_name": "Ultron",
+            "assistant_name": "NIMO",
         }
         self.done.emit(res)
 
@@ -3994,7 +4022,7 @@ class CustomizeOverlay(QWidget):
     saved = pyqtSignal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
     _OW, _OH = 460, 660
 
-    def __init__(self, assistant_name="Ultron", user_name="",
+    def __init__(self, assistant_name="NIMO", user_name="",
                  ui_color=DEFAULT_UI_COLOR, voice="", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -4106,7 +4134,7 @@ class CustomizeOverlay(QWidget):
         # ── ULTRON Voice Warp DSP ───────────────────────────────────────────
         lay.addSpacing(3)
         warp_row = QHBoxLayout(); warp_row.setSpacing(6)
-        warp_row.addWidget(_lbl("ULTRON VOICE WARP", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
+        warp_row.addWidget(_lbl("NIMO VOICE WARP", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         warp_row.addStretch()
 
         from memory.config_manager import get_ultron_voice_warp, save_ultron_voice_warp
@@ -4269,7 +4297,7 @@ class CustomizeOverlay(QWidget):
         preview_text = (
             "உல்ட்ரான் குரல் அமைப்பு தயாராக உள்ளது, பாஸ்."
             if active_lang == "ta" or "tamil" in (self._sel_voice or "").lower()
-            else f"Ultron voice synthesis online. Profile {self._sel_voice} calibrated."
+            else f"NIMO voice synthesis online. Profile {self._sel_voice} calibrated."
         )
         get_voice_manager().speak_preview(self._sel_voice, preview_text, rate=rate)
 
@@ -5733,7 +5761,7 @@ class MainWindow(QMainWindow):
         if _ui_color and _ui_color.lower() not in (DEFAULT_UI_COLOR, "#ff1f43", "#00d4ff"):
             apply_ui_accent(_ui_color)
 
-        self.setWindowTitle(f"{_display} — Developed by Nithish")
+        self.setWindowTitle(f"{_display} — Your Intelligent AI Companion")
         self.setMinimumSize(_MIN_W, _MIN_H)
         screen = QApplication.primaryScreen().availableGeometry()
         win_w = min(_DEFAULT_W, max(_MIN_W, screen.width() - 40))
@@ -7805,7 +7833,9 @@ class MainWindow(QMainWindow):
         desktop = self._get_desktop_dir()
 
         # ULTRON Kawaii application icon (.ico — also exported as .png for Linux/macOS)
-        ico_path = Path(__file__).resolve().parent / "config" / "ultron.ico"
+        ico_path = Path(__file__).resolve().parent / "config" / "nimo.ico"
+        if not ico_path.exists():
+            ico_path = Path(__file__).resolve().parent / "config" / "ultron.ico"
         if not ico_path.exists():
             self._build_jarvis_icon(ico_path)
 
@@ -10276,7 +10306,7 @@ class MainWindow(QMainWindow):
         """Update all name/theme-dependent UI elements and persist to config."""
         self._assistant_name = name.strip() or "Ultron"
         display = self._assistant_name.upper()
-        self.setWindowTitle(f"{display} — Developed by Nithish")
+        self.setWindowTitle(f"{display} — Your Intelligent AI Companion")
         self._title_lbl.setText(display)
         self._sub_lbl.setText("AI ASSISTANT")
         self._log._ai_name_lc = self._assistant_name.lower()

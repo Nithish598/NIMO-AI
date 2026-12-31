@@ -245,7 +245,7 @@ def edit_recipient(
         else:
             op_n = mapped
 
-    # Smart whole-recipient clear detection (e.g. "remove mishranithish06@gmail.com" or "remove wrong email id")
+    # Smart whole-recipient clear detection (e.g. "remove example@gmail.com" or "remove wrong email id")
     _full_target = (old_text or old_char or "").strip()
     _instr_low = (instruction or "").strip().lower()
     _is_remove_verb = op_n in ("clear", "clear_all", "remove", "delete", "remove_all", "remove_substring") or (
@@ -1515,6 +1515,176 @@ def _polish_paragraph_ai(paragraph: str) -> str:
     return paragraph
 
 
+_FMT_STOPWORDS = {
+    "change", "only", "just", "make", "convert", "turn", "set", "apply",
+    "format", "style", "word", "words", "phrase", "text", "name", "into",
+    "to", "as", "in", "the", "a", "an", "my", "this", "that", "please",
+    "email", "gmail", "body", "paragraph", "bold", "italic", "italics",
+    "underline", "underlined", "strikethrough", "strike", "highlight",
+    "color", "colour", "font", "size", "pannu", "pannunga", "maathu",
+    "maatru", "matum", "mattum", "மட்டும்", "போல்ட்", "செய்", "மாற்று",
+}
+
+
+def _extract_format_target_from_instruction(
+    instruction: str,
+    body_text: str,
+    format_type: str = "",
+) -> tuple[str, str, Any]:
+    """Extract `(target, scope, paragraph_index)` from a natural-language formatting request."""
+    raw = (instruction or "").strip()
+    if not raw:
+        return "", "", None
+    low = raw.lower()
+
+    # Explicit whole-body intent
+    if re.search(
+        r"\b(?:entire|whole|full)\s+(?:email|mail|body|message|letter)\b|\ball\s+text\b|\beverything\b|\bellam\b",
+        low,
+    ):
+        return "", "all", None
+
+    # Explicit paragraph / heading intent
+    if re.search(r"\b(?:heading|first\s+line)\b", low):
+        return "", "heading", None
+    m_para = re.search(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s+paragraph\b", low)
+    if m_para:
+        p_map = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "last": -1}
+        return "", "", p_map.get(m_para.group(1), 1)
+
+    # Explicit quoted target phrase
+    m_q = re.search(r"""["']([^"']{1,120})["']""", raw)
+    if m_q:
+        return m_q.group(1).strip(), "", None
+
+    # Strip command stopwords (English + Tamil/Tanglish)
+    raw_tokens = re.findall(r"[A-Za-z0-9&'_]+|[\u0B80-\u0BFF]+", raw)
+    fmt_toks = set(re.findall(r"[a-z0-9]+", (format_type or "").lower()))
+    cand = [
+        t for t in raw_tokens
+        if t.lower() not in _FMT_STOPWORDS and t.lower() not in fmt_toks and t != "&"
+    ]
+    if not cand:
+        return "", "", None
+
+    plain = body_text or ""
+    # Find longest contiguous span matching body_text (allowing &, comma, -, /, 'and' connectors)
+    if plain:
+        for span_len in range(len(cand), 0, -1):
+            for start in range(0, len(cand) - span_len + 1):
+                sub = cand[start : start + span_len]
+                pat_str = r"(?:\s*(?:&|,|-|/|\band\b)\s*|\s+)".join(re.escape(w) for w in sub)
+                if span_len == 1 and re.match(r"^\w+$", sub[0]):
+                    pat_str = rf"\b{pat_str}\b"
+                m_hit = re.search(pat_str, plain, re.I)
+                if m_hit:
+                    # If there are additional distinct tokens matching elsewhere in body,
+                    # return all candidate words so multi-word separate formatting works too!
+                    if span_len == 1 and len(cand) >= 2:
+                        present_all = [
+                            w for w in dict.fromkeys(cand)
+                            if w.lower() != "and" and re.search(rf"\b{re.escape(w)}\b", plain, re.I)
+                        ]
+                        if len(present_all) >= 2:
+                            return " ".join(present_all), "", None
+                    return m_hit.group(0).strip(), "", None
+
+    return " ".join(cand), "", None
+
+
+def _format_flex_target_in_html(
+    before_html: str,
+    tgt: str,
+    wrap_fn,
+) -> tuple[str, bool, str]:
+    """Wrap ONLY the matched word/phrase (or separate requested words) in HTML without touching other text."""
+    def _wrap_escaped_match(m_str: str) -> str:
+        return wrap_fn(html_lib.escape(m_str))
+
+    def _safe_replace_in_nodes(html_s: str, target_s: str, *, whole_word: bool) -> tuple[str, bool, str]:
+        if not target_s:
+            return html_s, False, ""
+        tokens = re.split(r"(<[^>]+>)", html_s)
+        pat_str = rf"\b{re.escape(target_s)}\b" if (whole_word and re.match(r"^\w+$", target_s)) else re.escape(target_s)
+        pat = re.compile(pat_str, re.I)
+        matched_t = ""
+        changed = False
+        out: list[str] = []
+        for tok in tokens:
+            if tok.startswith("<") and tok.endswith(">"):
+                out.append(tok)
+                continue
+            if changed:
+                out.append(tok)
+                continue
+            unesc = html_lib.unescape(tok)
+            m = pat.search(unesc)
+            if not m:
+                out.append(tok)
+                continue
+            changed = True
+            matched_t = m.group(0)
+            out.append(
+                html_lib.escape(unesc[: m.start()])
+                + _wrap_escaped_match(m.group(0))
+                + html_lib.escape(unesc[m.end() :])
+            )
+        return "".join(out), changed, matched_t
+
+    is_single_word = re.match(r"^\w+$", tgt) is not None
+    # 1. Exact single text-node match
+    new_html, ok_c, matched = _safe_replace_in_nodes(before_html, tgt, whole_word=is_single_word)
+    if ok_c:
+        return new_html, True, matched
+
+    # 2. Exact match crossing inline tags
+    plain = html_to_plain_text(before_html)
+    pat_exact = _compile_flex_pattern(tgt, whole_word=is_single_word)
+    m_ex = pat_exact.search(plain)
+    if m_ex:
+        orig_span = m_ex.group(0)
+        new_html, ok_c, matched = _replace_across_tags(
+            before_html, orig_span, _wrap_escaped_match(orig_span), occurrence=1, whole_word=False
+        )
+        if ok_c:
+            return new_html, True, matched
+
+    # 3. Multi-word punctuation-tolerant contiguous match (e.g. "nithish ultron" -> "Nithish & Ultron")
+    words = [w for w in re.findall(r"[A-Za-z0-9'_]+|[\u0B80-\u0BFF]+", tgt) if w.lower() not in ("and", "&")]
+    if len(words) >= 2:
+        flex_pat = r"(?:\s*(?:&|,|-|/|\band\b)\s*|\s+)".join(re.escape(w) for w in words)
+        m_flex = re.search(flex_pat, plain, re.I)
+        if m_flex:
+            orig_span = m_flex.group(0)
+            new_html, ok_c, matched = _safe_replace_in_nodes(before_html, orig_span, whole_word=False)
+            if ok_c:
+                return new_html, True, matched
+            new_html, ok_c, matched = _replace_across_tags(
+                before_html, orig_span, _wrap_escaped_match(orig_span), occurrence=1, whole_word=False
+            )
+            if ok_c:
+                return new_html, True, matched
+
+        # 4. Separate-word match (e.g. "Nithish" in greeting & "Ultron" in signature)
+        distinct_present = [
+            w for w in dict.fromkeys(words)
+            if re.search(rf"\b{re.escape(w)}\b" if re.match(r"^\w+$", w) else re.escape(w), plain, re.I)
+        ]
+        if distinct_present:
+            cur_html = before_html
+            matched_parts: list[str] = []
+            for w in distinct_present:
+                cur_html, ok_w, mw = _safe_replace_in_nodes(
+                    cur_html, w, whole_word=re.match(r"^\w+$", w) is not None
+                )
+                if ok_w:
+                    matched_parts.append(mw)
+            if matched_parts:
+                return cur_html, True, ", ".join(matched_parts)
+
+    return before_html, False, ""
+
+
 def apply_body_formatting(
     body_html: str,
     *,
@@ -1524,6 +1694,7 @@ def apply_body_formatting(
     paragraph_index: Any = None,
     url: str = "",
     scope: str = "",
+    instruction: str = "",
 ) -> dict[str, Any]:
     """Apply Gmail-supported rich formatting to a SPECIFIC word/phrase, paragraph, or entire body (Phase 7).
 
@@ -1718,11 +1889,26 @@ def apply_body_formatting(
             return {"ok": True, "format": fmt, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
 
     # Inline / case / clear formatting:
+    scope_low = (scope or "").strip().lower()
+    _WHOLE_SCOPES = ("all", "entire", "whole", "body", "email")
+    _PARA_SCOPES = ("heading", "first_line", "first_paragraph")
+
+    # 0. Rescue target / paragraph / scope from natural-language instruction if caller omitted `target`
+    if (not tgt) and (paragraph_index is None) and (scope_low not in (_WHOLE_SCOPES + _PARA_SCOPES)) and instruction:
+        inferred_tgt, inferred_scope, inferred_para = _extract_format_target_from_instruction(
+            instruction, html_to_plain_text(before), fmt
+        )
+        if inferred_tgt:
+            tgt = inferred_tgt
+        elif inferred_scope:
+            scope = inferred_scope
+            scope_low = inferred_scope.lower()
+        elif inferred_para is not None:
+            paragraph_index = inferred_para
+
     # 1. Specific word / phrase target (NEVER affects other words!)
     if tgt:
-        new_html, ok_c, matched = _replace_text_node_match(
-            before, tgt, _wrap_inline, occurrence=1, whole_word=re.match(r"^\w+$", tgt) is not None
-        )
+        new_html, ok_c, matched = _format_flex_target_in_html(before, tgt, _wrap_inline)
         if not ok_c:
             import difflib as _difflib
             plain_words = list(dict.fromkeys(re.findall(r"[A-Za-z0-9_']+", html_to_plain_text(before))))
@@ -1750,9 +1936,9 @@ def apply_body_formatting(
         }
 
     # 2. Specific paragraph / heading target
-    if paragraph_index is not None or (scope or "").lower() in ("heading", "first_line", "first_paragraph"):
+    if paragraph_index is not None or scope_low in _PARA_SCOPES:
         blocks = _split_html_blocks(before)
-        p_i = 1 if (scope or "").lower() in ("heading", "first_line", "first_paragraph") else parse_ordinal(paragraph_index)
+        p_i = 1 if scope_low in _PARA_SCOPES else parse_ordinal(paragraph_index)
         if not blocks or p_i is None:
             return {"ok": False, "html": before, "text": html_to_plain_text(before), "error": "Could not locate target paragraph."}
         ri = (len(blocks) - 1) if p_i == -1 else (p_i - 1)
@@ -1762,6 +1948,19 @@ def apply_body_formatting(
         blocks[ri] = f"<div>{_wrap_inline(inner)}</div>"
         new_html = _join_html_blocks(blocks)
         return {"ok": True, "format": fmt, "paragraph": p_i, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
+
+    # 2b. ANTI-WHOLE-BODY GUARD: never silently bold/italicize/underline the entire email!
+    if fmt in ("bold", "italic", "underline", "strikethrough", "highlight_color", "hyperlink") and scope_low not in _WHOLE_SCOPES:
+        return {
+            "ok": False,
+            "needs_clarification": True,
+            "html": before,
+            "text": html_to_plain_text(before),
+            "error": (
+                f"Specify which exact word or phrase to make '{fmt}' using target='...', "
+                "or pass scope='all' / paragraph_index=1 to format the whole email/paragraph."
+            ),
+        }
 
     # 3. Entire body (only when no specific word/paragraph was requested)
     if fmt == "clear_formatting":

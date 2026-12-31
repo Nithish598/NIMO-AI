@@ -476,12 +476,18 @@ class CameraTrackingManager:
             "cursor_status": "IDLE",
             "calibrated": False,
             "calibration_status": "",
+            "calibration_quality": "",
+            "needs_recalibration": False,
+            "display_resolution": "",
+            "display_dpi_scale": 1.0,
             "fps": 0.0,
             "capture_fps": 0.0,
             "inference_fps": 0.0,
+            "gaze_fps": 0.0,
             "cursor_fps": 0.0,
             "render_fps": 0.0,
             "latency_ms": 0.0,
+            "cpu_percent": 0.0,
             "dropped_frames": 0,
         }
 
@@ -711,8 +717,27 @@ class CameraTrackingManager:
                     pass
                 return {"ok": False, "mode": m, "message": f"Failed to initialize {m} tracking model: {exc}"}
 
-            # Open single webcam owner (30+ FPS MJPG with smart low-light shutter lock)
-            cap = _open_low_latency_camera(self._camera_index, width=640, height=480, target_fps=30)
+            # Open single webcam owner: keep Hand/Face strictly at 640x480 @ 30 FPS (unchanged!).
+            # Eye Tracking tries 1280x720 ONLY if the sensor actually sustains >= 18 FPS;
+            # otherwise automatically falls back to 640x480 @ 30 FPS + sub-pixel ROI refinement.
+            cap = None
+            if m == "eye":
+                cand = _open_low_latency_camera(self._camera_index, width=1280, height=720, target_fps=30)
+                if cand is not None:
+                    t_p = time.monotonic()
+                    n_p = 0
+                    while (time.monotonic() - t_p) < 0.45 and n_p < 10:
+                        ok_p, _ = cand.read()
+                        if ok_p:
+                            n_p += 1
+                    dt_p = max(1e-3, time.monotonic() - t_p)
+                    if (n_p / dt_p) >= 18.0:
+                        cap = cand
+                    else:
+                        print(f"[CameraTrackingManager] Eye 720p webcam only {n_p/dt_p:.1f} FPS — falling back to 640x480 + sub-pixel ROI.")
+                        cand.release()
+            if cap is None:
+                cap = _open_low_latency_camera(self._camera_index, width=640, height=480, target_fps=30)
             if cap is None:
                 try:
                     tracker.close()
@@ -831,6 +856,17 @@ class CameraTrackingManager:
                 }
             msg = self._tracker.recalibrate()
             return {"ok": True, "mode": self._active_mode, "message": msg}
+
+    def refine_eye_calibration(self) -> dict[str, Any]:
+        """Trigger optional 4-point corner refinement on active Eye Tracking session."""
+        with self._lock:
+            if not self.is_running("eye") or self._tracker is None:
+                return {"ok": False, "message": "Open Eye Tracking first to refine corner calibration."}
+            if hasattr(self._tracker, "refine_corners"):
+                msg = self._tracker.refine_corners()
+                return {"ok": True, "mode": "eye", "message": msg}
+            msg = self._tracker.recalibrate()
+            return {"ok": True, "mode": "eye", "message": msg}
 
     def get_active_tracker(self) -> Optional[BaseTrackingMode]:
         with self._lock:
@@ -1093,10 +1129,13 @@ class CameraTrackingManager:
                 res["fps"] = round(infer_fps, 1)
                 res["capture_fps"] = round(self._capture_fps, 1)
                 res["inference_fps"] = round(infer_fps, 1)
+                res.setdefault("gaze_fps", round(infer_fps, 1))
                 res["cursor_fps"] = round(self._cursor_fps, 1)
                 res["render_fps"] = round(self._render_fps, 1)
                 res["latency_ms"] = round(latency_ms, 1)
                 res["dropped_frames"] = dropped_total
+                res.setdefault("display_resolution", f"{display_metrics.get('width', 0)}x{display_metrics.get('height', 0)}")
+                res.setdefault("display_dpi_scale", float(display_metrics.get("scale", 1.0)))
                 self._update_telemetry(**res)
 
         except Exception as exc:

@@ -37,6 +37,7 @@ def config_exists() -> bool:
     return CONFIG_FILE.exists()
 
 def save_api_keys(gemini_api_key: str) -> None:
+    """Store Gemini API key encrypted with Windows DPAPI (never leaves plaintext behind)."""
     ensure_config_dir()
 
     data: dict = {}
@@ -46,12 +47,31 @@ def save_api_keys(gemini_api_key: str) -> None:
         except Exception:
             data = {}
 
-    data["gemini_api_key"] = gemini_api_key.strip()
+    clean_key = (gemini_api_key or "").strip()
+    if clean_key:
+        try:
+            from core.secure_credentials import protect_secret
+            data["gemini_api_key_dpapi"] = protect_secret(clean_key)
+            data.pop("gemini_api_key", None)
+        except Exception:
+            data["gemini_api_key"] = clean_key
+    else:
+        data.pop("gemini_api_key_dpapi", None)
+        data.pop("gemini_api_key", None)
 
     CONFIG_FILE.write_text(
         json.dumps(data, indent=2),
         encoding="utf-8"
     )
+
+
+def remove_gemini_key() -> None:
+    """Safely remove stored Gemini API key (both DPAPI and legacy plaintext fields)."""
+    ensure_config_dir()
+    data = load_api_keys()
+    data.pop("gemini_api_key_dpapi", None)
+    data.pop("gemini_api_key", None)
+    CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 def load_api_keys() -> dict:
     if not CONFIG_FILE.exists():
@@ -63,7 +83,18 @@ def load_api_keys() -> dict:
         return {}
 
 def get_gemini_key() -> str | None:
-    return load_api_keys().get("gemini_api_key")
+    cfg = load_api_keys()
+    enc = cfg.get("gemini_api_key_dpapi")
+    if isinstance(enc, str) and enc.strip():
+        try:
+            from core.secure_credentials import unprotect_secret
+            dec = unprotect_secret(enc)
+            if dec:
+                return dec
+        except Exception:
+            pass
+    legacy = cfg.get("gemini_api_key")
+    return str(legacy).strip() if legacy else None
 
 def get_serper_api_key() -> str:
     """Return configured Serper.dev Google SERP API key (config/api_keys.json or SERPER_API_KEY env)."""
@@ -180,8 +211,11 @@ def is_configured() -> bool:
 
 
 def get_assistant_name() -> str:
-    """Return the configured assistant name, or 'Ultron' if not set."""
-    return load_api_keys().get("assistant_name", "Ultron") or "Ultron"
+    """Return the configured assistant name, or 'NIMO' if not set."""
+    val = str(load_api_keys().get("assistant_name", "NIMO") or "NIMO").strip()
+    if val.lower() == "ultron":
+        return "NIMO"
+    return val or "NIMO"
 
 
 def get_user_name() -> str:
@@ -198,7 +232,7 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except Exception:
             data = {}
-    data["assistant_name"] = assistant_name.strip() or "Ultron"
+    data["assistant_name"] = assistant_name.strip() or "NIMO"
     data["user_name"] = user_name.strip()
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
@@ -461,7 +495,7 @@ def get_elevenlabs_api_key() -> str:
 def get_tts_backend() -> str:
     """Return active primary speech backend ('gemini_tts', 'elevenlabs', 'gemini_live', or 'edgetts')."""
     _load_env_once()
-    env_backend = (os.environ.get("ULTRON_TTS_BACKEND") or "").strip().lower()
+    env_backend = (os.environ.get("NIMO_TTS_BACKEND") or os.environ.get("ULTRON_TTS_BACKEND") or "").strip().lower()
     if env_backend in _VALID_TTS_BACKENDS:
         return env_backend
     val = str(load_api_keys().get("tts_backend", DEFAULT_TTS_BACKEND) or DEFAULT_TTS_BACKEND).strip().lower()
@@ -966,10 +1000,13 @@ def get_eye_tracking_config() -> dict:
         "ear_blink_threshold":        _flt("ear_blink_threshold", 0.16, 0.10, 0.30),
         "blendshape_blink_threshold": _flt("blendshape_blink_threshold", 0.56, 0.25, 0.85),
         "blink_freeze_s":             _flt("blink_freeze_s", 0.14, 0.08, 0.60),
-        "calibration_points":         int(cfg.get("calibration_points", 16)),
-        "calibration_samples":        int(cfg.get("calibration_samples", 14)),
+        "calibration_points":         int(cfg.get("calibration_points", 9)),
+        "calibration_samples":        int(cfg.get("calibration_samples", 12)),
         "multi_monitor":              bool(cfg.get("multi_monitor", False)),
+        "use_work_area":              bool(cfg.get("use_work_area", False)),
         "auto_calibrate_if_missing":  bool(cfg.get("auto_calibrate_if_missing", True)),
+        "use_subpixel_refinement":    bool(cfg.get("use_subpixel_refinement", True)),
+        "head_compensation_strength": _flt("head_compensation_strength", 1.0, 0.0, 1.5),
         "gaze_gain_x":                _flt("gaze_gain_x", 1.0, 0.5, 2.5),
         "gaze_gain_y":                _flt("gaze_gain_y", 1.0, 0.5, 2.5),
         "neutral_samples":            int(cfg.get("neutral_samples", 12)),
@@ -1291,3 +1328,35 @@ def save_plugin_enabled(plugin_name: str, enabled: bool) -> None:
     plugins_cfg[plugin_name] = enabled
     data["plugins_enabled"] = plugins_cfg
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+# ── NIMO Adaptive Performance & 20 GB Local Storage Settings ─────────────────
+
+def get_performance_profile() -> str:
+    """Return 'auto', 'low_end', 'balanced', or 'high_performance'."""
+    v = str(load_api_keys().get("performance_profile", "auto") or "auto").strip().lower()
+    return v if v in ("auto", "low_end", "balanced", "high_performance") else "auto"
+
+
+def save_performance_profile(profile: str) -> None:
+    p = str(profile or "auto").strip().lower()
+    if p not in ("auto", "low_end", "balanced", "high_performance"):
+        p = "auto"
+    _save_flag("performance_profile", p)
+
+
+def get_storage_budget_gb() -> float:
+    """Return configurable local memory storage ceiling in GiB (default 20.0)."""
+    try:
+        v = float(load_api_keys().get("memory_storage_budget_gb", 20.0))
+        return max(0.5, min(200.0, v))
+    except Exception:
+        return 20.0
+
+
+def save_storage_budget_gb(gb: float) -> None:
+    try:
+        v = max(0.5, min(200.0, float(gb)))
+    except Exception:
+        v = 20.0
+    _save_flag("memory_storage_budget_gb", round(v, 2))

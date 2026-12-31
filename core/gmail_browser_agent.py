@@ -1335,7 +1335,7 @@ class GmailBrowserAgent:
                 self.session.recipients = list(live_rec["emails"])
                 ctrl = ctrl_live
 
-            # If caller named a specific full email (e.g. target='mishranithish06@gmail.com'), target that chip directly!
+            # If caller named a specific full email (e.g. target='example@gmail.com'), target that chip directly!
             if old_text and "@" in old_text and self.session.recipients:
                 for _ri, _addr in enumerate(self.session.recipients):
                     if _addr.lower() == old_text.strip().lower():
@@ -1682,6 +1682,7 @@ class GmailBrowserAgent:
         paragraph_index: Any = None,
         url: str = "",
         scope: str = "",
+        instruction: str = "",
     ) -> dict[str, Any]:
         """Phase 7: Apply Gmail-supported rich formatting to a specific word, heading, paragraph, or body."""
         with self._lock:
@@ -1698,6 +1699,7 @@ class GmailBrowserAgent:
                 paragraph_index=paragraph_index,
                 url=url,
                 scope=scope,
+                instruction=instruction,
             )
             if not res.get("ok"):
                 print(f"[GmailBrowser] FAIL format_body fmt={format_type!r} val={value!r} target={target!r} err={res.get('error')!r}")
@@ -1711,12 +1713,13 @@ class GmailBrowserAgent:
             self.session.state = GmailComposeState.EMAIL_REVIEW
             ms = round((time.perf_counter() - t0) * 1000.0, 1)
             self.session.stage_timings_ms["format_ms"] = ms
-            target_desc = f" to '{target}'" if target else (f" to paragraph {paragraph_index}" if paragraph_index is not None else "")
+            eff_target = str(res.get("target") or target or "").strip()
+            target_desc = f" to '{eff_target}'" if eff_target else (f" to paragraph {paragraph_index}" if paragraph_index is not None else "")
             return {
                 "ok": True,
                 "verified": True,
                 "format": res.get("format", format_type),
-                "target": target,
+                "target": eff_target,
                 "elapsed_ms": ms,
                 "message": f"Applied {format_type}{(' (' + value + ')') if value else ''}{target_desc} in Gmail and verified.",
                 "session": self.session.snapshot(),
@@ -2246,13 +2249,30 @@ class GmailBrowserAgent:
                 )
             # Redirect formatting ops if Gemini Live passed action='edit_body' with edit_op='bold'|'text_color'|'font_family'...
             if req_op in _FORMAT_TOKENS:
+                _f_fmt = str(args.get("format_type") or args.get("format") or req_op).strip()
+                _f_val = str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or repl_arg or "").strip()
+                _f_tgt = str(
+                    tgt_arg
+                    or args.get("text")
+                    or args.get("phrase")
+                    or args.get("word")
+                    or args.get("words")
+                    or args.get("old_text")
+                    or ""
+                ).strip()
+                _BINARY_STYLES = {"bold", "b", "italic", "italics", "i", "underline", "underlined", "u", "strikethrough", "strike", "uppercase", "lowercase", "sentence_case"}
+                _STYLE_WORDS = _BINARY_STYLES | {"clear_formatting", "normal"}
+                if (not _f_tgt) and (_f_fmt.lower().replace(" ", "_").replace("-", "_") in _BINARY_STYLES) and _f_val and (_f_val.lower().replace(" ", "_").replace("-", "_") not in _STYLE_WORDS):
+                    _f_tgt = _f_val
+                    _f_val = ""
                 return self.format_body(
-                    format_type=str(args.get("format_type") or args.get("format") or req_op),
-                    value=str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or repl_arg or ""),
-                    target=tgt_arg,
+                    format_type=_f_fmt,
+                    value=_f_val,
+                    target=_f_tgt,
                     paragraph_index=args.get("paragraph_index"),
                     url=str(args.get("url") or ""),
                     scope=str(args.get("scope") or ""),
+                    instruction=str(args.get("instruction") or ""),
                 )
             op_map = {"set_body": "set", "append_body": "append", "clear_body": "clear_all"}
             return self.edit_body_field(
@@ -2303,13 +2323,29 @@ class GmailBrowserAgent:
                 or ("font_size" if action == "set_size" or args.get("size") else "")
                 or ""
             ).strip()
+            _f_val = str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or "").strip()
+            _f_tgt = str(
+                args.get("target")
+                or args.get("text")
+                or args.get("phrase")
+                or args.get("word")
+                or args.get("words")
+                or args.get("old_text")
+                or ""
+            ).strip()
+            _BINARY_STYLES = {"bold", "b", "italic", "italics", "i", "underline", "underlined", "u", "strikethrough", "strike", "uppercase", "lowercase", "sentence_case"}
+            _STYLE_WORDS = _BINARY_STYLES | {"clear_formatting", "normal"}
+            if (not _f_tgt) and (_fmt_type.lower().replace(" ", "_").replace("-", "_") in _BINARY_STYLES) and _f_val and (_f_val.lower().replace(" ", "_").replace("-", "_") not in _STYLE_WORDS):
+                _f_tgt = _f_val
+                _f_val = ""
             return self.format_body(
                 format_type=_fmt_type,
-                value=str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or ""),
-                target=str(args.get("target") or ""),
+                value=_f_val,
+                target=_f_tgt,
                 paragraph_index=args.get("paragraph_index"),
                 url=str(args.get("url") or ""),
                 scope=str(args.get("scope") or ""),
+                instruction=str(args.get("instruction") or ""),
             )
         if action in ("undo", "revoke"):
             return self.undo_or_redo(redo=False)

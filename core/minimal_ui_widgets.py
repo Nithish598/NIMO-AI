@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
+# NIMO — Your Intelligent AI Companion
 # Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/minimal_ui_widgets.py — Minimalist Glassmorphism UI Components for ULTRON.
+core/minimal_ui_widgets.py — Minimalist Glassmorphism UI Components for NIMO.
 
 Designed strictly from the two-image visual reference:
   - IMAGE 1: Original 3D Kawaii cube character & fullscreen starry galaxy background (100% untouched).
@@ -702,6 +702,19 @@ class _AccordionHeader(QPushButton):
             p.drawEllipse(QPointF(ix, cy), 7.2, 7.2)
             p.drawPoint(QPointF(ix, cy - 3.2))
             p.drawLine(QLineF(ix, cy - 0.5, ix, cy + 3.6))
+        elif self._icon_kind == "perf":
+            bars = [4.5, 9.5, 13.0, 7.5]
+            for i, bh in enumerate(bars):
+                p.setPen(QPen(ic, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                bx = ix - 5.5 + i * 3.7
+                p.drawLine(QLineF(bx, cy + 6.5 - bh, bx, cy + 6.5))
+        elif self._icon_kind == "key":
+            p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 38)))
+            p.setPen(QPen(ic, 1.65, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawEllipse(QPointF(ix - 3.2, cy), 3.6, 3.6)
+            p.drawLine(QLineF(ix + 0.4, cy, ix + 7.2, cy))
+            p.drawLine(QLineF(ix + 4.4, cy, ix + 4.4, cy + 3.0))
+            p.drawLine(QLineF(ix + 7.0, cy, ix + 7.0, cy + 2.4))
 
         # Section title
         p.setPen(QPen(QColor(th["text"]), 1))
@@ -885,7 +898,7 @@ class GlassChatInputBar(QWidget):
 
         # 4. Interrupt ULTRON & Continue Talking Button (IMAGE 2 5-bar waveform right of mic!)
         self.wave_btn = _GlassIconButton("wave", size=38, theme=theme, parent=self._pill)
-        self.wave_btn.setToolTip("Interrupt ULTRON & continue talking [Esc]")
+        self.wave_btn.setToolTip("Interrupt NIMO & continue talking [Esc]")
         self.wave_btn.clicked.connect(self.interrupt_requested.emit)
         bar.addWidget(self.wave_btn)
 
@@ -976,7 +989,7 @@ class GlassChatInputBar(QWidget):
     def _browse_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Attach a file for ULTRON",
+            "Attach a file for NIMO",
             str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
@@ -1294,9 +1307,9 @@ class GlassActivityLogPanel(QWidget):
     _log_sig = pyqtSignal(str)
     _live_sig = pyqtSignal(str, str, bool)
 
-    def __init__(self, assistant_name: str = "Ultron", theme: str = "dark", parent=None):
+    def __init__(self, assistant_name: str = "NIMO", theme: str = "dark", parent=None):
         super().__init__(parent)
-        self._assistant_name = (assistant_name or "Ultron").strip()
+        self._assistant_name = (assistant_name or "NIMO").strip()
         self._ai_name_lc = self._assistant_name.lower()
         self._theme = theme
         self._rows: list[_MessageRowWidget] = []
@@ -1399,7 +1412,7 @@ class GlassActivityLogPanel(QWidget):
         p.end()
 
     def set_assistant_name(self, name: str) -> None:
-        self._assistant_name = (name or "Ultron").strip()
+        self._assistant_name = (name or "NIMO").strip()
         self._ai_name_lc = self._assistant_name.lower()
 
     def set_theme(self, theme: str) -> None:
@@ -1618,7 +1631,7 @@ class GlassActivityLogPanel(QWidget):
             role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith(ai_pfx):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
-        elif sl.startswith("ultron:") or sl.startswith("jarvis:"):
+        elif sl.startswith("nimo:") or sl.startswith("ultron:") or sl.startswith("jarvis:"):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
         elif sl.startswith("file:"):
             role, sender, body = "file", "Attachment", s.split(":", 1)[1].strip()
@@ -1774,6 +1787,8 @@ class GlassSettingsDrawer(QWidget):
         self._build_appearance_section()
         self._build_memory_section()
         self._build_gmail_section()
+        self._build_performance_section()
+        self._build_gemini_api_section()
         self._build_about_section()
         self._body.addStretch()
 
@@ -1817,6 +1832,10 @@ class GlassSettingsDrawer(QWidget):
             self.refresh_memory_entries()
         elif want_open and key == "gmail":
             self.refresh_gmail_status_async()
+        elif want_open and key == "performance":
+            self.refresh_performance_stats()
+        elif want_open and key == "gemini_api":
+            self.refresh_api_status()
 
     def _collapse_all(self) -> None:
         for hdr, content in self._sections.values():
@@ -2038,7 +2057,36 @@ class GlassSettingsDrawer(QWidget):
 
         self._mem_summary_lbl = QLabel("")
         self._mem_summary_lbl.setFont(_ui_font(8))
+        self._mem_summary_lbl.setWordWrap(True)
         ml_root.addWidget(self._mem_summary_lbl)
+
+        self._mem_storage_lbl = QLabel("Storage: measuring…")
+        self._mem_storage_lbl.setFont(_ui_font(8))
+        self._mem_storage_lbl.setWordWrap(True)
+        ml_root.addWidget(self._mem_storage_lbl)
+
+        self._mem_budget_combo = QComboBox()
+        self._mem_budget_combo.setFixedHeight(28)
+        self._mem_budget_combo.setFont(_ui_font(8))
+        self._mem_budget_combo.addItem("Storage Limit: 10 GB", 10.0)
+        self._mem_budget_combo.addItem("Storage Limit: 20 GB (Default)", 20.0)
+        self._mem_budget_combo.addItem("Storage Limit: 50 GB", 50.0)
+        try:
+            from memory.config_manager import get_storage_budget_gb
+            cur_gb = float(get_storage_budget_gb())
+            b_idx = 0 if cur_gb < 15.0 else (2 if cur_gb > 35.0 else 1)
+            self._mem_budget_combo.setCurrentIndex(b_idx)
+        except Exception:
+            self._mem_budget_combo.setCurrentIndex(1)
+        self._mem_budget_combo.currentIndexChanged.connect(self._on_memory_budget_changed)
+        ml_root.addWidget(self._mem_budget_combo)
+
+        self._mem_search_edit = QLineEdit()
+        self._mem_search_edit.setPlaceholderText("Search local memory (FTS5)…")
+        self._mem_search_edit.setFixedHeight(28)
+        self._mem_search_edit.setFont(_ui_font(8))
+        self._mem_search_edit.textChanged.connect(lambda _t: self.refresh_memory_entries())
+        ml_root.addWidget(self._mem_search_edit)
 
         self._mem_scroll = QScrollArea()
         self._mem_scroll.setWidgetResizable(True)
@@ -2063,6 +2111,44 @@ class GlassSettingsDrawer(QWidget):
         self._mem_clear_btn.clicked.connect(self._clear_all_memory)
         ml_root.addWidget(self._mem_clear_btn)
 
+        bk_row = QHBoxLayout()
+        bk_row.setSpacing(6)
+        self._mem_backup_btn = QPushButton("Backup")
+        self._mem_backup_btn.setFixedHeight(28)
+        self._mem_backup_btn.setFont(_ui_font(8, bold=True))
+        self._mem_backup_btn.clicked.connect(self._backup_local_memory)
+        bk_row.addWidget(self._mem_backup_btn, stretch=1)
+
+        self._mem_restore_btn = QPushButton("Restore")
+        self._mem_restore_btn.setFixedHeight(28)
+        self._mem_restore_btn.setFont(_ui_font(8, bold=True))
+        self._mem_restore_btn.clicked.connect(self._restore_local_memory)
+        bk_row.addWidget(self._mem_restore_btn, stretch=1)
+        ml_root.addLayout(bk_row)
+
+        cl_row = QHBoxLayout()
+        cl_row.setSpacing(6)
+        self._mem_cat_combo = QComboBox()
+        self._mem_cat_combo.setFixedHeight(28)
+        self._mem_cat_combo.setFont(_ui_font(8))
+        for label, key in (
+            ("Search History", "search_history"),
+            ("Research Memory", "research"),
+            ("Conversation", "conversation"),
+            ("Backups", "backups"),
+            ("Temp Files", "temp_files"),
+            ("Personal Memory", "personal"),
+        ):
+            self._mem_cat_combo.addItem(label, key)
+        cl_row.addWidget(self._mem_cat_combo, stretch=1)
+
+        self._mem_reset_cat_btn = QPushButton("Reset Cat.")
+        self._mem_reset_cat_btn.setFixedHeight(28)
+        self._mem_reset_cat_btn.setFont(_ui_font(8, bold=True))
+        self._mem_reset_cat_btn.clicked.connect(self._reset_selected_memory_category)
+        cl_row.addWidget(self._mem_reset_cat_btn)
+        ml_root.addLayout(cl_row)
+
         lay.addWidget(self._memory_list_container)
         self._add_accordion("memory", "Memory", "memory", "#D946EF", box)
 
@@ -2071,6 +2157,15 @@ class GlassSettingsDrawer(QWidget):
         try:
             from memory.config_manager import save_memory_enabled
             save_memory_enabled(on)
+        except Exception:
+            pass
+
+    def _on_memory_budget_changed(self, _idx: int) -> None:
+        try:
+            from memory.config_manager import save_storage_budget_gb
+            gb = float(self._mem_budget_combo.currentData() or 20.0)
+            save_storage_budget_gb(gb)
+            self.refresh_memory_entries()
         except Exception:
             pass
 
@@ -2094,8 +2189,23 @@ class GlassSettingsDrawer(QWidget):
                 w.deleteLater()
         th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
         try:
-            from memory.memory_manager import all_entries_for_ui
-            rows = all_entries_for_ui()
+            from memory.storage_manager import get_storage_manager
+            rep = get_storage_manager().get_usage_report()
+            if hasattr(self, "_mem_storage_lbl"):
+                self._mem_storage_lbl.setText(
+                    f"Storage: {rep['total_human']} / {rep['budget_human']} ({rep['usage_percent']:.1f}%) • {rep['alert_level']}"
+                )
+        except Exception:
+            pass
+        try:
+            from memory.nimo_memory_db import get_nimo_memory_db
+            q = self._mem_search_edit.text().strip() if hasattr(self, "_mem_search_edit") else ""
+            db_rows = get_nimo_memory_db().search(q, limit=40) if q else []
+            if q:
+                rows = [{"category": r["category"], "key": r["key"], "value": r["value"]} for r in db_rows]
+            else:
+                from memory.memory_manager import all_entries_for_ui
+                rows = all_entries_for_ui()
         except Exception:
             rows = []
         self._mem_summary_lbl.setText(f"{len(rows)} saved memory fact{'s' if len(rows) != 1 else ''}")
@@ -2280,9 +2390,9 @@ class GlassSettingsDrawer(QWidget):
             self._gmail_disconnect_btn.setVisible(True)
             self._gmail_upgrade_btn.setVisible(tier == "readonly")
             if ev == "connect":
-                self.gmail_log_event.emit(f"ULTRON: Gmail connected ({email_addr}, {tier_lbl}).")
+                self.gmail_log_event.emit(f"NIMO: Gmail connected ({email_addr}, {tier_lbl}).")
             elif ev == "connect_compose":
-                self.gmail_log_event.emit(f"ULTRON: Gmail Draft & Send permission approved for {email_addr}.")
+                self.gmail_log_event.emit(f"NIMO: Gmail Draft & Send permission approved for {email_addr}.")
         else:
             auth_st = str(st.get("auth_state") or "disconnected")
             err = str(st.get("error") or "")
@@ -2299,11 +2409,261 @@ class GlassSettingsDrawer(QWidget):
             self._gmail_disconnect_btn.setVisible(False)
             self._gmail_upgrade_btn.setVisible(False)
             if ev == "disconnect" and st.get("ok"):
-                self.gmail_log_event.emit("ULTRON: Gmail disconnected and authorization token revoked.")
+                self.gmail_log_event.emit("NIMO: Gmail disconnected and authorization token revoked.")
             elif ev in ("connect", "connect_compose") and err:
-                self.gmail_log_event.emit(f"ULTRON: Gmail sign-in failed — {err[:160]}")
+                self.gmail_log_event.emit(f"NIMO: Gmail sign-in failed — {err[:160]}")
 
-    # ── E. About ULTRON (Project & Developer Identity) ────────────────────────
+    # ── E. Adaptive Hardware & FPS Performance Diagnostics ───────────────────
+    def _build_performance_section(self) -> None:
+        box = QWidget()
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(6)
+
+        self._perf_hw_lbl = QLabel("Detecting hardware…")
+        self._perf_hw_lbl.setFont(_ui_font(8))
+        self._perf_hw_lbl.setWordWrap(True)
+        lay.addWidget(self._perf_hw_lbl)
+
+        self._perf_profile_combo = QComboBox()
+        self._perf_profile_combo.setFixedHeight(30)
+        self._perf_profile_combo.setFont(_ui_font(8))
+        self._perf_profile_combo.addItem("Profile: Auto (Recommended)", "auto")
+        self._perf_profile_combo.addItem("Profile: Low-End Mode (30 FPS)", "low_end")
+        self._perf_profile_combo.addItem("Profile: Balanced Mode (45–60 FPS)", "balanced")
+        self._perf_profile_combo.addItem("Profile: High-Performance (60 FPS)", "high_performance")
+        self._perf_profile_combo.currentIndexChanged.connect(self._on_perf_profile_changed)
+        lay.addWidget(self._perf_profile_combo)
+
+        self._perf_diag_lbl = QLabel("FPS: measuring…")
+        self._perf_diag_lbl.setFont(_ui_font(8))
+        self._perf_diag_lbl.setWordWrap(True)
+        lay.addWidget(self._perf_diag_lbl)
+
+        self._perf_refresh_btn = QPushButton("Refresh Diagnostics")
+        self._perf_refresh_btn.setFixedHeight(28)
+        self._perf_refresh_btn.setFont(_ui_font(8, bold=True))
+        self._perf_refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._perf_refresh_btn.clicked.connect(self.refresh_performance_stats)
+        lay.addWidget(self._perf_refresh_btn)
+
+        self._add_accordion("performance", "Performance & Hardware", "perf", "#10B981", box)
+        self.refresh_performance_stats()
+
+    def _on_perf_profile_changed(self, _idx: int) -> None:
+        try:
+            from memory.config_manager import save_performance_profile
+            from core.performance_monitor import get_performance_monitor
+            val = str(self._perf_profile_combo.currentData() or "auto")
+            save_performance_profile(val)
+            get_performance_monitor().refresh_profile()
+            self.refresh_performance_stats()
+        except Exception:
+            pass
+
+    def refresh_performance_stats(self) -> None:
+        if not hasattr(self, "_perf_hw_lbl"):
+            return
+        try:
+            from core.hardware_profiler import detect_hardware_capabilities
+            from core.performance_monitor import get_performance_monitor
+            from memory.config_manager import get_performance_profile
+            hw = detect_hardware_capabilities()
+            snap = get_performance_monitor().get_snapshot()
+            self._perf_hw_lbl.setText(
+                f"CPU: {hw.get('cpu_model')} ({hw.get('cpu_logical_cores')} threads)\n"
+                f"RAM: {hw.get('ram_total_gb')} GB • GPU: {hw.get('gpu_name')}\n"
+                f"Display: {hw.get('display_resolution')} @ {int(round(hw.get('display_dpi_scale', 1.0)*100))}%\n"
+                f"Active: {snap.get('active_profile_label')} (Target {snap.get('target_fps')} FPS)"
+            )
+            self._perf_diag_lbl.setText(
+                f"Render: {snap.get('render_fps')} FPS (Avg {snap.get('avg_fps')} • Min {snap.get('min_fps')})\n"
+                f"Frame p95: {snap.get('p95_frame_ms')} ms • Dropped: {snap.get('dropped_frames')}\n"
+                f"CPU: {snap.get('cpu_percent')}% • RAM: {snap.get('ram_percent')}% ({snap.get('ram_used_mb'):.0f} MB)"
+                + (" • Adaptive throttle ON" if snap.get("adaptive_throttled") else "")
+            )
+            cur = get_performance_profile()
+            self._perf_profile_combo.blockSignals(True)
+            idx = self._perf_profile_combo.findData(cur)
+            if idx >= 0:
+                self._perf_profile_combo.setCurrentIndex(idx)
+            self._perf_profile_combo.blockSignals(False)
+        except Exception as exc:
+            self._perf_diag_lbl.setText(f"Diagnostics unavailable: {exc}")
+
+    # ── F. Gemini API Key Box ───────────────────────────────────────────────
+    def _build_gemini_api_section(self) -> None:
+        box = QWidget()
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(6)
+
+        self._api_mask_lbl = QLabel("Gemini API Key: checking…")
+        self._api_mask_lbl.setFont(_ui_font(8))
+        self._api_mask_lbl.setWordWrap(True)
+        lay.addWidget(self._api_mask_lbl)
+
+        inp_row = QHBoxLayout()
+        inp_row.setSpacing(6)
+        self._api_new_edit = QLineEdit()
+        self._api_new_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._api_new_edit.setPlaceholderText("Enter Gemini API key…")
+        self._api_new_edit.setFixedHeight(30)
+        self._api_new_edit.setFont(_ui_font(8))
+        inp_row.addWidget(self._api_new_edit, stretch=1)
+
+        self._api_eye_btn = QPushButton("Show")
+        self._api_eye_btn.setCheckable(True)
+        self._api_eye_btn.setFixedSize(48, 30)
+        self._api_eye_btn.setFont(_ui_font(8, bold=True))
+        self._api_eye_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._api_eye_btn.toggled.connect(self._toggle_api_key_visibility)
+        inp_row.addWidget(self._api_eye_btn)
+        lay.addLayout(inp_row)
+
+        krow = QHBoxLayout()
+        krow.setSpacing(6)
+        self._api_save_btn = QPushButton("Save Key")
+        self._api_save_btn.setFixedHeight(28)
+        self._api_save_btn.setFont(_ui_font(8, bold=True))
+        self._api_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._api_save_btn.clicked.connect(self._save_new_gemini_key)
+        self._api_test_conn_btn = QPushButton("Test API")
+        self._api_test_conn_btn.setFixedHeight(28)
+        self._api_test_conn_btn.setFont(_ui_font(8, bold=True))
+        self._api_test_conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._api_test_conn_btn.clicked.connect(self._test_gemini_conn_ui)
+        self._api_rm_btn = QPushButton("Remove")
+        self._api_rm_btn.setFixedHeight(28)
+        self._api_rm_btn.setFont(_ui_font(8, bold=True))
+        self._api_rm_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._api_rm_btn.clicked.connect(self._remove_gemini_key_ui)
+        krow.addWidget(self._api_save_btn, stretch=1)
+        krow.addWidget(self._api_test_conn_btn, stretch=1)
+        krow.addWidget(self._api_rm_btn, stretch=1)
+        lay.addLayout(krow)
+
+        self._add_accordion("gemini_api", "Gemini API Key", "key", "#38BDF8", box)
+        self.refresh_api_status()
+
+    def _toggle_api_key_visibility(self, shown: bool) -> None:
+        if shown and hasattr(self, "_api_new_edit") and not self._api_new_edit.text().strip():
+            try:
+                from memory.config_manager import get_gemini_key
+                k = get_gemini_key() or ""
+                if k:
+                    self._api_new_edit.setText(k)
+            except Exception:
+                pass
+        self._api_new_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password
+        )
+        self._api_eye_btn.setText("Hide" if shown else "Show")
+
+    def refresh_api_status(self, force_populate: bool = False) -> None:
+        if not hasattr(self, "_api_mask_lbl"):
+            return
+        try:
+            from core.secure_credentials import mask_secret
+            from memory.config_manager import get_ai_model, get_gemini_key
+            k = get_gemini_key() or ""
+            self._api_mask_lbl.setText(f"Gemini Key: {mask_secret(k)} • Model: {get_ai_model()}")
+            if hasattr(self, "_api_new_edit") and (force_populate or not self._api_new_edit.hasFocus()):
+                self._api_new_edit.blockSignals(True)
+                self._api_new_edit.setText(k)
+                self._api_new_edit.setCursorPosition(0)
+                self._api_new_edit.blockSignals(False)
+        except Exception as exc:
+            self._api_mask_lbl.setText(f"API status unavailable: {exc}")
+
+    def _save_new_gemini_key(self) -> None:
+        k = self._api_new_edit.text().strip()
+        if not k:
+            return
+        try:
+            from memory.config_manager import save_api_keys
+            save_api_keys(k)
+            self.refresh_api_status(force_populate=True)
+            self._api_mask_lbl.setText(self._api_mask_lbl.text() + " (Saved ✓)")
+        except Exception as exc:
+            self._api_mask_lbl.setText(f"Save error: {exc}")
+
+    def _remove_gemini_key_ui(self) -> None:
+        try:
+            from memory.config_manager import remove_gemini_key
+            remove_gemini_key()
+            if hasattr(self, "_api_eye_btn"):
+                self._api_eye_btn.setChecked(False)
+            self.refresh_api_status(force_populate=True)
+        except Exception:
+            pass
+
+    def _test_gemini_conn_ui(self) -> None:
+        self._api_mask_lbl.setText("Testing Gemini API…")
+        def _w():
+            from core.secure_credentials import test_gemini_api_connection
+            from memory.config_manager import get_gemini_key
+            res = test_gemini_api_connection(self._api_new_edit.text().strip() or (get_gemini_key() or ""))
+            msg = str(res.get("message") or res.get("error") or "")
+            QTimer.singleShot(0, lambda m=msg: self._api_mask_lbl.setText(m))
+        threading.Thread(target=_w, daemon=True, name="nimo-api-test").start()
+
+    def _backup_local_memory(self) -> None:
+        try:
+            from memory.nimo_memory_db import get_nimo_memory_db
+            res = get_nimo_memory_db().backup_memory()
+            if res.get("ok"):
+                self._mem_summary_lbl.setText(f"Backup saved ({res.get('entry_count', 0)} entries).")
+            else:
+                self._mem_summary_lbl.setText(f"Backup failed: {res.get('error', '')}")
+        except Exception as exc:
+            self._mem_summary_lbl.setText(f"Backup error: {exc}")
+
+    def _restore_local_memory(self) -> None:
+        from PyQt6.QtWidgets import QFileDialog
+        try:
+            from memory.nimo_memory_db import get_nimo_memory_db
+            from memory.storage_manager import get_storage_manager
+            start_dir = str(get_storage_manager().category_path("backups"))
+            path, _ = QFileDialog.getOpenFileName(self, "Restore NIMO Memory Backup", start_dir, "ZIP Archives (*.zip)")
+            if not path:
+                return
+            res = get_nimo_memory_db().restore_memory(path, verify_checksum=True)
+            if res.get("ok"):
+                self._mem_summary_lbl.setText(f"Restored {res.get('restored_count', 0)} entries.")
+                self.refresh_memory_entries()
+            else:
+                self._mem_summary_lbl.setText(f"Restore failed: {res.get('error', '')}")
+        except Exception as exc:
+            self._mem_summary_lbl.setText(f"Restore error: {exc}")
+
+    def _reset_selected_memory_category(self) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            cat = str(self._mem_cat_combo.currentData() or "search_history")
+            from memory.storage_manager import get_storage_manager
+            from memory.nimo_memory_db import VALID_CATEGORIES, get_nimo_memory_db
+            sm = get_storage_manager()
+            est = sm.estimate_cleanup([cat])
+            ans = QMessageBox.question(
+                self,
+                "Confirm Memory Cleanup",
+                f"Reset '{cat}' memory and reclaim approx. {est['estimated_reclaim_human']}?",
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            if cat in VALID_CATEGORIES:
+                get_nimo_memory_db().reset_category(cat, confirmed=True)
+            sm.cleanup_categories([cat], confirmed=True)
+            self.refresh_memory_entries()
+        except Exception as exc:
+            self._mem_summary_lbl.setText(f"Cleanup error: {exc}")
+
+    # ── G. About NIMO (Project & Developer Identity) ──────────────────────────
     def _build_about_section(self) -> None:
         box = QWidget()
         box.setAutoFillBackground(False)
@@ -2312,23 +2672,24 @@ class GlassSettingsDrawer(QWidget):
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(4)
 
-        self._about_title_lbl = QLabel("ULTRON — Developed by Nithish")
+        self._about_title_lbl = QLabel("NIMO (நிமோ) — Your Intelligent AI Companion")
         self._about_title_lbl.setFont(_ui_font(9, bold=True))
         self._about_title_lbl.setWordWrap(True)
         lay.addWidget(self._about_title_lbl)
 
         self._about_details_lbl = QLabel(
-            "Project: ULTRON\n"
+            "Project: NIMO (நிமோ)\n"
+            "Tagline: Your Intelligent AI Companion\n"
+            "Version: 2.0.0\n"
             "Developer: Nithish\n"
             "Education: Third-Year B.Sc. Computer Science Student\n"
-            "Career Goal: Aspiring AI Engineer\n"
             "GitHub: github.com/Nithish598/astra"
         )
         self._about_details_lbl.setFont(_ui_font(8))
         self._about_details_lbl.setWordWrap(True)
         lay.addWidget(self._about_details_lbl)
 
-        self._add_accordion("about", "About ULTRON", "about", "#38BDF8", box)
+        self._add_accordion("about", "About NIMO", "about", "#38BDF8", box)
 
     # ── Theming & Glass Painting ─────────────────────────────────────────────
     def set_theme(self, theme: str) -> None:
@@ -2351,6 +2712,13 @@ class GlassSettingsDrawer(QWidget):
         if hasattr(self, "_gmail_account_lbl"):
             self._gmail_account_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
             self._gmail_scope_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_mem_storage_lbl"):
+            self._mem_storage_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+        if hasattr(self, "_perf_hw_lbl"):
+            self._perf_hw_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+            self._perf_diag_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_api_mask_lbl"):
+            self._api_mask_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
         if hasattr(self, "_about_title_lbl"):
             self._about_title_lbl.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
             self._about_details_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
@@ -2363,7 +2731,7 @@ class GlassSettingsDrawer(QWidget):
         combo_bg = "rgba(255,255,255,180)" if is_light else "rgba(20,26,64,185)"
         combo_bd = "rgba(124,58,237,0.42)" if is_light else "rgba(148,163,184,0.34)"
         pop_bg = "#F8FAFF" if is_light else "#12163A"
-        self._voice_combo.setStyleSheet(f"""
+        _combo_style = f"""
             QComboBox {{
                 background: {combo_bg};
                 color: {th['text']};
@@ -2381,7 +2749,25 @@ class GlassSettingsDrawer(QWidget):
                 selection-color: #FFFFFF;
                 outline: 0;
             }}
-        """)
+        """
+        self._voice_combo.setStyleSheet(_combo_style)
+        for _cb_attr in ("_mem_budget_combo", "_mem_cat_combo", "_perf_profile_combo"):
+            if hasattr(self, _cb_attr):
+                getattr(self, _cb_attr).setStyleSheet(_combo_style)
+
+        edit_css = f"""
+            QLineEdit {{
+                background: {combo_bg};
+                color: {th['text']};
+                border: 1px solid {combo_bd};
+                border-radius: 12px;
+                padding: 4px 10px;
+            }}
+            QLineEdit:focus {{ border-color: {th['border_l']}; }}
+        """
+        for _ed_attr in ("_mem_search_edit", "_api_new_edit"):
+            if hasattr(self, _ed_attr):
+                getattr(self, _ed_attr).setStyleSheet(edit_css)
 
         pill_btn_css = f"""
             QPushButton {{
@@ -2396,6 +2782,29 @@ class GlassSettingsDrawer(QWidget):
         """
         self._mem_manage_btn.setStyleSheet(pill_btn_css)
 
+        compact_btn_css = f"""
+            QPushButton {{
+                background: {combo_bg};
+                color: {th['text']};
+                border: 1px solid {combo_bd};
+                border-radius: 12px;
+                padding: 2px 8px;
+                text-align: center;
+            }}
+            QPushButton:hover {{ border-color: {th['border_l']}; }}
+        """
+        for _btn_attr in (
+            "_mem_backup_btn",
+            "_mem_restore_btn",
+            "_mem_reset_cat_btn",
+            "_perf_refresh_btn",
+            "_api_eye_btn",
+            "_api_save_btn",
+            "_api_test_conn_btn",
+        ):
+            if hasattr(self, _btn_attr):
+                getattr(self, _btn_attr).setStyleSheet(compact_btn_css)
+
         subtle_danger_css = f"""
             QPushButton {{
                 background: transparent;
@@ -2407,6 +2816,8 @@ class GlassSettingsDrawer(QWidget):
             QPushButton:hover {{ color: #FB7185; border-color: #FB7185; }}
         """
         self._mem_clear_btn.setStyleSheet(subtle_danger_css)
+        if hasattr(self, "_api_rm_btn"):
+            self._api_rm_btn.setStyleSheet(subtle_danger_css)
         if hasattr(self, "_gmail_disconnect_btn"):
             self._gmail_disconnect_btn.setStyleSheet(subtle_danger_css)
         if hasattr(self, "_gmail_upgrade_btn"):

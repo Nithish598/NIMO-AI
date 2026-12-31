@@ -1,49 +1,53 @@
+# NIMO — Your Intelligent AI Companion
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/goodbye_controller.py — Exact "Goodbye ULTRON" Assistant-Only Shutdown Matcher.
+core/goodbye_controller.py — Exact "Goodbye NIMO" Assistant-Only Shutdown Matcher.
 
-CRITICAL RULES (Phase 4):
-  - Triggers ONLY on the complete phrase "Goodbye ULTRON" (both words together).
-  - NEVER triggers on casual "Goodbye", "Bye", "Good night", or unrelated sentences.
-  - NEVER touches Windows OS power (Shutdown / Restart / Sleep) or unrelated apps.
+Also preserves backward compatibility for legacy "Goodbye ULTRON" invocations.
 """
 from __future__ import annotations
 
 import re
 
-# Reject negated phrases like "don't say goodbye ultron" / "do not close ultron"
+# Reject negated phrases like "don't say goodbye nimo" / "do not close nimo"
 _NEGATED_RE = re.compile(
     r"\b(?:don'?t|do\s+not|never|not|stop\s+saying)\b.{0,24}\bgood\s*bye\b|"
     r"(?:சொல்லாதே|மூடாதே|வேண்டாம்)",
     re.I,
 )
 
-# Exact complete trigger: BOTH "goodbye" AND "ultron" together (supports punctuation/comma/Tamil phonetic)
-_EXACT_GOODBYE_ULTRON_RE = re.compile(
+# Exact complete trigger: "goodbye" + "nimo" (or legacy "ultron"), English or Tamil phonetic
+_EXACT_GOODBYE_NIMO_RE = re.compile(
     r"(?:^|[\s.!?,;:\-\"'])(?:"
-    r"good\s*bye[\s,!.:;\-]*ultron|"
-    r"(?:குட்பை|குட்\s*பை)[\s,!.:;\-]*(?:அல்ட்ரான்|உல்ட்ரான்|ultron)|"
-    r"good\s*bye[\s,!.:;\-]*(?:அல்ட்ரான்|உல்ட்ரான்)"
+    r"good\s*bye[\s,!.:;\-]*(?:nimo|ultron)|"
+    r"(?:குட்பை|குட்\s*பை)[\s,!.:;\-]*(?:நிமோ|அல்ட்ரான்|உல்ட்ரான்|nimo|ultron)|"
+    r"good\s*bye[\s,!.:;\-]*(?:நிமோ|அல்ட்ரான்|உல்ட்ரான்)"
     r")(?:$|[\s.!?,;:\-\"'])",
     re.I,
 )
 
 
-def is_exact_goodbye_ultron(text: str) -> bool:
-    """Return True ONLY when the utterance explicitly contains the complete 'Goodbye ULTRON' command."""
+def is_exact_goodbye_nimo(text: str) -> bool:
+    """Return True ONLY when the utterance explicitly contains 'Goodbye NIMO' (or legacy 'Goodbye ULTRON')."""
     s = (text or "").strip()
     if not s:
         return False
     if _NEGATED_RE.search(s):
         return False
-    return bool(_EXACT_GOODBYE_ULTRON_RE.search(s))
+    return bool(_EXACT_GOODBYE_NIMO_RE.search(s))
+
+
+# Backward-compatible alias for existing callers
+is_exact_goodbye_ultron = is_exact_goodbye_nimo
 
 
 def get_goodbye_farewell(lang: str = "ta", user_name: str = "Nithish") -> str:
-    """Return natural warm farewell message in the active locked response language (zero 'Boss'!)."""
+    """Return natural warm farewell message in the active locked response language."""
     code = (lang or "ta").strip().lower()
     name = (user_name or "Nithish").strip() or "Nithish"
     if code.startswith("ta"):
-        return "சரி ஓகே, நிதீஷ். போயிட்டு வருகிறேன்."
+        return f"சரி ஓகே, {name}. போயிட்டு வருகிறேன்."
     if code.startswith("hi"):
         return f"ठीक है {name}, फिर मिलते हैं।"
     if code.startswith("te"):

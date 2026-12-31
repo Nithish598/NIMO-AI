@@ -1764,8 +1764,24 @@ _WHOLE_ERASE_TOKENS = frozenset({
 })
 
 
+def _canvas_white_metrics(bgr: Optional[np.ndarray]) -> tuple[float, float]:
+    """Return `(full_white_pct, core_white_pct)` for a captured Paint canvas BGR array.
+
+    `core_white_pct` inspects the inner 80% paper core so Windows 11 Paint's dark/grey
+    outer viewport margin or sidebar edges never cause false-negative clear/erase checks.
+    """
+    if bgr is None or bgr.size == 0:
+        return 100.0, 100.0
+    full_white = float(np.count_nonzero(np.all(bgr > 238, axis=2))) / max(1, bgr.shape[0] * bgr.shape[1]) * 100.0
+    h, w = bgr.shape[:2]
+    my, mx = max(1, h // 10), max(1, w // 10)
+    core = bgr[my : h - my, mx : w - mx] if (h > 2 * my and w > 2 * mx) else bgr
+    core_white = float(np.count_nonzero(np.all(core > 238, axis=2))) / max(1, core.shape[0] * core.shape[1]) * 100.0
+    return full_white, core_white
+
+
 def _clear_entire_paint_canvas(rep, canvas_rect: tuple[int, int, int, int], eng) -> tuple[bool, float, int]:
-    """Fast, 100%-reliable whole-canvas clear via Escape -> Canvas focus -> Ctrl+A -> Delete."""
+    """Fast, 100%-reliable whole-canvas clear via Focus -> Canvas click -> Ctrl+A -> Delete."""
     # Always clear any leftover emergency-stop flag from a prior 'stop' command so erase works immediately!
     try:
         from core.paint_task_controller import clear_paint_stop_for_explicit_task
@@ -1773,11 +1789,16 @@ def _clear_entire_paint_canvas(rep, canvas_rect: tuple[int, int, int, int], eng)
         get_emergency_stop().clear_stop()
     except Exception:
         pass
-    before_bgr = _capture_canvas_bgr(canvas_rect)
-    cx0, cy0, cw, ch = canvas_rect
     focus_hwnd(rep.hwnd)
-    time.sleep(0.05)
-    # Dismiss any open Paint flyout/selection/text box, then select all & delete!
+    time.sleep(0.06)
+    live_rect = _locate_paint_canvas(rep.hwnd, rep.rect)
+    if live_rect and live_rect[2] >= 120 and live_rect[3] >= 120:
+        canvas_rect = live_rect
+    before_bgr = _capture_canvas_bgr(canvas_rect)
+    _, before_core_white = _canvas_white_metrics(before_bgr)
+    cx0, cy0, cw, ch = canvas_rect
+
+    # Dismiss any open Paint flyout/selection/text box
     eng.press_hotkey_safe(["escape"])
     time.sleep(0.04)
     # Ensure Color 2 is White so Delete fills cleared canvas with pure white!
@@ -1786,26 +1807,47 @@ def _clear_entire_paint_canvas(rep, canvas_rect: tuple[int, int, int, int], eng)
     if slot1_hit:
         eng.click_at(slot1_hit[1], slot1_hit[2], description="Paint Color 1")
         time.sleep(0.03)
-    # Focus the canvas cleanly before Ctrl+A -> Delete
+
+    # Return keyboard focus explicitly to the canvas (away from ribbon buttons!) before Ctrl+A -> Delete
     focus_hwnd(rep.hwnd)
-    eng.press_hotkey_safe(["ctrl", "a"])
-    time.sleep(0.06)
-    eng.press_hotkey_safe(["delete"])
-    time.sleep(0.10)
-    # Click outside selection handle to deselect cleanly
-    eng.press_hotkey_safe(["escape"])
+    select_paint_tool(rep.hwnd, rep.rect, "select")
+    eng.click_at(cx0 + 6, cy0 + 6, description="Focus Paint canvas before clear")
     time.sleep(0.04)
+    eng.press_hotkey_safe(["ctrl", "a"])
+    time.sleep(0.08)
+    eng.press_hotkey_safe(["delete"])
+    time.sleep(0.16)
+    eng.press_hotkey_safe(["escape"])
+    time.sleep(0.05)
+
+    after_bgr = _capture_canvas_bgr(canvas_rect)
+    after_white_pct, after_core_white_pct = _canvas_white_metrics(after_bgr)
+    delta = _measure_bgr_delta(before_bgr, after_bgr)
+
+    # Retry once if ink was genuinely on canvas and first Ctrl+A+Delete didn't register
+    if delta < 100 and before_core_white < 93.0:
+        focus_hwnd(rep.hwnd)
+        eng.click_at(cx0 + 6, cy0 + 6, description="Refocus Paint canvas retry clear")
+        time.sleep(0.05)
+        eng.press_hotkey_safe(["ctrl", "a"])
+        time.sleep(0.08)
+        eng.press_hotkey_safe(["delete"])
+        time.sleep(0.18)
+        eng.press_hotkey_safe(["escape"])
+        time.sleep(0.05)
+        after_bgr = _capture_canvas_bgr(canvas_rect)
+        after_white_pct, after_core_white_pct = _canvas_white_metrics(after_bgr)
+        delta = _measure_bgr_delta(before_bgr, after_bgr)
+
     get_paint_layer_registry().clear()
     select_paint_tool(rep.hwnd, rep.rect, "pencil")
 
-    after_bgr = _capture_canvas_bgr(canvas_rect)
-    white_pct = (
-        float(np.count_nonzero(np.all(after_bgr > 240, axis=2))) / max(1, after_bgr.shape[0] * after_bgr.shape[1]) * 100.0
-        if after_bgr is not None
-        else 100.0
+    cleared_ok = (
+        after_core_white_pct >= 93.0
+        or after_white_pct >= 88.0
+        or (delta >= 200 and (100.0 - after_core_white_pct) <= max(6.0, (100.0 - before_core_white) * 0.40))
     )
-    delta = _measure_bgr_delta(before_bgr, after_bgr)
-    return (white_pct >= 90.0 or delta >= 200), white_pct, delta
+    return cleared_ok, round(max(after_white_pct, after_core_white_pct), 2), delta
 
 
 def _read_paint_zoom_percent(hwnd: int) -> Optional[float]:
@@ -2310,13 +2352,25 @@ def paint_operate(
                 explicit_new_request=True,
                 preferred_bbox=freed_box,
             )
+        draw_ok = bool(dr_res.get("ok")) and bool(dr_res.get("verified"))
+        er_ok = bool(er_res.get("ok")) or float(er_res.get("region_white_percent", 0.0)) >= 80.0
+        combined_ok = draw_ok and er_ok
+        note_str = (
+            f"Erased '{erase_subject or 'previous drawing'}' and drew '{subject}' in Microsoft Paint."
+            if combined_ok
+            else (
+                f"Could not verify drawing '{subject}' in Paint."
+                if not draw_ok
+                else f"Drew '{subject}' in Paint, but could not confirm '{erase_subject or 'previous drawing'}' was fully erased."
+            )
+        )
         return {
-            "ok": bool(er_res.get("ok")) and bool(dr_res.get("ok")),
-            "verified": bool(er_res.get("verified")) and bool(dr_res.get("verified")),
+            "ok": combined_ok,
+            "verified": combined_ok,
             "action": "erase_and_draw",
             "erase_result": er_res,
             "draw_result": dr_res,
-            "note": f"Erased '{erase_subject or 'previous drawing'}' and drew '{subject}' in Paint.",
+            "note": note_str,
         }
 
     if act in ("brush_size", "set_brush_size"):
@@ -2345,14 +2399,19 @@ def paint_operate(
         return {"ok": delta >= 100, "verified": delta >= 100, "action": "invert_colors", "pixels_changed": delta}
 
     if act in ("new", "new_canvas", "new_page", "clear"):
-        eng.press_hotkey_safe(["ctrl", "a"])
-        time.sleep(0.06)
-        eng.press_hotkey_safe(["delete"])
-        time.sleep(0.14)
-        get_paint_layer_registry().clear()
-        after = _capture_canvas_bgr(canvas_rect)
-        white_pct = float(np.count_nonzero(np.all(after > 240, axis=2))) / max(1, after.shape[0] * after.shape[1]) * 100.0 if after is not None else 0.0
-        return {"ok": white_pct >= 90.0, "verified": white_pct >= 90.0, "action": act, "white_canvas_percent": round(white_pct, 2)}
+        ok_clr, white_pct, clr_delta = _clear_entire_paint_canvas(rep, canvas_rect, eng)
+        return {
+            "ok": ok_clr,
+            "verified": ok_clr,
+            "action": act,
+            "white_canvas_percent": round(white_pct, 2),
+            "pixels_changed": clr_delta,
+            "note": (
+                f"Cleared the Paint canvas cleanly ({white_pct:.1f}% clean canvas)."
+                if ok_clr
+                else f"Could not verify Paint canvas was fully cleared ({white_pct:.1f}% white)."
+            ),
+        }
 
     if act in ("set_color", "change_color"):
         return select_paint_color(rep.hwnd, rep.rect, color or "red", slot=int(slot or 1))

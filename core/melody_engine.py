@@ -1,24 +1,28 @@
+# ULTRON — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/astra)
+# Copyright (c) 2026 Nithish. Original ULTRON module.
 """
-core/melody_engine.py — User Singing Listening Mode, FFT-YIN Pitch Tracker,
-Melody Reconstruction & Repeat Performance Engine for ULTRON.
+core/melody_engine.py — Non-Interrupting Singing Listening Mode, FFT-YIN Pitch Tracker,
+Honest Lyric Confidence Gate, Copyright Guard & Repeat Performance Engine for ULTRON.
 
 Additive & zero duplicate mic stream:
   - Reuses the single shared 16 kHz PCMRingBuffer & Silero VAD ONNX inside
     core.hybrid_voice_engine.get_hybrid_voice_engine().
-  - Pure NumPy FFT-accelerated YIN pitch tracking (80–1100 Hz, CMNDF + parabolic
-    interpolation, median smoothing) — zero PyTorch / TensorFlow / CREPE / Basic Pitch!
-  - Full state machine:
-      IDLE -> LISTENING -> RECORDING -> SEGMENT_COMPLETE -> ANALYZING
-           -> MELODY_RECONSTRUCTION -> GENERATING_AUDIO -> PLAYING
-           -> COMPLETED | CANCELLED | ERROR
-  - Strictly tracks session ID so the same recording is NEVER processed twice.
-  - Flags uncertain / low-confidence notes honestly instead of silently inventing pitches.
+  - During Singing Mode capture, ULTRON pauses forwarding mic PCM to Gemini Live so
+    short musical breaths never trigger mid-song interruptions.
+  - Generous musical-pause tolerance: pauses < 2.5 s enter PAUSE_GRACE and continue
+    recording; >= 3.0 s continuous silence after singing completes the turn cleanly.
+  - Bounded safety guards: 12.0 s no-singing timeout & 35.0 s max capture (~1.12 MB).
+  - Pure NumPy FFT-accelerated YIN pitch tracking (80-1100 Hz) — CPU-only, zero GPU needed.
+  - Honest lyric & capability reporting: NEVER invents missing lyrics, NEVER fabricates
+    pitch/rhythm quality grades, and flags copyrighted lyrics cleanly.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
 import math
+import re
 import threading
 import time
 from typing import Any, Optional
@@ -26,17 +30,22 @@ from typing import Any, Optional
 import numpy as np
 from scipy.signal import medfilt
 
-from core.singing_engine import NoteEvent, get_singing_engine
+from core.singing_engine import NoteEvent, check_song_copyright, get_singing_engine
 
 
 class MelodyState(str, Enum):
     IDLE = "IDLE"
+    ARMING_AFTER_ACK = "ARMING_AFTER_ACK"
     LISTENING = "LISTENING"
+    LISTENING_FOR_SINGING = "LISTENING_FOR_SINGING"
     RECORDING = "RECORDING"
+    CAPTURING_SINGING = "CAPTURING_SINGING"
+    PAUSE_GRACE = "PAUSE_GRACE"
     SEGMENT_COMPLETE = "SEGMENT_COMPLETE"
     ANALYZING = "ANALYZING"
     MELODY_RECONSTRUCTION = "MELODY_RECONSTRUCTION"
     GENERATING_AUDIO = "GENERATING_AUDIO"
+    RESPONDING = "RESPONDING"
     PLAYING = "PLAYING"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
@@ -67,6 +76,10 @@ class MelodyAnalysis:
     latency_ms: float = 0.0
     sung_lyrics: str = ""
     lyrics_source: str = ""
+    lyrics_confidence: float = 0.0
+    low_confidence_lyrics: bool = False
+    copyright_flagged: bool = False
+    copyright_note: str = ""
     warning: str = ""
     error: str = ""
 
@@ -88,6 +101,43 @@ class MelodyAnalysis:
 
 _NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
+_SINGING_LISTEN_PATTERNS = re.compile(
+    r"\b(?:"
+    r"listen\s+to\s+me\s+sing(?:ing)?|"
+    r"i(?:'ll|\s+will)\s+sing\s+(?:first|now)|"
+    r"repeat\s+my\s+(?:singing|song|melody)|"
+    r"sing\s+along\s+with\s+me|"
+    r"listen\s+until\s+i\s+finish|"
+    r"tell\s+me\s+how\s+my\s+singing\s+sounds|"
+    r"rate\s+my\s+singing|"
+    r"after\s+i\s+sing|"
+    r"naan\s+paaduren|naa\s+paaduren|ennoda\s+paatt[aeu]|paattu\s+paaduren|naan\s+paadi\s+mudich"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_SINGING_FEEDBACK_PATTERNS = re.compile(
+    r"\b(?:how\s+(?:did|does)\s+my\s+singing\s+sound|tell\s+me\s+how\s+my\s+singing|feedback\s+on\s+my\s+singing|rate\s+my\s+singing|eppadi\s+paadinen)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_singing_intent(text: str) -> Optional[dict[str, Any]]:
+    """Deterministically recognize Singing Listening Mode requests (English, Tamil, Tanglish)."""
+    raw = (text or "").strip()
+    if not raw or len(raw) > 220:
+        return None
+    if not _SINGING_LISTEN_PATTERNS.search(raw) and not (
+        ("பாடுறேன்" in raw or "பாடட்டுமா" in raw or "என் பாட்டு" in raw)
+        and ("கேளு" in raw or "கேட்டு" in raw or "திரும்ப" in raw)
+    ):
+        return None
+    feedback = bool(_SINGING_FEEDBACK_PATTERNS.search(raw))
+    return {
+        "action": "listen_start",
+        "feedback_requested": feedback,
+    }
+
 
 def _midi_to_note_name(midi: int) -> str:
     m = int(round(midi))
@@ -95,7 +145,6 @@ def _midi_to_note_name(midi: int) -> str:
 
 
 def _build_melody_contour(notes: list[DetectedNote], max_items: int = 48) -> tuple[str, str]:
-    """Build compact human-readable note names and relative pitch contour for voice sing-back."""
     seq_names: list[str] = []
     contour: list[str] = []
     prev_midi: Optional[int] = None
@@ -125,10 +174,20 @@ def _build_melody_contour(notes: list[DetectedNote], max_items: int = 48) -> tup
     return " ".join(seq_names), " ".join(contour)
 
 
-def _transcribe_sung_lyrics(pcm_int16: np.ndarray, *, sample_rate: int = 16000, language: str = "ta") -> tuple[str, str]:
-    """Best-effort local Whisper transcription of the captured singing PCM segment (no duplicate mic)."""
+def _transcribe_sung_lyrics(
+    pcm_int16: np.ndarray,
+    *,
+    sample_rate: int = 16000,
+    language: str = "ta",
+    min_confidence: float = 0.45,
+) -> tuple[str, str, float, str]:
+    """Best-effort local Whisper transcription with strict anti-hallucination confidence gate.
+
+    Returns `(text, source, confidence, rejected_reason)`.
+    Never invents missing words when confidence is low.
+    """
     try:
-        from core.hybrid_voice_engine import get_hybrid_voice_engine
+        from core.hybrid_voice_engine import get_hybrid_voice_engine, is_hallucinated_transcript
         from memory.config_manager import get_whisper_model_preference
         hv = get_hybrid_voice_engine()
         pref = get_whisper_model_preference()
@@ -138,11 +197,19 @@ def _transcribe_sung_lyrics(pcm_int16: np.ndarray, *, sample_rate: int = 16000, 
             language=(language or "ta").strip().lower(),
             preferred_model=pref,
         )
-        if wh.ok and wh.text.strip():
-            return wh.text.strip(), f"whisper:{wh.model_name}"
-    except Exception:
-        pass
-    return "", ""
+        if not wh.ok:
+            return "", "", 0.0, str(wh.rejected_reason or wh.error or "transcription_unavailable")
+        txt = wh.text.strip()
+        conf = float(getattr(wh, "confidence", 0.0) or 0.0)
+        if not txt:
+            return "", f"whisper:{wh.model_name}", conf, "empty_transcript"
+        if is_hallucinated_transcript(txt):
+            return "", f"whisper:{wh.model_name}", conf, "hallucination_loop_rejected"
+        if conf < float(min_confidence):
+            return "", f"whisper:{wh.model_name}", conf, f"low_confidence ({conf:.2f} < {min_confidence:.2f})"
+        return txt, f"whisper:{wh.model_name}", conf, ""
+    except Exception as exc:
+        return "", "", 0.0, str(exc)
 
 
 def _hz_to_midi(hz: float) -> float:
@@ -183,14 +250,10 @@ def yin_pitch_track(
         if rms < energy_gate_rms:
             continue
 
-        # Remove DC offset per frame for clean autocorrelation
         fr = fr - float(np.mean(fr))
-        # Difference function d(tau) via FFT: r(0) + r_shift(0) - 2*autocorr(tau)
-        # Standard exact YIN windowed energy + cross term via FFT
-        w = fr
-        f_w = np.fft.rfft(w, n=n_fft)
+        f_w = np.fft.rfft(fr, n=n_fft)
         acf = np.fft.irfft(f_w * np.conj(f_w), n=n_fft)[:tau_max + 2]
-        sq = w * w
+        sq = fr * fr
         csum = np.empty(frame_len + 1, dtype=np.float64)
         csum[0] = 0.0
         np.cumsum(sq, out=csum[1:])
@@ -199,13 +262,11 @@ def yin_pitch_track(
         e1 = csum[frame_len] - csum[taus]
         d = np.maximum(0.0, e0 + e1 - 2.0 * acf)
 
-        # Cumulative mean normalized difference function (CMNDF)
         cmndf = np.ones_like(d)
         running = np.cumsum(d[1:])
         denom = np.where(running > 1e-12, running, 1e-12)
         cmndf[1:] = d[1:] * np.arange(1, d.size) / denom
 
-        # Absolute threshold first local minimum
         tau = -1
         seg = cmndf[tau_min:tau_max + 1]
         below = np.flatnonzero(seg < threshold)
@@ -222,7 +283,6 @@ def yin_pitch_track(
         if tau <= 0:
             continue
 
-        # Parabolic interpolation around cmndf[tau]
         t_refined = float(tau)
         if 1 <= tau < cmndf.size - 1:
             s0, s1, s2 = cmndf[tau - 1], cmndf[tau], cmndf[tau + 1]
@@ -249,7 +309,6 @@ def analyze_melody(
     phrase_rest_s: float = 0.40,
     max_notes: int = 128,
 ) -> MelodyAnalysis:
-    """Analyze a recorded singing PCM16 buffer into notes, rests, BPM, phrases & confidence."""
     t0 = time.perf_counter()
     arr = np.asarray(pcm_int16, dtype=np.int16).reshape(-1)
     if arr.size < int(sample_rate * 0.25):
@@ -262,7 +321,6 @@ def analyze_melody(
         )
 
     x = arr.astype(np.float64) / 32768.0
-    # Gentle normalization for soft singing without blowing up silence
     peak = float(np.max(np.abs(x)))
     if peak < 0.015:
         return MelodyAnalysis(
@@ -293,24 +351,20 @@ def analyze_melody(
             error="No clear melodic pitch detected — try humming or singing steadily.",
         )
 
-    # Trim leading/trailing unvoiced margins
     first_v, last_v = int(voiced_idx[0]), int(voiced_idx[-1])
     freqs = freqs[first_v:last_v + 1]
     confs = confs[first_v:last_v + 1]
     times = times[first_v:last_v + 1] - times[first_v]
     voiced = freqs > 0.0
 
-    # Convert voiced frames to continuous MIDI and median-smooth octave blips
     midis = np.full(freqs.size, np.nan, dtype=np.float64)
     for i in range(freqs.size):
         if voiced[i]:
             midis[i] = _hz_to_midi(freqs[i])
     valid_m = np.flatnonzero(np.isfinite(midis))
     if valid_m.size >= 5:
-        smoothed_vals = medfilt(midis[valid_m], kernel_size=5)
-        midis[valid_m] = smoothed_vals
+        midis[valid_m] = medfilt(midis[valid_m], kernel_size=5)
 
-    # Segment into notes & rests
     notes: list[DetectedNote] = []
     uncertain_list: list[dict[str, Any]] = []
     i = 0
@@ -340,13 +394,11 @@ def analyze_melody(
             i = j
             continue
 
-        # Grow contiguous note while pitch stays within +/- 0.65 semitone of running median
         start_i = i
         j = i + 1
         anchor = float(midis[i])
         while j < n_tot and np.isfinite(midis[j]):
             if abs(float(midis[j]) - anchor) <= 0.65:
-                # Slowly track anchor using median of recent frames
                 win = midis[max(start_i, j - 6):j + 1]
                 anchor = float(np.median(win))
                 j += 1
@@ -392,11 +444,9 @@ def analyze_melody(
             error="Could not isolate stable musical notes from the recording.",
         )
 
-    # Estimate BPM from median pitched note duration (assuming ~0.5..1 beat per note)
     durs = np.array([n.duration_s for n in pitched], dtype=np.float64)
     med_dur = float(np.median(durs))
-    est_bpm = 60.0 / max(0.32, min(1.10, med_dur))
-    est_bpm = max(58.0, min(176.0, round(est_bpm, 1)))
+    est_bpm = max(58.0, min(176.0, round(60.0 / max(0.32, min(1.10, med_dur)), 1)))
     avg_conf = round(sum(n.confidence for n in pitched) / len(pitched), 3)
     lat_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
@@ -404,7 +454,7 @@ def analyze_melody(
     if uncertain_list:
         warn = (
             f"{len(uncertain_list)} of {len(pitched)} detected notes have lower pitch confidence — "
-            "this reconstruction is approximate. You can ask me to listen again to refine unclear parts."
+            "this melody summary is approximate."
         )
 
     return MelodyAnalysis(
@@ -422,7 +472,16 @@ def analyze_melody(
 
 
 class MelodyListeningManager:
-    """Single-slot coordinator reusing ULTRON's shared PCMRingBuffer (zero duplicate mic!)."""
+    """Single-slot non-interrupting Singing Mode coordinator (zero duplicate mic!)."""
+
+    MAX_CAPTURE_SECONDS = 35.0
+    NO_SINGING_TIMEOUT_S = 12.0
+    PAUSE_GRACE_S = 2.5
+    END_SILENCE_S = 3.0
+    MIN_ONSET_S = 0.25
+    MIN_SINGING_S = 0.80
+    VAD_THRESHOLD = 0.42
+    RMS_THRESHOLD = 0.014
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -431,6 +490,22 @@ class MelodyListeningManager:
         self._last_processed_session_id: int = -1
         self._listen_started_at: float = 0.0
         self._listen_start_written: int = 0
+        self._language: str = "ta"
+        self._feedback_requested: bool = False
+        self._mode: str = "repeat_or_respond"
+
+        # Dedicated bounded capture buffer for non-interrupting Singing Mode (max ~1.12 MB @ 16 kHz)
+        self._capture_sr: int = 16000
+        self._capture_chunks: list[np.ndarray] = []
+        self._capture_samples: int = 0
+        self._capture_onset_s: float = 0.0
+        self._voiced_s: float = 0.0
+        self._silence_s: float = 0.0
+        self._armed_at: float = 0.0
+        self._ack_speech_seen: bool = False
+        self._has_onset: bool = False
+        self._capture_ready_pcm: Optional[np.ndarray] = None
+
         self._last_analysis: Optional[MelodyAnalysis] = None
         self._last_error: str = ""
 
@@ -439,25 +514,275 @@ class MelodyListeningManager:
         with self._lock:
             return self._state
 
-    def start_listening(self) -> dict[str, Any]:
-        """Begin capturing ONLY new audio from the existing shared microphone ring buffer."""
+    def is_awaiting_ack(self) -> bool:
+        with self._lock:
+            return self._state == MelodyState.ARMING_AFTER_ACK
+
+    def note_ack_speaking(self) -> None:
+        """Record that ULTRON's spoken acknowledgement actually started playing."""
+        with self._lock:
+            if self._state == MelodyState.ARMING_AFTER_ACK:
+                self._ack_speech_seen = True
+
+    def ready_to_arm(
+        self,
+        *,
+        speaking: bool,
+        tail_active: bool,
+        tool_busy: bool,
+        server_turn_active: bool,
+        now: Optional[float] = None,
+    ) -> bool:
+        """True only after acknowledgement finishes speaking (or silent fallback timeout)."""
+        t = time.monotonic() if now is None else float(now)
+        with self._lock:
+            if self._state != MelodyState.ARMING_AFTER_ACK or speaking or tail_active:
+                return False
+            if self._ack_speech_seen:
+                return True
+            return (not tool_busy) and (not server_turn_active) and ((t - self._listen_started_at) >= 2.5)
+
+    def has_pending_capture(self) -> bool:
+        """True when a captured singing buffer is ready to finalize."""
+        with self._lock:
+            if self._capture_ready_pcm is not None:
+                return True
+            return (
+                self._state in (
+                    MelodyState.CAPTURING_SINGING,
+                    MelodyState.PAUSE_GRACE,
+                    MelodyState.SEGMENT_COMPLETE,
+                )
+                and self._capture_samples >= int(self._capture_sr * 0.40)
+            )
+
+    def is_capturing_singing(self) -> bool:
+        with self._lock:
+            return self._state in (
+                MelodyState.LISTENING_FOR_SINGING,
+                MelodyState.CAPTURING_SINGING,
+                MelodyState.PAUSE_GRACE,
+            )
+
+    def start_listening(
+        self,
+        *,
+        mode: str = "repeat_or_respond",
+        language: str = "ta",
+        feedback_requested: bool = False,
+        await_ack: bool = False,
+    ) -> dict[str, Any]:
+        """Begin Singing Mode listening without capturing ULTRON's own spoken acknowledgement."""
         from core.hybrid_voice_engine import get_hybrid_voice_engine
         ring = get_hybrid_voice_engine().ring_buffer
         with ring._lock:
             written = int(ring._total_written)
+        now = time.monotonic()
         with self._lock:
             self._session_id += 1
             sid = self._session_id
-            self._listen_started_at = time.monotonic()
+            self._mode = str(mode or "repeat_or_respond")
+            self._language = str(language or "ta").strip().lower()
+            self._feedback_requested = bool(feedback_requested)
+            self._listen_started_at = now
             self._listen_start_written = written
-            self._state = MelodyState.RECORDING
+            self._capture_chunks.clear()
+            self._capture_samples = 0
+            self._capture_onset_s = 0.0
+            self._voiced_s = 0.0
+            self._silence_s = 0.0
+            self._has_onset = False
+            self._capture_ready_pcm = None
+            self._armed_at = now if not await_ack else 0.0
+            self._ack_speech_seen = False
+            self._state = MelodyState.ARMING_AFTER_ACK if await_ack else MelodyState.LISTENING_FOR_SINGING
             self._last_error = ""
         return {
             "ok": True,
             "session_id": sid,
-            "state": MelodyState.RECORDING.value,
-            "message": "Sure! Go ahead and sing your melody — I am listening. Say 'repeat my song' when you finish.",
+            "state": self.state.value,
+            "feedback_requested": self._feedback_requested,
+            "pause_tolerance_s": self.END_SILENCE_S,
+            "max_duration_s": self.MAX_CAPTURE_SECONDS,
+            "message": (
+                "I'm listening — go ahead and sing your melody! Take natural pauses; "
+                "I'll wait until you finish (or pause for 3 seconds)."
+            ),
         }
+
+    def arm_capture_now(self, now: Optional[float] = None) -> bool:
+        """Called once ULTRON's spoken acknowledgement ends and echo tail clears."""
+        t = time.monotonic() if now is None else float(now)
+        with self._lock:
+            if self._state != MelodyState.ARMING_AFTER_ACK:
+                return False
+            self._capture_chunks.clear()
+            self._capture_samples = 0
+            self._capture_onset_s = 0.0
+            self._voiced_s = 0.0
+            self._silence_s = 0.0
+            self._has_onset = False
+            self._capture_ready_pcm = None
+            self._armed_at = t
+            self._state = MelodyState.LISTENING_FOR_SINGING
+            return True
+
+    def feed_live_audio_block(
+        self,
+        pcm_int16: Any,
+        *,
+        sample_rate: int = 16000,
+        vad_prob: Optional[float] = None,
+        rms: Optional[float] = None,
+        now: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Feed one live mic PCM block during non-interrupting Singing Mode capture."""
+        arr = np.asarray(pcm_int16, dtype=np.int16).reshape(-1)
+        if arr.size == 0:
+            return {"finished": False, "state": self.state.value}
+
+        sr = int(sample_rate)
+        dt = arr.size / float(sr)
+        if rms is None:
+            f32 = arr.astype(np.float32) / 32768.0
+            rms_v = float(np.sqrt(np.mean(f32 * f32))) if f32.size else 0.0
+        else:
+            rms_v = float(rms)
+
+        # Combine Silero VAD probability & RMS energy so sustained singing stays voiced
+        is_voiced = (rms_v >= self.RMS_THRESHOLD) and (
+            vad_prob is None or float(vad_prob) >= self.VAD_THRESHOLD or rms_v >= (self.RMS_THRESHOLD * 2.2)
+        )
+        t = time.monotonic() if now is None else float(now)
+
+        with self._lock:
+            if self._state not in (
+                MelodyState.LISTENING_FOR_SINGING,
+                MelodyState.CAPTURING_SINGING,
+                MelodyState.PAUSE_GRACE,
+            ):
+                return {"finished": False, "state": self._state.value}
+
+            self._capture_sr = sr
+            if self._armed_at <= 0.0:
+                self._armed_at = t
+
+            max_samples = int(self.MAX_CAPTURE_SECONDS * sr)
+
+            if not self._has_onset:
+                if is_voiced:
+                    self._capture_onset_s += dt
+                    self._capture_chunks.append(arr.copy())
+                    self._capture_samples += arr.size
+                    if self._capture_onset_s >= self.MIN_ONSET_S:
+                        self._has_onset = True
+                        self._voiced_s = self._capture_onset_s
+                        self._silence_s = 0.0
+                        self._state = MelodyState.CAPTURING_SINGING
+                else:
+                    # Keep brief rolling pre-roll (~0.3s) so first syllable isn't clipped
+                    self._capture_onset_s = 0.0
+                    if self._capture_samples > int(0.30 * sr):
+                        self._capture_chunks.pop(0)
+                        self._capture_samples = sum(c.size for c in self._capture_chunks)
+                    self._capture_chunks.append(arr.copy())
+                    self._capture_samples += arr.size
+                    if (t - self._armed_at) >= self.NO_SINGING_TIMEOUT_S:
+                        self._state = MelodyState.ERROR
+                        self._last_error = "No singing detected before timeout."
+                        self._capture_chunks.clear()
+                        self._capture_samples = 0
+                        return {
+                            "finished": True,
+                            "reason": "timeout_no_audio",
+                            "session_id": self._session_id,
+                            "state": self._state.value,
+                        }
+                return {"finished": False, "state": self._state.value, "voiced_s": round(self._voiced_s, 2)}
+
+            # Active capture with generous musical-pause tolerance!
+            self._capture_chunks.append(arr.copy())
+            self._capture_samples += arr.size
+
+            if is_voiced:
+                self._voiced_s += dt
+                self._silence_s = 0.0
+                self._state = MelodyState.CAPTURING_SINGING
+            else:
+                self._silence_s += dt
+                if self._silence_s < self.END_SILENCE_S:
+                    self._state = MelodyState.PAUSE_GRACE
+
+            if self._capture_samples >= max_samples:
+                self._capture_ready_pcm = np.concatenate(self._capture_chunks)[:max_samples]
+                self._capture_chunks.clear()
+                self._capture_samples = 0
+                self._state = MelodyState.SEGMENT_COMPLETE
+                return {
+                    "finished": True,
+                    "reason": "max_duration",
+                    "session_id": self._session_id,
+                    "state": self._state.value,
+                    "voiced_s": round(self._voiced_s, 2),
+                }
+
+            if self._silence_s >= self.END_SILENCE_S and self._voiced_s >= self.MIN_SINGING_S:
+                self._capture_ready_pcm = np.concatenate(self._capture_chunks)
+                self._capture_chunks.clear()
+                self._capture_samples = 0
+                self._state = MelodyState.SEGMENT_COMPLETE
+                return {
+                    "finished": True,
+                    "reason": "end_of_singing",
+                    "session_id": self._session_id,
+                    "state": self._state.value,
+                    "voiced_s": round(self._voiced_s, 2),
+                }
+
+            return {
+                "finished": False,
+                "state": self._state.value,
+                "voiced_s": round(self._voiced_s, 2),
+                "silence_s": round(self._silence_s, 2),
+            }
+
+    def finalize_captured_session(
+        self,
+        *,
+        tempo_scale: float = 1.0,
+        language: Optional[str] = None,
+        transcribe_lyrics: bool = True,
+    ) -> dict[str, Any]:
+        """Consume the captured non-interrupting buffer once and run honest analysis."""
+        with self._lock:
+            if self._capture_ready_pcm is None:
+                if self._capture_chunks:
+                    pcm = np.concatenate(self._capture_chunks)
+                    self._capture_chunks.clear()
+                    self._capture_samples = 0
+                else:
+                    return {
+                        "ok": False,
+                        "state": self._state.value,
+                        "error": self._last_error or "No singing audio was captured. Please try again.",
+                    }
+            else:
+                pcm = self._capture_ready_pcm
+                self._capture_ready_pcm = None
+            sr = self._capture_sr
+            lang = (language or self._language or "ta").strip().lower()
+            feedback_req = self._feedback_requested
+
+        res = self.analyze_and_repeat(
+            audio_pcm16=pcm,
+            sample_rate=sr,
+            tempo_scale=tempo_scale,
+            language=lang,
+            transcribe_lyrics=transcribe_lyrics,
+            play_audio=False,
+        )
+        res["feedback_requested"] = feedback_req
+        return res
 
     def analyze_and_repeat(
         self,
@@ -465,15 +790,15 @@ class MelodyListeningManager:
         audio_pcm16: Optional[np.ndarray] = None,
         sample_rate: int = 16000,
         tempo_scale: float = 1.0,
-        lookback_s: float = 18.0,
+        lookback_s: float = 28.0,
         language: str = "ta",
         transcribe_lyrics: bool = True,
         play_audio: bool = False,
         wait: bool = False,
     ) -> dict[str, Any]:
-        """Capture the newly sung segment once, analyze pitch/rhythm/pauses & lyrics, and prepare a cappella repeat."""
         with self._lock:
             sid = self._session_id
+            feedback_req = self._feedback_requested
             if audio_pcm16 is None and sid == 0:
                 return {"ok": False, "state": MelodyState.IDLE.value, "error": "Start listening first ('listen to my singing')."}
             if audio_pcm16 is None and sid == self._last_processed_session_id:
@@ -482,18 +807,25 @@ class MelodyListeningManager:
                     "state": self._state.value,
                     "error": "This singing segment was already processed. Use 'repeat' to replay it or start listening again.",
                 }
+            # Prefer dedicated captured buffer if present
+            if audio_pcm16 is None and self._capture_ready_pcm is not None:
+                pcm_src = self._capture_ready_pcm
+                self._capture_ready_pcm = None
+                sr_src = self._capture_sr
+            else:
+                pcm_src = audio_pcm16
+                sr_src = int(sample_rate)
             self._state = MelodyState.SEGMENT_COMPLETE
             start_written = self._listen_start_written
             started_at = self._listen_started_at
 
-        if audio_pcm16 is None:
+        if pcm_src is None:
             from core.hybrid_voice_engine import get_hybrid_voice_engine
-            hv = get_hybrid_voice_engine()
-            ring = hv.ring_buffer
+            ring = get_hybrid_voice_engine().ring_buffer
             with ring._lock:
                 total_now = int(ring._total_written)
             delta = max(0, total_now - start_written)
-            max_req = int(min(float(lookback_s), 28.0) * ring.sample_rate)
+            max_req = int(min(float(lookback_s), self.MAX_CAPTURE_SECONDS) * ring.sample_rate)
             take = min(delta, ring.capacity, max_req)
             if take < int(ring.sample_rate * 0.25):
                 elapsed = time.monotonic() - started_at if started_at else 0.0
@@ -509,8 +841,8 @@ class MelodyListeningManager:
             pcm = ring.get_last(take / float(ring.sample_rate))
             sr = ring.sample_rate
         else:
-            pcm = np.asarray(audio_pcm16, dtype=np.int16).reshape(-1)
-            sr = int(sample_rate)
+            pcm = np.asarray(pcm_src, dtype=np.int16).reshape(-1)
+            sr = sr_src
 
         with self._lock:
             self._state = MelodyState.ANALYZING
@@ -526,10 +858,31 @@ class MelodyListeningManager:
 
         sung_lyrics = ""
         lyrics_source = ""
+        lyrics_conf = 0.0
+        lyrics_rej = ""
+        low_conf_lyrics = False
         if transcribe_lyrics:
-            sung_lyrics, lyrics_source = _transcribe_sung_lyrics(pcm, sample_rate=sr, language=language)
+            sung_lyrics, lyrics_source, lyrics_conf, lyrics_rej = _transcribe_sung_lyrics(
+                pcm, sample_rate=sr, language=language, min_confidence=0.45
+            )
+            if not sung_lyrics or analysis.voiced_ratio < 0.12:
+                low_conf_lyrics = True
+
+        # Copyright check on decoded lyrics so complete © lyrics are NEVER reproduced!
+        copyright_flagged = False
+        copyright_note = ""
+        if sung_lyrics:
+            chk = check_song_copyright(sung_lyrics)
+            if chk.get("status") == "copyrighted":
+                copyright_flagged = True
+                copyright_note = str(chk.get("message") or "Detected copyrighted song content.")
+
         analysis.sung_lyrics = sung_lyrics
         analysis.lyrics_source = lyrics_source
+        analysis.lyrics_confidence = round(lyrics_conf, 3)
+        analysis.low_confidence_lyrics = low_conf_lyrics
+        analysis.copyright_flagged = copyright_flagged
+        analysis.copyright_note = copyright_note
 
         with self._lock:
             self._state = MelodyState.MELODY_RECONSTRUCTION
@@ -558,8 +911,10 @@ class MelodyListeningManager:
         return {
             "ok": True,
             "state": self.state.value,
-            "background_music": bool(play_audio),
+            "background_music": False,
+            "harmonic_melody_playback": bool(play_audio),
             "duration_s": analysis.duration_s,
+            "voiced_ratio": analysis.voiced_ratio,
             "estimated_bpm": analysis.estimated_bpm,
             "effective_bpm": eff_bpm,
             "tempo_scale": tempo_scale,
@@ -571,6 +926,12 @@ class MelodyListeningManager:
             "pitch_contour": pitch_contour,
             "sung_lyrics": sung_lyrics,
             "lyrics_source": lyrics_source,
+            "lyrics_confidence": round(lyrics_conf, 3),
+            "lyrics_rejected_reason": lyrics_rej,
+            "low_confidence_lyrics": low_conf_lyrics,
+            "copyright_flagged": copyright_flagged,
+            "copyright_note": copyright_note,
+            "feedback_requested": feedback_req,
             "avg_confidence": analysis.avg_confidence,
             "uncertain_count": len(analysis.uncertain_notes),
             "uncertain_notes": analysis.uncertain_notes[:8],
@@ -601,7 +962,9 @@ class MelodyListeningManager:
         return {
             "ok": True,
             "state": self.state.value,
-            "background_music": bool(play_audio),
+            "background_music": False,
+            "harmonic_melody_playback": bool(play_audio),
+            "duration_s": an.duration_s,
             "estimated_bpm": an.estimated_bpm,
             "effective_bpm": eff_bpm,
             "tempo_scale": tempo_scale,
@@ -612,6 +975,10 @@ class MelodyListeningManager:
             "pitch_contour": pitch_contour,
             "sung_lyrics": an.sung_lyrics,
             "lyrics_source": an.lyrics_source,
+            "lyrics_confidence": an.lyrics_confidence,
+            "low_confidence_lyrics": an.low_confidence_lyrics,
+            "copyright_flagged": an.copyright_flagged,
+            "copyright_note": an.copyright_note,
             "uncertain_count": len(an.uncertain_notes),
             "warning": an.warning,
             "playback": res,
@@ -622,6 +989,11 @@ class MelodyListeningManager:
         with self._lock:
             self._state = MelodyState.CANCELLED
             self._listen_started_at = 0.0
+            self._armed_at = 0.0
+            self._ack_speech_seen = False
+            self._capture_chunks.clear()
+            self._capture_samples = 0
+            self._capture_ready_pcm = None
         return {"ok": True, "state": MelodyState.CANCELLED.value}
 
     def get_status(self) -> dict[str, Any]:
@@ -630,6 +1002,11 @@ class MelodyListeningManager:
             return {
                 "state": self._state.value,
                 "session_id": self._session_id,
+                "is_capturing": self._state in (
+                    MelodyState.LISTENING_FOR_SINGING,
+                    MelodyState.CAPTURING_SINGING,
+                    MelodyState.PAUSE_GRACE,
+                ),
                 "has_last_melody": an is not None and an.ok,
                 "last_note_count": len([n for n in an.notes if n.midi is not None]) if an else 0,
                 "last_bpm": an.estimated_bpm if an else None,

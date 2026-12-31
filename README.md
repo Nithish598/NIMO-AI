@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/ultron_ui_dark.png" alt="ULTRON — Intelligent AI Desktop Assistant Running on Windows 11" width="100%" />
+<img src="docs/assets/ultron_ui_dark.png" alt="NIMO (நிமோ) — Your Intelligent AI Companion Running on Windows 11" width="100%" />
 
-# ULTRON
+# NIMO (நிமோ)
 
-### Intelligent AI Desktop Assistant
+### Your Intelligent AI Companion
 
 *A Multimodal AI Companion for Intelligent Automation, Autonomous Web Interaction, Computer Vision, and Real-Time Voice Intelligence.*
 
@@ -30,7 +30,9 @@
 
 ## Overview
 
-**ULTRON** is a multimodal AI desktop assistant engineered for Windows 11 by **Nithish**. It connects real-time conversational AI with deterministic web automation, native Windows desktop control, real-time computer vision, persistent local memory, and a live 3D OpenGL interface inside a single cohesive system.
+**NIMO (நிமோ)** is a multimodal AI desktop companion engineered for Windows 11 by **Nithish**. It connects real-time conversational AI with deterministic web automation, native Windows desktop control, real-time computer vision, persistent local memory, and a live 3D OpenGL interface inside a single cohesive system.
+
+*(Launch via `python nimo.py` or `python main.py`.)*
 
 Designed for practical everyday workflows rather than isolated demos, ULTRON interprets natural-language voice and text commands, plans multi-step operations across browsers and desktop applications, verifies execution outcomes through live DOM, UI Automation, and visual checks, and enforces explicit human-in-the-loop safety gates before sensitive actions.
 

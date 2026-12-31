@@ -473,6 +473,12 @@ def remember(key: str, value: str, category: str = "notes") -> str:
     if category not in valid:
         category = "notes"
     update_memory({category: {key: {"value": value}}})
+    try:
+        from memory.nimo_memory_db import get_nimo_memory_db
+        cat_map = {"identity": "personal", "relationships": "personal", "wishes": "personal", "preferences": "preferences", "projects": "knowledge", "notes": "knowledge", "historical_facts": "knowledge"}
+        get_nimo_memory_db().save_entry(cat_map.get(category, "knowledge"), f"{category}:{key}", value, source="remember")
+    except Exception:
+        pass
     return f"Remembered: {category}/{key} = {value}"
 
 
@@ -491,6 +497,14 @@ def forget(key: str, category: str = "notes") -> str:
         del cat[key]
         memory[category] = cat
         save_memory(memory)
+        try:
+            from memory.nimo_memory_db import get_nimo_memory_db
+            db = get_nimo_memory_db()
+            for r in db.list_entries(limit=500):
+                if r.get("key") in (key, f"{category}:{key}"):
+                    db.delete_entry(int(r["id"]))
+        except Exception:
+            pass
         return f"Forgotten: {category}/{key}"
     return f"Not found: {category}/{key}"
 
@@ -526,6 +540,17 @@ def save_session_summary(summary: str, language: str = "") -> None:
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+    try:
+        from memory.nimo_memory_db import get_nimo_memory_db
+        get_nimo_memory_db().save_entry(
+            "conversation",
+            f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+            summary[:280],
+            tags=language or "",
+            source="session_summary",
+        )
+    except Exception:
+        pass
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 

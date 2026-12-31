@@ -14,12 +14,15 @@ config/gmail_token*.json
 !.env.example
 
 # ── Personal Data & Storage ────────────────────────────────────────
+data/
 memory/long_term.json
 memory/conversation_history.json
 memory/contacts_cache.json
 memory/search_cache.json
 memory/media_cache/
 memory/*.db
+memory/*.db-shm
+memory/*.db-wal
 memory/*.jsonl
 memory/drone_reports/
 backups/

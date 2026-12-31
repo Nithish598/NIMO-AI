@@ -419,7 +419,7 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are Ultron, an advanced autonomous AI assistant. "
+            "You are NIMO (நிமோ), Your Intelligent AI Companion — an advanced, warm multimodal AI desktop assistant. "
             "Be concise, direct, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool."
         )
@@ -615,10 +615,10 @@ TOOL_DECLARATIONS = [
     {
         "name": "shutdown_jarvis",
         "description": (
-            "Closes ONLY the ULTRON desktop assistant cleanly after playing a complete farewell "
+            "Closes ONLY the NIMO desktop assistant cleanly after playing a complete farewell "
             "(NEVER shuts down, restarts, or sleeps Windows). "
             "STRICT TRIGGER: Call this ONLY when the user explicitly says the exact complete phrase "
-            "'Goodbye ULTRON' (both words together). NEVER call this for casual 'Goodbye', 'Bye', "
+            "'Goodbye NIMO' (or legacy 'Goodbye ULTRON'). NEVER call this for casual 'Goodbye', 'Bye', "
             "'Good night', or unrelated sentences."
         ),
         "parameters": {
@@ -751,7 +751,7 @@ def _keep_context_of(exc: BaseException) -> bool:
 class JarvisLive:
     def __init__(self, ui: JarvisUI):
         self.ui             = ui
-        self._asst_name     = "Ultron"   # updated each session from config
+        self._asst_name     = "NIMO"   # updated each session from config
         self.session              = None
         self.audio_in_queue       = None
         self.out_queue            = None
@@ -986,7 +986,7 @@ class JarvisLive:
             try:
                 self.set_push_to_talk(True)
             except Exception as e:
-                print(f"[ULTRON] ⚠ Push-to-talk unavailable: {e}")
+                print(f"[NIMO] ⚠ Push-to-talk unavailable: {e}")
         # UI control surface for the Wake Word settings section.
         self.ui.wake_is_ready    = wake_is_ready          # () -> bool
         self.ui.wake_get_state   = self._wake_state       # () -> dict
@@ -1009,11 +1009,11 @@ class JarvisLive:
             )
             self._screen_hotkey.start()
         except Exception as e:
-            print(f"[Ultron] Screen Mind-Reader hotkey hook unavailable: {e}")
+            print(f"[NIMO] Screen Mind-Reader hotkey hook unavailable: {e}")
 
     def _on_screen_mind_read_hotkey(self) -> None:
         """Triggered globally via Ctrl+Alt+S to proactively analyze the active screen."""
-        print("[Ultron] 🧠 Global hotkey Ctrl+Alt+S pressed: Instant Live Screen Reader engaged.")
+        print("[NIMO] 🧠 Global hotkey Ctrl+Alt+S pressed: Instant Live Screen Reader engaged.")
         self.ui.write_log("SYS: Instant Read-Only Screen Reader engaged via [Ctrl+Alt+S].")
         if self._loop is not None and self.session is not None:
             asyncio.run_coroutine_threadsafe(
@@ -1030,9 +1030,9 @@ class JarvisLive:
                     player=self.ui,
                     speak=self.speak,
                 )
-                print(f"[Ultron] Screen Mind-Reader completed: {str(res)[:100]}")
+                print(f"[NIMO] Screen Mind-Reader completed: {str(res)[:100]}")
             except Exception as ex:
-                print(f"[Ultron] Screen Mind-Reader fault: {ex}")
+                print(f"[NIMO] Screen Mind-Reader fault: {ex}")
         threading.Thread(target=_execute_mind_reader, daemon=True).start()
 
     async def _inject_instant_screen_read(self, user_q: str) -> bool:
@@ -1087,10 +1087,12 @@ class JarvisLive:
         """
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
-            self._asst_name = (_cfg.get("assistant_name") or "Ultron").strip()
+            self._asst_name = (_cfg.get("assistant_name") or "NIMO").strip()
+            if self._asst_name.lower() == "ultron":
+                self._asst_name = "NIMO"
             _user_name = (_cfg.get("user_name") or "").strip()
         except Exception:
-            self._asst_name = "Ultron"
+            self._asst_name = "NIMO"
             _user_name = ""
 
         memory     = load_memory()
@@ -1109,7 +1111,7 @@ class JarvisLive:
         _addr = (f"ADDRESS: Always address the user as 'Boss {_user_name}' or 'Boss' ('बॉस' in Hindi)."
                  if _user_name
                  else 'ADDRESS: Always address the user as "Boss" (or "बॉस" in Hindi). '
-                      'Never say "sir" like a generic butler; you are Ultron, and the user is your creator and Boss.')
+                      'Never say "sir" like a generic butler; you are NIMO (நிமோ), and the user is your creator and Boss.')
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
@@ -1192,7 +1194,7 @@ class JarvisLive:
             from actions.language_control import set_response_language
             set_response_language({"language": explicit_lang}, player=self.ui)
             msg = get_lang_switched_msg(explicit_lang, user_name=get_user_name())
-            self.ui.write_log(f"Ultron (Telegram): {msg[:60]}...")
+            self.ui.write_log(f"NIMO (Telegram): {msg[:60]}...")
             return msg
 
         # Deterministic WhatsApp message fast-route (never lets LLM rewrite outgoing payload)
@@ -1273,7 +1275,7 @@ class JarvisLive:
                         self.ui.clear_active_task(success=True)
 
             final_reply = reply or localize_common_tool_result("", "Done.", get_response_language())
-            self.ui.write_log(f"Ultron (Telegram): {final_reply[:60]}...")
+            self.ui.write_log(f"NIMO (Telegram): {final_reply[:60]}...")
             return final_reply
 
         except Exception as e:
@@ -1354,7 +1356,7 @@ class JarvisLive:
             self.ui.set_state("SLEEPING")
         except Exception:
             pass
-        print(f"[Ultron] 💤 Companion auto-sleep engaged ({reason})")
+        print(f"[NIMO] 💤 Companion auto-sleep engaged ({reason})")
 
     def _wake_companion(self, reason: str = "user speech") -> None:
         """Immediately wake the Kawaii companion smoothly with a sleepy blink/stretch back into listening."""
@@ -1371,7 +1373,7 @@ class JarvisLive:
             self.ui.wake_companion(quick=True)
         except Exception:
             pass
-        print(f"[Ultron] ✨ Companion woke up ({reason})")
+        print(f"[NIMO] ✨ Companion woke up ({reason})")
 
     async def _run_sleep_watch(self) -> None:
         """Non-blocking watchdog for both:
@@ -1390,7 +1392,14 @@ class JarvisLive:
                 tts_busy = bool(get_voice_manager().is_speaking())
             except Exception:
                 tts_busy = False
-            busy = speaking or tts_busy or self._tail_active() or self._tool_busy or self._ptt_held
+            singing_busy = False
+            try:
+                from core.melody_engine import get_melody_engine as _get_mel_sw
+                _mel_sw = _get_mel_sw()
+                singing_busy = bool(_mel_sw.is_awaiting_ack() or _mel_sw.is_capturing_singing())
+            except Exception:
+                singing_busy = False
+            busy = speaking or tts_busy or self._tail_active() or self._tool_busy or self._ptt_held or singing_busy
 
             # 1. Legacy wake-word mic-gate timeout (only when user explicitly enabled wake word)
             if self._wake_enabled and self._awake and not busy:
@@ -2019,7 +2028,7 @@ class JarvisLive:
                 }))
             except Exception:
                 pass
-        print(f"[Ultron] Processing command: '{text}' using {provider.upper()} ({model})...")
+        print(f"[NIMO] Processing command: '{text}' using {provider.upper()} ({model})...")
 
         # Phase 4: Exact "Goodbye ULTRON" controlled assistant shutdown
         from core.goodbye_controller import is_exact_goodbye_ultron
@@ -2184,7 +2193,7 @@ class JarvisLive:
             return
 
         q_cls = classify_query(text)
-        print(f"[Ultron] Query classification: category='{q_cls.category}' mode='{q_cls.recommended_mode}' live={q_cls.needs_live_search} timeline={q_cls.needs_event_timeline}")
+        print(f"[NIMO] Query classification: category='{q_cls.category}' mode='{q_cls.recommended_mode}' live={q_cls.needs_live_search} timeline={q_cls.needs_event_timeline}")
 
         try:
             # Deterministic fast-route for Date/Time queries so clock answers are never hallucinated.
@@ -2281,7 +2290,7 @@ class JarvisLive:
                 self.ui.set_active_task(first_fn, details=str(first_args))
                 if ack:
                     self.ui.write_log(f"SYS: {ack}")
-                    print(f"[Ultron] Pre-action status (text-only): '{ack}'")
+                    print(f"[NIMO] Pre-action status (text-only): '{ack}'")
                     if self._dashboard:
                         try:
                             asyncio.create_task(self._dashboard.broadcast({
@@ -2315,13 +2324,13 @@ class JarvisLive:
                             }))
                         except Exception:
                             pass
-                    print(f"[Ultron] Executing tool: '{fn_name}' with args: {fn_args}")
+                    print(f"[NIMO] Executing tool: '{fn_name}' with args: {fn_args}")
                     self.ui.set_active_task(fn_name, details=str(fn_args))
                     tool_res = await loop.run_in_executor(
                         None,
                         lambda: self._execute_tool_sync(fn_name, fn_args)
                     )
-                    print(f"[Ultron] Tool '{fn_name}' output: {str(tool_res)[:100]}")
+                    print(f"[NIMO] Tool '{fn_name}' output: {str(tool_res)[:100]}")
                     # Re-read active language in case set_response_language just ran
                     active_info = get_response_language_info()
                     sys_prompt, _ = self._build_full_system_prompt()
@@ -2352,7 +2361,7 @@ class JarvisLive:
             if reply:
                 cur_lang = get_response_language()
                 self.ui.write_log(f"{self._asst_name}: {reply}")
-                print(f"[Ultron] Ultron response ({cur_lang}): '{reply}'")
+                print(f"[NIMO] Ultron response ({cur_lang}): '{reply}'")
                 if self._dashboard:
                     try:
                         asyncio.create_task(self._dashboard.broadcast({
@@ -2374,7 +2383,7 @@ class JarvisLive:
                 self.ui.set_state("ONLINE")
 
         except Exception as e:
-            print(f"[Ultron] Command execution error: {e}")
+            print(f"[NIMO] Command execution error: {e}")
             self.ui.write_log(f"ERR: {provider.upper()} error: {e}")
             if self._dashboard:
                 try:
@@ -2522,7 +2531,7 @@ class JarvisLive:
     async def _run_unified_mode(self, provider: str, model: str):
         """Unified mode runner for all third-party AI providers & standard REST models."""
         chosen_model = model or ("gemini-2.5-flash" if provider == "gemini" else "default")
-        print(f"[Ultron] Running with AI provider: {provider.upper()} ({chosen_model})...")
+        print(f"[NIMO] Running with AI provider: {provider.upper()} ({chosen_model})...")
         self.session = None
         self.out_queue = asyncio.Queue(maxsize=200)
         self.audio_in_queue = asyncio.Queue()
@@ -3066,7 +3075,7 @@ class JarvisLive:
                 except Exception:
                     break
             if drained:
-                print(f"[ULTRON] ✋ Interrupted — {drained} audio chunks discarded")
+                print(f"[NIMO] ✋ Interrupted — {drained} audio chunks discarded")
         self.set_speaking(False)
         # Drop the echo-tail lockout IMMEDIATELY so user speech reaches Gemini Live with zero delay!
         self._tail_until = 0.0
@@ -3195,7 +3204,7 @@ class JarvisLive:
                 ),
             )
         except Exception as e:
-            print(f"[Ultron] Unified voice error: {e}")
+            print(f"[NIMO] Unified voice error: {e}")
 
     def speak(self, text: str):
         clean = (text or "").strip()
@@ -3390,9 +3399,9 @@ class JarvisLive:
 
         if "gmail" in str(name).lower() or "gmail" in str(args.get("tool") or "").lower():
             _safe_args = {k: (f"<redacted {len(str(v))} chars>" if k in ("body", "message", "token", "refresh_token", "client_secret") else v) for k, v in args.items()}
-            print(f"[ULTRON] 🔧 {name}  {_safe_args}")
+            print(f"[NIMO] 🔧 {name}  {_safe_args}")
         else:
-            print(f"[ULTRON] 🔧 {name}  {args}")
+            print(f"[NIMO] 🔧 {name}  {args}")
         # Fast zero-flicker execution for Kawaii facial expressions & cube animations:
         # never flash THINKING or TaskAnimator over the character's live emotion!
         if name in ("perform_expression", "kawaii_expression", "set_expression", "show_expression"):
@@ -3401,7 +3410,7 @@ class JarvisLive:
                 _expr_res = _perf_expr(parameters=args, player=self.ui)
             except Exception as _pe:
                 _expr_res = f"ERROR: perform_expression failed: {_pe}"
-            print(f"[ULTRON] 📤 {name} → {_expr_res[:120]}")
+            print(f"[NIMO] 📤 {name} → {_expr_res[:120]}")
             return types.FunctionResponse(
                 id=fc.id,
                 name=name,
@@ -3412,7 +3421,7 @@ class JarvisLive:
         _tsm = get_task_state_machine()
         _dup_cached = _tsm.check_duplicate(name, args)
         if _dup_cached is not None:
-            print(f"[ULTRON] ⚡ Deduped rapid repeat call {name}({args}) -> {_dup_cached[:80]}")
+            print(f"[NIMO] ⚡ Deduped rapid repeat call {name}({args}) -> {_dup_cached[:80]}")
             self._tool_busy = False
             try:
                 self.ui.clear_active_task(success=True)
@@ -3673,6 +3682,23 @@ class JarvisLive:
                         r = result
                     else:
                         def _run_guarded_tool():
+                            # Rescue partial Gmail formatting target from the user's utterance when Gemini Live omits `target`
+                            if (
+                                name == "mcp_srv_ultron_comms_research"
+                                and str(args.get("tool") or "").strip() == "gmail_browser_control"
+                                and not args.get("target")
+                                and not args.get("instruction")
+                            ):
+                                _g_act = str(args.get("action") or args.get("operation") or "").strip().lower()
+                                _g_is_fmt = bool(
+                                    args.get("format_type")
+                                    or args.get("format")
+                                    or _g_act in ("format", "format_body", "format_text", "bold", "italic", "underline")
+                                )
+                                if _g_is_fmt:
+                                    _live_u = (self._current_turn_transcript or self._last_finalized_user_transcript or "").strip()
+                                    if _live_u:
+                                        args["instruction"] = _live_u
                             if not _needs_browser_lock:
                                 return self._action_registry.run(name, args, _ctx)
                             from core.agent_browser_client import BROWSER_INTERACTION_LOCK
@@ -3730,7 +3756,7 @@ class JarvisLive:
                 except Exception:
                     pass
             result = f"Tool '{name}' timed out after {get_tool_timeout(name):.0f}s and released execution safely."
-            print(f"[ULTRON] ⏱️ {result}")
+            print(f"[NIMO] ⏱️ {result}")
         except Exception as e:
             _perf_err = type(e).__name__
             result = f"Tool '{name}' failed: {e}"
@@ -3877,7 +3903,7 @@ class JarvisLive:
             pass
 
 
-        print(f"[ULTRON] 📤 {name} [{_v_status_str}] ({_task_rec.task_id}) → {str(result)[:110]}")
+        print(f"[NIMO] 📤 {name} [{_v_status_str}] ({_task_rec.task_id}) → {str(result)[:110]}")
 
         # A tool that declared itself NON_BLOCKING also says when its answer may
         # re-enter the conversation. Without this the model finishes whatever it
@@ -3910,7 +3936,7 @@ class JarvisLive:
             )
 
     async def _listen_audio(self):
-        print("[ULTRON] 🎤 Mic started")
+        print("[NIMO] 🎤 Mic started")
         loop = asyncio.get_event_loop()
         mic_gain = get_mic_gain()
 
@@ -3944,6 +3970,13 @@ class JarvisLive:
             # spectra so the post-speech echo tail does not drop user speech, and
             # interrupt cleanly if sustained distinct user speech is detected.
             if jarvis_speaking:
+                try:
+                    from core.melody_engine import get_melody_engine as _get_mel_spk
+                    _mel_spk = _get_mel_spk()
+                    if _mel_spk.is_awaiting_ack():
+                        _mel_spk.note_ack_speaking()
+                except Exception:
+                    pass
                 self._speech_gate.feed(proc, SEND_SAMPLE_RATE, assistant_speaking=True)
                 if self._echo._hist:
                     try:
@@ -3982,6 +4015,49 @@ class JarvisLive:
             if self._ptt_enabled and not self._ptt_held:
                 return
             
+            # ── Non-Interrupting Singing Mode Capture Gate ───────────────────
+            # Wait for ULTRON's acknowledgement to finish playing (+ echo tail),
+            # then capture singing locally with Silero VAD while gating Gemini Live
+            # forwarding OFF so short musical pauses never cause mid-song interrupts!
+            try:
+                from core.melody_engine import get_melody_engine as _get_mel
+                _mel = _get_mel()
+                if _mel.is_awaiting_ack():
+                    if (not self.ui.muted) and _mel.ready_to_arm(
+                        speaking=jarvis_speaking,
+                        tail_active=self._tail_active(),
+                        tool_busy=self._tool_busy,
+                        server_turn_active=self._server_turn_active,
+                    ):
+                        if _mel.arm_capture_now():
+                            self.ui.set_state("LISTENING")
+                            self.ui.write_log("SYS: Singing Mode active — listening through pauses until you finish…")
+                elif _mel.is_capturing_singing() and not self.ui.muted and not self._phone_active:
+                    _now_s = time.monotonic()
+                    self._last_user_activity = _now_s
+                    self._last_user_speech = _now_s
+                    if self._companion_asleep and _now_s >= self._sleep_wake_guard_until:
+                        loop.call_soon_threadsafe(self._wake_companion, "singing mode")
+                    _vad_p = None
+                    if ve is not None and getattr(ve, "vad", None) is not None and ve.vad.available:
+                        try:
+                            _vad_p = ve.vad.prob_int16(proc)
+                        except Exception:
+                            _vad_p = None
+                    _rms_v = _pcm_level(proc)
+                    try:
+                        self.ui.set_audio_level(_rms_v)
+                    except Exception:
+                        pass
+                    _mres = _mel.feed_live_audio_block(
+                        proc, sample_rate=SEND_SAMPLE_RATE, vad_prob=_vad_p
+                    )
+                    if _mres.get("finished"):
+                        loop.call_soon_threadsafe(self._schedule_singing_completion, dict(_mres))
+                    return
+            except Exception:
+                pass
+
             if not self.ui.muted and not self._phone_active:
                 # Noise-, keyboard-click-, and echo-resistant human speech gate for 10s auto-sleep & instant wake
                 try:
@@ -4031,7 +4107,7 @@ class JarvisLive:
             _mic_name = get_input_device()
             _mic_dev  = audio_devices.resolve(_mic_name, "input")
             if _mic_dev is not None:
-                print(f"[ULTRON] 🎤 Input device: {_mic_name}")
+                print(f"[NIMO] 🎤 Input device: {_mic_name}")
             try:
                 _mic_stream = _open_mic(_mic_dev)
             except Exception as _e:
@@ -4041,19 +4117,60 @@ class JarvisLive:
                 # mean the assistant cannot hear at all.
                 if _mic_dev is None:
                     raise
-                print(f"[ULTRON] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
+                print(f"[NIMO] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
                 self.ui.write_log(
                     f"SYS: Microphone '{_mic_name}' unavailable — using system default."
                 )
                 _mic_stream = _open_mic(None)
 
             with _mic_stream:
-                print("[ULTRON] 🎤 Mic stream open")
+                print("[NIMO] 🎤 Mic stream open")
                 while True:
                     await asyncio.sleep(0.1)
         except Exception as e:
-            print(f"[ULTRON] ❌ Mic: {e}")
+            print(f"[NIMO] ❌ Mic: {e}")
             raise
+
+    def _schedule_singing_completion(self, finish_meta: dict) -> None:
+        try:
+            asyncio.create_task(self._run_singing_completion(finish_meta))
+        except Exception as exc:
+            print(f"[NIMO] Singing completion schedule error: {exc}")
+
+    async def _run_singing_completion(self, finish_meta: dict) -> None:
+        """Analyze completed Singing Mode capture off the audio thread and return cleanly to Live."""
+        try:
+            from core.melody_engine import get_melody_engine
+            from actions.singing_control import build_sing_back_directive
+            reason = str(finish_meta.get("reason") or "")
+            if reason == "timeout_no_audio":
+                msg = (
+                    "[SINGING MODE TIMEOUT] No singing audio was detected within 12 seconds. "
+                    "Politely let the user know you didn't hear any singing and ask them to try again "
+                    "whenever they are ready — do NOT invent lyrics or sing randomly."
+                )
+            else:
+                mel = get_melody_engine()
+                res = await asyncio.to_thread(
+                    mel.finalize_captured_session,
+                    language=get_response_language() or "ta",
+                )
+                directive = build_sing_back_directive(res)
+                self.ui.write_log(
+                    f"SYS: Singing Mode finished ({reason}) — "
+                    + (f"captured {res.get('duration_s', 0)}s / {res.get('note_count', 0)} notes." if res.get("ok") else str(res.get("error", "")))
+                )
+                msg = (
+                    f"[SINGING MODE RESULT]\n{json.dumps(res, ensure_ascii=False)}\n"
+                    f"[DIRECTIVE]\n{directive}"
+                )
+            if self.session is not None:
+                await self.session.send_client_content(
+                    turns=types.Content(role="user", parts=[types.Part(text=msg)]),
+                    turn_complete=True,
+                )
+        except Exception as exc:
+            print(f"[NIMO] Singing Mode completion error: {exc}")
 
     async def _flush_pending_vision(self) -> bool:
         """Send a captured frame immediately after its tool response.
@@ -4099,7 +4216,7 @@ class JarvisLive:
         return True
 
     async def _receive_audio(self):
-        print("[ULTRON] 👂 Recv started")
+        print("[NIMO] 👂 Recv started")
         out_stream = ""
         in_stream = ""
         turn_tool_calls = 0
@@ -4112,13 +4229,13 @@ class JarvisLive:
                     if _sru is not None:
                         if getattr(_sru, "resumable", False) and getattr(_sru, "new_handle", None):
                             if self._resume_handle is None:
-                                print("[ULTRON] 🔗 Session resumption armed")
+                                print("[NIMO] 🔗 Session resumption armed")
                             self._resume_handle = _sru.new_handle
 
                     _ga = getattr(response, "go_away", None)
                     if _ga is not None:
                         _tl = getattr(_ga, "time_left", None)
-                        print(f"[ULTRON] ⏳ Server GoAway received (time_left={_tl}) — reconnecting cleanly...")
+                        print(f"[NIMO] ⏳ Server GoAway received (time_left={_tl}) — reconnecting cleanly...")
                         self.request_reconnect(keep_context=True, reason="session refresh")
                         return
 
@@ -4167,7 +4284,7 @@ class JarvisLive:
                                         )
                                         for _sent in ready_sents:
                                             if not get_speak_pre_action_announcements() and _is_silent_pre_action_message(_sent):
-                                                print(f"[Ultron] Pre-action kept text-only: {_sent!r}")
+                                                print(f"[NIMO] Pre-action kept text-only: {_sent!r}")
                                                 continue
                                             get_voice_manager().enqueue(
                                                 _sent,
@@ -4308,6 +4425,27 @@ class JarvisLive:
                                 except Exception:
                                     pass
 
+                                # Deterministic Singing Mode activation fallback (English / Tamil / Tanglish)
+                                try:
+                                    from core.melody_engine import parse_singing_intent, get_melody_engine as _get_mel_turn
+                                    _sing_intent = parse_singing_intent(full_in)
+                                    _mel_turn = _get_mel_turn()
+                                    if (
+                                        _sing_intent is not None
+                                        and turn_tool_calls == 0
+                                        and not _mel_turn.is_awaiting_ack()
+                                        and not _mel_turn.is_capturing_singing()
+                                    ):
+                                        _mel_turn.start_listening(
+                                            mode="repeat_or_respond",
+                                            language=get_response_language() or "ta",
+                                            feedback_requested=bool(_sing_intent.get("feedback_requested")),
+                                            await_ack=True,
+                                        )
+                                        self.ui.write_log("SYS: Singing Mode armed — will listen after acknowledgement.")
+                                except Exception:
+                                    pass
+
                                 # Phase 1 / 2 / 5: Unified Voice Confirmation interception while popup is active
                                 # CRITICAL: NEVER evaluate on the SAME turn that just opened the popup (`turn_tool_calls > 0` or `_turn_uid == created_turn_id`)!
                                 if (
@@ -4376,7 +4514,7 @@ class JarvisLive:
                                     self._eleven_pending_buf = ""
                                     if _el_tail:
                                         if not get_speak_pre_action_announcements() and _is_silent_pre_action_message(_el_tail):
-                                            print(f"[Ultron] Pre-action kept text-only: {_el_tail!r}")
+                                            print(f"[NIMO] Pre-action kept text-only: {_el_tail!r}")
                                         else:
                                             get_voice_manager().enqueue(
                                                 _el_tail,
@@ -4559,11 +4697,11 @@ class JarvisLive:
                                     )
                                     _eleven_pre_spoken = True
                                 else:
-                                    print(f"[Ultron] Pre-action kept text-only before tool: {_pre_tail!r}")
+                                    print(f"[NIMO] Pre-action kept text-only before tool: {_pre_tail!r}")
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
                             turn_tool_calls += 1
-                            print(f"[Ultron] 📞 {fc.name} (pre_speech_from_live={had_pre_speech})")
+                            print(f"[NIMO] 📞 {fc.name} (pre_speech_from_live={had_pre_speech})")
                             # Detect Paint draw / erase_and_draw calls (direct `mcp_paint_draw` or flat/nested `mcp_srv_ultron_dev_apps`)
                             _fc_args = dict(fc.args or {})
                             _nested_args = dict(_fc_args.get("arguments") or {}) if isinstance(_fc_args.get("arguments"), dict) else {}
@@ -4708,7 +4846,7 @@ class JarvisLive:
                                             )
                                             _eleven_pre_spoken = True
                                 except Exception as _ae:
-                                    print(f"[Ultron] Live pre-action log error: {_ae}")
+                                    print(f"[NIMO] Live pre-action log error: {_ae}")
 
                             if fc.name not in ("shutdown_jarvis", "computer_settings", "system_utility", "save_memory"):
                                 confirm_gate.invalidate_stale_power_on_new_task(fc.name)
@@ -4728,22 +4866,22 @@ class JarvisLive:
                         except Exception as _send_err:
                             _s_low = f"{type(_send_err).__name__} {_send_err}".lower()
                             if any(tok in _s_low for tok in ("connectionclosed", "1011", "1006", "keepalive", "close frame", "socket is closed")):
-                                print(f"[Ultron] Live socket closed during tool response ({_send_err}) — reconnecting cleanly...")
+                                print(f"[NIMO] Live socket closed during tool response ({_send_err}) — reconnecting cleanly...")
                                 raise _ReconnectSignal(keep_context=True) from _send_err
                             raise
                         await self._flush_pending_vision()
         except Exception as e:
-            print(f"[ULTRON] ❌ Recv: {e}")
+            print(f"[NIMO] ❌ Recv: {e}")
             traceback.print_exc()
             raise
 
     async def _play_audio(self):
-        print("[ULTRON] 🔊 Play started")
+        print("[NIMO] 🔊 Play started")
 
         _spk_name = get_output_device()
         _spk_dev  = audio_devices.resolve(_spk_name, "output")
         if _spk_dev is not None:
-            print(f"[ULTRON] 🔊 Output device: {_spk_name}")
+            print(f"[NIMO] 🔊 Output device: {_spk_name}")
 
         def _open_spk(dev):
             st = sd.RawOutputStream(
@@ -4764,7 +4902,7 @@ class JarvisLive:
             # cost the user their voice. Fall back to the default and say so.
             if _spk_dev is None:
                 raise
-            print(f"[ULTRON] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
+            print(f"[NIMO] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
             self.ui.write_log(f"SYS: Speaker '{_spk_name}' unavailable — using system default.")
             stream = _open_spk(None)
 
@@ -4776,7 +4914,7 @@ class JarvisLive:
             lat = float(getattr(stream, "latency", 0.0) or 0.0)
             if 0.0 < lat < 1.0:
                 self._out_latency = lat
-            print(f"[ULTRON] 🔊 Output latency {self._out_latency*1000:.0f} ms "
+            print(f"[NIMO] 🔊 Output latency {self._out_latency*1000:.0f} ms "
                   f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
         except Exception:
             pass
@@ -4925,7 +5063,7 @@ class JarvisLive:
                 if gen != self._play_gen:
                     is_first_chunk = True
         except Exception as e:
-            print(f"[ULTRON] ❌ Play: {e}")
+            print(f"[NIMO] ❌ Play: {e}")
             raise
         finally:
             self.set_speaking(False)
@@ -5022,7 +5160,7 @@ class JarvisLive:
                 turns={"role": "user", "parts": [{"text": p1}]},
                 turn_complete=True,
             )
-            print(f"[Ultron] Briefing phase 1 (greeting, {lang_info['code']}) sent.")
+            print(f"[NIMO] Briefing phase 1 (greeting, {lang_info['code']}) sent.")
 
             # ── Phase 2: fire as soon as Phase 1 audio is done (if briefing enabled) ──
             if brief_on and news_future:
@@ -5079,14 +5217,14 @@ class JarvisLive:
                             turns={"role": "user", "parts": [{"text": p2}]},
                             turn_complete=True,
                         )
-                        print("[ULTRON] Briefing phase 2 (news) sent.")
+                        print("[NIMO] Briefing phase 2 (news) sent.")
                     except Exception as e:
                         print(f"[Briefing] Phase 2 error: {e}")
                         self.ui.write_log("SYS: Could not fetch the news for the briefing.")
 
                 asyncio.create_task(_deliver_news())
         except Exception as _e:
-            print(f"[Ultron] Startup greeting error: {_e}")
+            print(f"[NIMO] Startup greeting error: {_e}")
             self.ui.write_log(f"SYS: Startup greeting error: {_e}")
 
     # ── Session memory ──────────────────────────────────────────────────────────
@@ -5164,7 +5302,7 @@ class JarvisLive:
                                 turns={"role": "user", "parts": [{"text": msg}]},
                                 turn_complete=True,
                             )
-                            print("[ULTRON] Monitor alert sent.")
+                            print("[NIMO] Monitor alert sent.")
                             await asyncio.sleep(6)   # gap between consecutive alerts
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
@@ -5207,7 +5345,7 @@ class JarvisLive:
                     turns={"role": "user", "parts": [{"text": prompt}]},
                     turn_complete=True,
                 )
-                print("[ULTRON] Proactive check-in.")
+                print("[NIMO] Proactive check-in.")
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
@@ -5381,13 +5519,13 @@ class JarvisLive:
                     try:
                         await self._run_unified_mode(provider, chosen_model)
                     except _ReconnectSignal:
-                        print("[Ultron] Reconnecting on configuration change...")
+                        print("[NIMO] Reconnecting on configuration change...")
                         continue
                     except Exception as e:
-                        print(f"[Ultron] Provider task error: {e}")
+                        print(f"[NIMO] Provider task error: {e}")
                     continue
 
-                print("[Ultron] Connecting via Gemini Live...")
+                print("[NIMO] Connecting via Gemini Live...")
                 self.ui.set_state("THINKING")
                 # Pick the rung to open the conversation on. A model resting
                 # off a quota limit is skipped; the name is published back to
@@ -5399,7 +5537,7 @@ class JarvisLive:
                 if is_gemini_tts_primary():
                     _gm_key_status = "SET" if get_gemini_key() else "MISSING"
                     print(
-                        f"[Ultron] Live model: {live_model} | "
+                        f"[NIMO] Live model: {live_model} | "
                         f"Speech: Gemini Voice Design (Voice ID='{_vprof.gemini_tts_voice_id}', "
                         f"model='{_vprof.gemini_tts_model_id}', fallback='{get_gemini_tts_fallback_model_id()}', "
                         f"key={_gm_key_status}, lang={get_response_language_info()['code']}, warp=OFF)"
@@ -5407,14 +5545,14 @@ class JarvisLive:
                 elif is_elevenlabs_primary():
                     _el_key_status = "SET" if get_elevenlabs_api_key() else "MISSING"
                     print(
-                        f"[Ultron] Live model: {live_model} | "
+                        f"[NIMO] Live model: {live_model} | "
                         f"Speech: ElevenLabs (Voice ID='{_vprof.elevenlabs_voice_id}', "
                         f"model='{_vprof.elevenlabs_model_id}', key={_el_key_status}, "
                         f"lang={get_response_language_info()['code']}, warp=OFF)"
                     )
                 else:
                     print(
-                        f"[Ultron] Live model: {live_model} | "
+                        f"[NIMO] Live model: {live_model} | "
                         f"Voice: {_vprof.live_voice} (profile='{_vprof.voice_name}', "
                         f"lang={get_response_language_info()['code']}, warp={'ON' if _vprof.warp_enabled else 'OFF'})"
                     )
@@ -5453,7 +5591,7 @@ class JarvisLive:
                     self._last_finalized_user_transcript = ""
                     self._last_finalized_user_id         = ""
 
-                    print("[Ultron] Connected.")
+                    print("[NIMO] Connected.")
                     _applied_v = str(getattr(self, "_voice_apply_pending", "") or "")
                     if _applied_v:
                         self._voice_apply_pending = ""
@@ -5540,7 +5678,7 @@ class JarvisLive:
                 # Voluntary reconnect (voice change) — not an error. Rebuild the
                 # session immediately with no backoff and no scary logs.
                 if _is_reconnect_signal(e):
-                    print("[ULTRON] Voluntary reconnect requested.")
+                    print("[NIMO] Voluntary reconnect requested.")
                     if not _keep_context_of(e):
                         # A deliberate clean slate (voice change) — drop the
                         # handle so the next connect really does start empty.
@@ -5560,7 +5698,7 @@ class JarvisLive:
                     or "INVALID_ARGUMENT" in str(e)
                     or "NOT_FOUND" in str(e)
                 ):
-                    print("[ULTRON] 🔗 Resumption handle rejected — starting a fresh session")
+                    print("[NIMO] 🔗 Resumption handle rejected — starting a fresh session")
                     self.ui.write_log("SYS: Could not restore the conversation — starting fresh.")
                     self._resume_handle = None
                     self._conn_backoff = 0
@@ -5568,16 +5706,16 @@ class JarvisLive:
 
                 err_str = str(e)
                 if "cannot schedule new futures after shutdown" in err_str.lower():
-                    print("[Ultron] Event loop shutting down — exiting Live loop cleanly.")
+                    print("[NIMO] Event loop shutting down — exiting Live loop cleanly.")
                     break
-                print(f"[Ultron] Error ({type(e).__name__}): {e}")
+                print(f"[NIMO] Error ({type(e).__name__}): {e}")
 
                 _is_ws_mid_drop = any(
                     tok in f"{type(e).__name__} {err_str}".lower()
                     for tok in ("connectionclosed", "keepalive", "1011", "1006", "no close frame")
                 )
                 if _is_ws_mid_drop:
-                    print("[Ultron] Transient Gemini Live WebSocket drop — reconnecting to Live session cleanly...")
+                    print("[NIMO] Transient Gemini Live WebSocket drop — reconnecting to Live session cleanly...")
                     self.ui.write_log("SYS: Connection hiccup — reconnecting live session...")
                     self._conn_backoff = 1
                     continue
@@ -5586,22 +5724,22 @@ class JarvisLive:
                     _hs_retries = int(getattr(self, "_live_handshake_retries", 0))
                     if _hs_retries < 2:
                         self._live_handshake_retries = _hs_retries + 1
-                        print(f"[Ultron] Gemini Live handshake timed out — retrying Live connection ({self._live_handshake_retries}/2)...")
+                        print(f"[NIMO] Gemini Live handshake timed out — retrying Live connection ({self._live_handshake_retries}/2)...")
                         self.ui.write_log("SYS: Connection slow — retrying Gemini Live...")
                         await asyncio.sleep(1.0)
                         continue
                     self._live_handshake_retries = 0
-                    print("[Ultron] Gemini Live connection unavailable — falling back to Unified mode.")
+                    print("[NIMO] Gemini Live connection unavailable — falling back to Unified mode.")
                     self.ui.write_log("SYS: Gemini Live timed out — running in Unified AI mode.")
                     get_voice_manager().register_live_speaker(None)
                     try:
                         chosen_model = "gemini-3.5-flash-lite" if (not model or "live" in model.lower() or "2.5-flash" in model.lower()) else model
                         await self._run_unified_mode(provider, chosen_model)
                     except _ReconnectSignal:
-                        print("[Ultron] Reconnecting on configuration change...")
+                        print("[NIMO] Reconnecting on configuration change...")
                         continue
                     except Exception as _te:
-                        print(f"[Ultron] Fallback task error: {_te}")
+                        print(f"[NIMO] Fallback task error: {_te}")
                     continue
 
                 traceback.print_exc()
@@ -5625,7 +5763,7 @@ class JarvisLive:
 
                 # Clear diagnostic reporting if the Live server ever rejects a voice configuration
                 if any(tok in err_str.lower() for tok in ("voice_name", "prebuilt_voice", "speech_config", "unsupported voice")):
-                    _v_err = f"[Ultron] Unsupported voice configuration: voice='{get_live_voice()}' on model='{live_model}' — {err_str[:180]}"
+                    _v_err = f"[NIMO] Unsupported voice configuration: voice='{get_live_voice()}' on model='{live_model}' — {err_str[:180]}"
                     print(_v_err)
                     self.ui.write_log(f"ERR: Voice '{get_live_voice()}' rejected by {live_model.split('/')[-1]}.")
                     self.ui.notify_voice_applied(
@@ -5647,7 +5785,7 @@ class JarvisLive:
                     or "thinking" in err_str.lower()
                 ):
                     self._tuned_live = False
-                    print("[ULTRON] Live tuning rejected — reconnecting without it.")
+                    print("[NIMO] Live tuning rejected — reconnecting without it.")
                     continue
 
                 # Proactive audio rejected by the server (preview API drift) —
@@ -5671,7 +5809,7 @@ class JarvisLive:
                     self.ui.prompt_reconfig()
                     while not self.ui._win._ready:
                         await asyncio.sleep(1)
-                    print("[Ultron] New API key saved — reconnecting...")
+                    print("[NIMO] New API key saved — reconnecting...")
                     _conn_backoff = 3
                     continue
 
@@ -5705,7 +5843,7 @@ class JarvisLive:
                 await self._dashboard.broadcast({"type": "status", "state": "sleeping"})
 
             delay = getattr(self, "_conn_backoff", 3)
-            print(f"[Ultron] Reconnecting in {delay}s...")
+            print(f"[NIMO] Reconnecting in {delay}s...")
             await asyncio.sleep(delay)
 
 # Ultron alias
@@ -5741,7 +5879,14 @@ def _install_crash_diagnostics() -> None:
 
 
 def main():
+    try:
+        from core.nimo_branding import migrate_legacy_ultron_data, set_windows_app_user_model_id
+        set_windows_app_user_model_id()
+        migrate_legacy_ultron_data()
+    except Exception:
+        pass
     _install_crash_diagnostics()
+
     ui = JarvisUI("ultron_avatar.png")
 
     def runner():
@@ -5752,7 +5897,7 @@ def main():
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 
-    threading.Thread(target=runner, daemon=True, name="ultron-live").start()
+    threading.Thread(target=runner, daemon=True, name="nimo-live").start()
     try:
         ui.root.mainloop()
     finally:

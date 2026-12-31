@@ -746,7 +746,8 @@ class MCPManager:
                     # Auto-alias Paint sub-actions if Gemini Live passes action as tool name (e.g. tool='fill_color')
                     _PAINT_SUBACTIONS = {
                         "fill_color", "set_color", "change_color", "invert_colors",
-                        "brush_size", "select_tool", "erase", "undo", "redo",
+                        "brush_size", "select_tool", "erase", "erase_object", "erase_and_draw",
+                        "remove_object", "delete_object", "undo", "redo",
                         "clear", "new_canvas", "save", "save_as", "save_and_close", "close_without_saving",
                     }
                     if server_id_val == "ultron_dev_apps" and tname in _PAINT_SUBACTIONS:

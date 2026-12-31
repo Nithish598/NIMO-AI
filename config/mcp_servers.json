@@ -3,7 +3,7 @@
   "servers": [
     {
       "id": "ultron_workspace",
-      "name": "ULTRON Workspace MCP (Filesystem, Git, SQLite, Shell, Web Research)",
+      "name": "NIMO Workspace MCP (Filesystem, Git, SQLite, Shell, Web Research)",
       "transport": "stdio",
       "command": ["${PYTHON}", "core/mcp_servers/ultron_workspace_mcp.py"],
       "cwd": "${ULTRON_ROOT}",
@@ -16,7 +16,7 @@
     },
     {
       "id": "ultron_desktop",
-      "name": "ULTRON Desktop MCP (Windows 11 OpenSky UIA, ChangeGate, SendInput)",
+      "name": "NIMO Desktop MCP (Windows 11 OpenSky UIA, ChangeGate, SendInput)",
       "transport": "stdio",
       "command": ["${PYTHON}", "core/mcp_servers/ultron_desktop_mcp.py"],
       "cwd": "${ULTRON_ROOT}",
@@ -29,7 +29,7 @@
     },
     {
       "id": "ultron_windows_system",
-      "name": "ULTRON Windows 11 System, Store, App Readiness & Local Media MCP",
+      "name": "NIMO Windows 11 System, Store, App Readiness & Local Media MCP",
       "transport": "stdio",
       "command": ["${PYTHON}", "core/mcp_servers/ultron_windows_mcp.py"],
       "cwd": "${ULTRON_ROOT}",
@@ -42,7 +42,7 @@
     },
     {
       "id": "ultron_dev_apps",
-      "name": "ULTRON Apps & Dev MCP (VS Code, Antigravity, Chrome Profiles, YouTube, AI Apps, Adobe/Blender, Paint, WhatsApp, Chess)",
+      "name": "NIMO Apps & Dev MCP (VS Code, Antigravity, Chrome Profiles, YouTube, AI Apps, Adobe/Blender, Paint, WhatsApp, Chess)",
       "transport": "stdio",
       "command": ["${PYTHON}", "core/mcp_servers/ultron_apps_mcp.py"],
       "cwd": "${ULTRON_ROOT}",
@@ -55,7 +55,7 @@
     },
     {
       "id": "ultron_comms_research",
-      "name": "ULTRON Gmail, Outlook, Microsoft Office, SEO & Google Services MCP",
+      "name": "NIMO Gmail, Outlook, Microsoft Office, SEO & Google Services MCP",
       "transport": "stdio",
       "command": ["${PYTHON}", "core/mcp_servers/ultron_comms_mcp.py"],
       "cwd": "${ULTRON_ROOT}",

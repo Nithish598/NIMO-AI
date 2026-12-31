@@ -44,7 +44,7 @@ def parse_camera_tracking_command(text: str) -> Optional[dict[str, str]]:
         mode = "hand"
     elif re.search(r"\b(?:face\s+tracking|face\s+camera|face\s+cursor|head\s+tracking)\b", norm):
         mode = "face"
-    elif re.search(r"\b(?:eye\s+tracking|eye\s+camera|eye\s+cursor|gaze\s+tracking|iris\s+tracking)\b", norm):
+    elif re.search(r"\b(?:eye\s+tracking|eye\s+camera|eye\s+cursor|eye\s+corners?|gaze\s+tracking|iris\s+tracking)\b", norm):
         mode = "eye"
 
     if mode is None:
@@ -53,6 +53,8 @@ def parse_camera_tracking_command(text: str) -> Optional[dict[str, str]]:
     # Action verb detection (English + common Tamil/Tanglish verbs)
     if re.search(r"\b(?:reset\s+calibration|reset\s+workspace|clear\s+calibration)\b", norm):
         return {"action": "reset_calibration", "mode": mode}
+    if re.search(r"\b(?:refine(?:\s+eye)?\s+corners?|corner\s+refinement|refine\s+calibration)\b", norm):
+        return {"action": "refine", "mode": mode}
     if re.search(r"\b(?:recalibrate|calibrate|calibration)\b", norm):
         return {"action": "recalibrate", "mode": mode}
     if re.search(r"\b(?:pause|freeze|hold|niruthu)\b", norm):
@@ -73,12 +75,22 @@ def _format_status(mgr) -> str:
     active = mgr.active_mode()
     if not active:
         return "All tracking cameras are currently stopped (camera hardware released)."
+    extra = ""
+    if active == "eye":
+        extra = (
+            f" | gaze={t.get('gaze_fps', 0):.1f} FPS"
+            f" | display={t.get('display_resolution', '')}@{int(round(float(t.get('display_dpi_scale', 1.0))*100))}%"
+            f" | cal={t.get('calibration_quality') or t.get('calibration_status')}"
+            + (" [RECAL RECOMMENDED]" if t.get("needs_recalibration") else "")
+        )
     return (
         f"[{active.upper()} TRACKING] status={'PAUSED' if t.get('paused') else 'ACTIVE'} | "
         f"capture={t.get('capture_fps', 0):.1f} FPS | infer={t.get('inference_fps', 0):.1f} FPS | "
-        f"render={t.get('render_fps', 0):.1f} FPS | latency={t.get('latency_ms', 0):.1f} ms | "
-        f"conf={t.get('confidence', 0):.2f} | cursor={t.get('screen_xy')} | "
+        f"cursor={t.get('cursor_fps', 0):.1f} FPS | render={t.get('render_fps', 0):.1f} FPS | "
+        f"latency={t.get('latency_ms', 0):.1f} ms | dropped={t.get('dropped_frames', 0)} | "
+        f"conf={t.get('confidence', 0):.2f} | pos={t.get('screen_xy')} | "
         f"deadzone={t.get('deadzone_status')} | dwell={t.get('dwell_status')} ({int(t.get('dwell_progress', 0)*100)}%)"
+        + extra
     )
 
 
@@ -125,8 +137,9 @@ def camera_tracking(parameters: dict, player=None, **kwargs) -> str:
                 "for 0.5 seconds to calibrate — blink both eyes once briefly to go to the desktop."
             )
         return (
-            "Iris eye tracking camera opened independently. If no calibration is saved, follow the "
-            "fullscreen 16-point dots with your eyes while keeping your head still (say 'Recalibrate eye tracking' anytime). "
+            "Iris eye tracking camera opened independently. If calibration is missing or your display changed, "
+            "follow the guided 9-point dots with your eyes while keeping your head still "
+            "(say 'Recalibrate eye tracking' or 'Refine eye corners' anytime). "
             "Hold gaze 0.75s to click (auto double-click on Desktop apps), or blink both eyes briefly to go to Desktop."
         )
 
@@ -147,6 +160,10 @@ def camera_tracking(parameters: dict, player=None, **kwargs) -> str:
 
     if action == "resume":
         res = mgr.resume_mode(None if mode == "all" else mode)
+        return str(res.get("message"))
+
+    if action in ("refine", "refine_corners"):
+        res = mgr.refine_eye_calibration()
         return str(res.get("message"))
 
     if action in ("recalibrate", "calibrate"):
@@ -174,9 +191,9 @@ TOOL = {
     "name": "camera_tracking",
     "description": (
         "Strictly independent webcam cursor tracking modes for ULTRON: Hand Tracking ('hand', 0.5s dwell + precision cursor), "
-        "Face Tracking ('face', calibrated head movement), and Eye Tracking ('eye', iris gaze + 5-pt calibration + blink-safe dwell). "
+        "Face Tracking ('face', calibrated head movement), and Eye Tracking ('eye', 3D head-compensated binocular iris gaze + 9-pt adaptive calibration + optional 4-pt corner refinement + blink-safe dwell). "
         "Only ONE mode runs at a time; opening a mode safely closes any other mode. "
-        "Actions: open, close, pause, resume, recalibrate, stop_all, status."
+        "Actions: open, close, pause, resume, recalibrate, refine, stop_all, status."
     ),
     "parameters": {
         "type": "OBJECT",

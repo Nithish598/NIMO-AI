@@ -1,5 +1,5 @@
 """
-dashboard/server.py — ULTRON Local Encrypted Remote Dashboard.
+dashboard/server.py — NIMO Local Encrypted Remote Dashboard.
 Developed and maintained by Nithish (https://github.com/Nithish598/astra).
 
 Plain HTTP on port 8000 (no SSL warnings, no firewall issues).
@@ -600,6 +600,7 @@ class DashboardServer:
 
         # serve avatar image for mobile UI (original ULTRON Kawaii character)
         @app.get("/avatar.png")
+        @app.get("/static/nimo_avatar.png")
         @app.get("/static/ultron_avatar.png")
         async def serve_avatar():
             for candidate in [
@@ -782,7 +783,7 @@ class DashboardServer:
   h2{color:#f87171;margin-bottom:12px}p{color:#5e6a7e;font-size:14px}
 </style></head>
 <body><div><h2>Link Expired</h2>
-<p>Press <strong style="color:#dde3ed">Remote Control</strong> in Ultron to get a new QR code.</p>
+<p>Press <strong style="color:#dde3ed">Remote Control</strong> in NIMO to get a new QR code.</p>
 </div></body></html>""")
 
             del self._pending_keys[key]
@@ -802,7 +803,7 @@ class DashboardServer:
             return HTMLResponse(f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <meta name="author" content="Nithish">
-<title>ULTRON Uplink — Developed by Nithish</title>
+<title>NIMO Uplink — Your Intelligent AI Companion</title>
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
@@ -835,7 +836,7 @@ class DashboardServer:
 </style></head>
 <body>
 <div class="core"><div class="eye"></div></div>
-<h1>ULTRON PRIME</h1>
+<h1>NIMO (நிமோ)</h1>
 <p>SYNCHRONIZING NEURAL UPLINK…</p>
 <script>
   sessionStorage.setItem('ultron_token','{tok}');
@@ -1083,9 +1084,9 @@ class DashboardServer:
                 part = gtypes.Part.from_bytes(data=compressed_bytes, mime_type="image/jpeg")
                 analysis = gemini.text(
                     [
-                        f"You are Ultron. The Boss has captured a physical object or scene with his phone camera. "
+                        f"You are NIMO (நிமோ), Your Intelligent AI Companion. The Boss has captured a physical object or scene with his phone camera. "
                         f"Directive: {prompt}\n"
-                        f"Provide a razor-sharp, insightful, and cinematic tactical observation. Speak in James Spader Ultron persona.",
+                        f"Provide a clear, insightful, friendly observation grounded strictly in what is visible.",
                         part,
                     ],
                     tier=gemini.SMART,

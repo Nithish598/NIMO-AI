@@ -1,5 +1,5 @@
 """
-ULTRON — Dependency auto-installer.
+NIMO (நிமோ) — Dependency auto-installer.
 Maintained by Nithish (https://github.com/Nithish598/astra).
 
 Called automatically on first launch and after engine reconfiguration.
