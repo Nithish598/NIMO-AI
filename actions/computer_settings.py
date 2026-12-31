@@ -60,6 +60,14 @@ def _get_macos_wifi_interface() -> str:
 
 def volume_up(delta: int = 10):
     if _OS == "Windows":
+        try:
+            from core.windows_audio_control import change_volume_relative
+            d = max(1, min(100, abs(int(delta))))
+            res = change_volume_relative(d, flow="output")
+            if isinstance(res, dict) and res.get("ok"):
+                return res
+        except Exception:
+            pass
         steps = max(1, min(50, round(abs(int(delta)) / 2)))
         for _ in range(steps):
             pyautogui.press("volumeup")
@@ -74,6 +82,14 @@ def volume_up(delta: int = 10):
 
 def volume_down(delta: int = 10):
     if _OS == "Windows":
+        try:
+            from core.windows_audio_control import change_volume_relative
+            d = max(1, min(100, abs(int(delta))))
+            res = change_volume_relative(-d, flow="output")
+            if isinstance(res, dict) and res.get("ok"):
+                return res
+        except Exception:
+            pass
         steps = max(1, min(50, round(abs(int(delta)) / 2)))
         for _ in range(steps):
             pyautogui.press("volumedown")
@@ -554,7 +570,34 @@ def take_screenshot():
 
 def lock_screen():
     if _OS == "Windows":
-        pyautogui.hotkey("win", "l")
+        import ctypes
+        ok = False
+        err_msg = ""
+        try:
+            _u32 = ctypes.WinDLL("user32", use_last_error=True)
+            res = int(_u32.LockWorkStation())
+            ok = bool(res != 0)
+            if not ok:
+                err_code = int(ctypes.get_last_error())
+                err_msg = f"LockWorkStation returned 0 (last_error={err_code})"
+        except Exception as e:
+            err_msg = str(e)
+        if not ok:
+            try:
+                proc = subprocess.run(
+                    ["rundll32.exe", "user32.dll,LockWorkStation"],
+                    capture_output=True,
+                    timeout=5,
+                    **_WIN_HIDE,
+                )
+                ok = proc.returncode == 0
+                if not ok and not err_msg:
+                    err_msg = f"rundll32 exited with code {proc.returncode}"
+            except Exception as e2:
+                err_msg = f"{err_msg} | fallback: {e2}" if err_msg else str(e2)
+        if ok:
+            return {"ok": True, "message": "Screen locked."}
+        return {"ok": False, "error": f"Could not lock Windows screen: {err_msg or 'unknown error'}"}
     elif _OS == "Darwin":
         subprocess.run(["pmset", "displaysleepnow"], capture_output=True)
     else:
@@ -670,6 +713,26 @@ def night_light_off():
         from core.windows_system_control import set_night_light_state
         return set_night_light_state(False)
 
+def night_light_status():
+    if _OS == "Windows":
+        from core.windows_system_control import get_night_light_status
+        return get_night_light_status()
+
+def battery_saver_on():
+    if _OS == "Windows":
+        from core.windows_system_control import set_battery_saver_state
+        return set_battery_saver_state(True)
+
+def battery_saver_off():
+    if _OS == "Windows":
+        from core.windows_system_control import set_battery_saver_state
+        return set_battery_saver_state(False)
+
+def battery_saver_status():
+    if _OS == "Windows":
+        from core.windows_system_control import get_battery_saver_status
+        return get_battery_saver_status()
+
 def toggle_wifi():
     if _OS == "Windows":
         from core.windows_system_control import get_wifi_status, set_wifi_state
@@ -779,6 +842,15 @@ ACTION_MAP: dict[str, callable] = {
     "light_mode":          light_mode,
     "night_light_on":      night_light_on,
     "night_light_off":     night_light_off,
+    "night_light_status":  night_light_status,
+    "night_light_get":     night_light_status,
+    "battery_saver_on":    battery_saver_on,
+    "battery_saver_off":   battery_saver_off,
+    "battery_saver_status": battery_saver_status,
+    "battery_saver_get":   battery_saver_status,
+    "energy_saver_on":     battery_saver_on,
+    "energy_saver_off":    battery_saver_off,
+    "energy_saver_status": battery_saver_status,
     "wifi_on":             wifi_on,
     "wifi_off":            wifi_off,
     "bluetooth_on":        bluetooth_on,
@@ -861,6 +933,13 @@ _ALIASES = {
     "mobile_hotspot_on": ("turn on mobile hotspot", "enable mobile hotspot", "mobile hotspot on", "hotspot on", "hotspot on pannu"),
     "mobile_hotspot_off": ("turn off mobile hotspot", "disable mobile hotspot", "mobile hotspot off", "hotspot off", "hotspot off pannu"),
     "mobile_hotspot_status": ("mobile hotspot status", "hotspot status", "is hotspot on"),
+    "night_light_on": ("turn on night light", "enable night light", "night light on", "night light on pannu", "nightlight on"),
+    "night_light_off": ("turn off night light", "disable night light", "night light off", "night light off pannu", "nightlight off"),
+    "night_light_status": ("night light status", "is night light on", "is night light off"),
+    "battery_saver_on": ("turn on battery saver", "enable battery saver", "battery saver on", "battery saver on pannu", "turn on energy saver", "enable energy saver", "energy saver on"),
+    "battery_saver_off": ("turn off battery saver", "disable battery saver", "battery saver off", "battery saver off pannu", "turn off energy saver", "disable energy saver", "energy saver off"),
+    "battery_saver_status": ("battery saver status", "is battery saver on", "is battery saver off", "energy saver status"),
+    "close_settings": ("close settings", "close windows settings", "settings close pannu"),
     "brightness_up":   ("brighter", "raise brightness", "increase brightness"),
     "brightness_down": ("dimmer", "dim", "lower brightness", "decrease brightness"),
     "close_window":    ("close this", "close it"),
@@ -1159,6 +1238,10 @@ def computer_settings(
         push_undo("dark mode toggled",
                   lambda: (dark_mode(), "Theme switched back.")[1])
 
+    if isinstance(_out_ret, dict):
+        if _out_ret.get("ok"):
+            return str(_out_ret.get("message") or f"Done: {action}.")
+        return f"Action failed ({action}): {_out_ret.get('error') or _out_ret.get('message') or 'operation did not succeed.'}"
     if isinstance(_out_ret, str) and _out_ret.strip():
         return _out_ret.strip()
     return f"Done: {action}."
@@ -1185,8 +1268,13 @@ TOOL = {
                 "type": "STRING",
                 "description": (
                     "The exact action. Prefer this over `description` — pick one of: "
-                    "volume_up | volume_down | volume_set | mute | unmute | "
+                    "volume_up (increase relatively, default +10) | volume_down (decrease relatively, default -10) | "
+                    "volume_set (ALWAYS use with value='0'-'100' when user names an exact level like 'set volume to 50' / '50 la vai' / '50 ku vei' — NEVER use volume_up/down for an exact number!) | "
+                    "mute | unmute | "
                     "mobile_hotspot_on | mobile_hotspot_off | mobile_hotspot_status | "
+                    "night_light_on | night_light_off | night_light_status | "
+                    "battery_saver_on | battery_saver_off | battery_saver_status | "
+                    "close_settings | minimize_settings | maximize_settings | "
                     "wifi_on | wifi_off | bluetooth_on | bluetooth_off | airplane_mode_on | airplane_mode_off | "
                     "brightness_up | brightness_down | brightness_set | display_scale_set | sleep_display | "
                     "pause_video | close_app | close_window | full_screen | "
@@ -1211,7 +1299,7 @@ TOOL = {
             },
             "value": {
                 "type": "STRING",
-                "description": "Optional value: volume level 0-100, text to type, key name, etc."
+                "description": "Optional value: exact volume level 0-100 for volume_set, step delta (e.g. '10', '20') for volume_up/volume_down, text to type, key name, etc."
             }
         },
         "required": []

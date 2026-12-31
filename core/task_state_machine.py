@@ -28,6 +28,8 @@ class TaskState(str, Enum):
     UNDERSTANDING = "UNDERSTANDING"
     OBSERVING = "OBSERVING"
     TARGET_IDENTIFICATION = "TARGET_IDENTIFICATION"
+    IDENTIFYING_TARGET = "IDENTIFYING_TARGET"
+    FOCUSING = "FOCUSING"
     EXECUTING = "EXECUTING"
     VERIFYING = "VERIFYING"
     COMPLETED = "COMPLETED"
@@ -77,6 +79,7 @@ _IDEMPOTENT_DEDUPE_PAIRS: set[tuple[str, str]] = {
 # Safe execution timeouts per tool class (prevents infinite hanging futures!)
 _TOOL_TIMEOUTS_S: dict[str, float] = {
     "notepad_control": 18.0,
+    "universal_text_control": 25.0,
     "computer_settings": 18.0,
     "computer_control": 20.0,
     "autonomous_computer_use": 22.0,
@@ -91,6 +94,7 @@ _TOOL_TIMEOUTS_S: dict[str, float] = {
     "mcp_srv_ultron_workspace": 45.0,
     "mcp_srv_ultron_comms_research": 35.0,
     "autonomous_task": 90.0,
+    "autonomous_browser": 75.0,
 }
 
 

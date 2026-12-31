@@ -66,11 +66,11 @@ from PyQt6.QtWidgets import (
 
 GLASS_THEMES: dict[str, dict[str, str]] = {
     "dark": {
-        "bg_top": "#C40D1330",       # rgba(13, 19, 48, ~0.77)
-        "bg_mid": "#BA13163B",       # rgba(19, 22, 59, ~0.73)
-        "bg_bot": "#CC18123F",       # rgba(24, 18, 63, ~0.80)
-        "bar_top": "#C60E1436",      # translucent deep indigo chat bar
-        "bar_bot": "#D416123E",
+        "bg_top": "#FA0A0F28",       # matches pre-QOpenGLWindow dark navy composite (#0D1330 over #050817)
+        "bg_mid": "#FA0E1231",
+        "bg_bot": "#FC120E34",
+        "bar_top": "#F60B102C",
+        "bar_bot": "#FA110D32",
         "border_l": "#38BDF8",       # neon cyan-blue
         "border_m": "#8B5CF6",       # electric violet
         "border_r": "#E879F9",       # neon orchid-pink
@@ -92,11 +92,11 @@ GLASS_THEMES: dict[str, dict[str, str]] = {
         "is_light": "0",
     },
     "light": {
-        "bg_top": "#DCF4F7FF",       # frosted pearl-white translucent glass
-        "bg_mid": "#D8EEF2FF",
-        "bg_bot": "#E0F2EBFF",
-        "bar_top": "#DFF6F8FF",
-        "bar_bot": "#E4F1ECFF",
+        "bg_top": "#F6F4F7FF",       # crisp frosted pearl-white (blocks background hearts behind text)
+        "bg_mid": "#F4EEF2FF",
+        "bg_bot": "#F6F2EBFF",
+        "bar_top": "#F4F6F8FF",
+        "bar_bot": "#F6F1ECFF",
         "border_l": "#0284C7",
         "border_m": "#7C3AED",
         "border_r": "#DB2777",
@@ -1163,7 +1163,7 @@ class _MessageRowWidget(QWidget):
         self._theme = theme
         self._badge: Optional[_MsgAvatarBadge] = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(4, 6, 4, 6)
@@ -1235,8 +1235,33 @@ class _MessageRowWidget(QWidget):
 
         self.set_theme(theme)
 
-    def set_text(self, text: str) -> None:
+    def set_text(self, text: str) -> bool:
+        prev = self._body_lbl.text()
+        if prev == text:
+            return False
+        prev_min = self._body_lbl.minimumHeight()
+        if len(text) < len(prev):
+            self._body_lbl.setMinimumHeight(0)
+            prev_min = 0
         self._body_lbl.setText(text)
+        w = self._body_lbl.width()
+        height_changed = False
+        if w > 40 and self._body_lbl.hasHeightForWidth():
+            needed_h = self._body_lbl.heightForWidth(w)
+            if needed_h > 0 and needed_h != prev_min:
+                self._body_lbl.setMinimumHeight(needed_h)
+                self._body_lbl.updateGeometry()
+                self.updateGeometry()
+                height_changed = True
+        self._body_lbl.update()
+        return height_changed
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        w = self._body_lbl.width()
+        if w > 40 and self._body_lbl.hasHeightForWidth():
+            needed_h = self._body_lbl.heightForWidth(w)
+            self._body_lbl.setMinimumHeight(max(0, needed_h))
 
     def get_text(self) -> str:
         return self._body_lbl.text()
@@ -1269,6 +1294,8 @@ class GlassActivityLogPanel(QWidget):
         self._live_rows: dict[str, _MessageRowWidget] = {}
         self._max_rows = 160
         self._user_scrolled_up = False
+        self._auto_scrolling = False
+        self._last_scroll_max = 0
         self._unread_new = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
@@ -1308,11 +1335,13 @@ class GlassActivityLogPanel(QWidget):
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._scroll.viewport().setStyleSheet("background: transparent;")
 
         self._list_host = QWidget()
-        self._list_host.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._list_host.setAutoFillBackground(False)
+        self._list_host.setStyleSheet("background: transparent;")
         self._list_lay = QVBoxLayout(self._list_host)
         self._list_lay.setContentsMargins(2, 4, 4, 4)
         self._list_lay.setSpacing(4)
@@ -1338,6 +1367,7 @@ class GlassActivityLogPanel(QWidget):
         sb = self._scroll.verticalScrollBar()
         if sb is not None:
             sb.valueChanged.connect(self._on_scroll_changed)
+            sb.rangeChanged.connect(self._on_scroll_range_changed)
 
         self._log_sig.connect(self._on_log_text)
         self._live_sig.connect(self._on_live_message)
@@ -1402,6 +1432,28 @@ class GlassActivityLogPanel(QWidget):
                 QPushButton:hover {{ background: #7C3AED; }}
             """)
 
+    @staticmethod
+    def _is_raw_internal_log(text: str) -> bool:
+        """Hide raw TASK/MCP/JSON/error telemetry from Activity Log while keeping all conversations."""
+        s = (text or "").strip()
+        if not s:
+            return True
+        sl = s.lower()
+        if (
+            sl.startswith("task [")
+            or sl.startswith("sys:")
+            or sl.startswith("mcp_srv_")
+            or sl.startswith("traceback (most recent call last)")
+            or sl.startswith("error:")
+            or sl.startswith("exception:")
+            or "[verification_status:" in sl
+            or ("[mcp]" in sl)
+            or ("(task-" in sl and ("/act_" in sl or "): {" in sl or "]" in sl))
+            or (s.startswith("{") and any(k in sl for k in ('"ok":', '"server_id":', '"error":', '"candidate":')))
+        ):
+            return True
+        return False
+
     def reload_persisted_history(self) -> None:
         """Load actual persisted messages from memory/conversation_history.json."""
         self._clear_ui_rows()
@@ -1409,10 +1461,13 @@ class GlassActivityLogPanel(QWidget):
             from memory.conversation_history import load_history
             items = load_history(limit=self._max_rows)
             for item in items:
+                txt = str(item.get("text", ""))
+                if self._is_raw_internal_log(txt):
+                    continue
                 self._insert_row(
                     role=str(item.get("role", "user")),
                     sender=str(item.get("sender", "You")),
-                    text=str(item.get("text", "")),
+                    text=txt,
                     timestamp=str(item.get("timestamp", "")),
                 )
         except Exception as e:
@@ -1443,14 +1498,35 @@ class GlassActivityLogPanel(QWidget):
             self._jump_latest_btn.setVisible(False)
 
     def _on_scroll_changed(self, value: int) -> None:
+        if self._auto_scrolling:
+            return
         sb = self._scroll.verticalScrollBar()
         if sb is None:
             return
-        at_bottom = (sb.maximum() - value) <= 24
+        cur_max = sb.maximum()
+        # Only treat as user scrolling up if the range itself didn't just expand under us!
+        if cur_max > self._last_scroll_max and not self._user_scrolled_up:
+            self._last_scroll_max = cur_max
+            return
+        self._last_scroll_max = cur_max
+        at_bottom = (cur_max - value) <= 24
         self._user_scrolled_up = not at_bottom
         if at_bottom:
             self._unread_new = 0
             self._jump_latest_btn.setVisible(False)
+
+    def _on_scroll_range_changed(self, _min_val: int, max_val: int) -> None:
+        self._last_scroll_max = max_val
+        if self._user_scrolled_up:
+            return
+        sb = self._scroll.verticalScrollBar()
+        if sb is None:
+            return
+        self._auto_scrolling = True
+        try:
+            sb.setValue(max_val)
+        finally:
+            self._auto_scrolling = False
 
     def _jump_to_latest(self) -> None:
         self._user_scrolled_up = False
@@ -1466,6 +1542,8 @@ class GlassActivityLogPanel(QWidget):
         clean = (text or "").strip()
         r = "user" if role == "user" else "assistant"
         sender = "YOU" if r == "user" else self._assistant_name
+        if clean and r == "assistant" and self._is_raw_internal_log(clean):
+            return
 
         if not clean:
             if final and r in self._live_rows:
@@ -1483,11 +1561,16 @@ class GlassActivityLogPanel(QWidget):
         ts_str = f"{hr}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
 
         live_row = self._live_rows.get(r)
+        needs_layout = False
         if live_row is not None and live_row in self._rows:
-            live_row.set_text(clean)
+            needs_layout = bool(live_row.set_text(clean))
         else:
             live_row = self._insert_row(r, sender, clean, ts_str)
             self._live_rows[r] = live_row
+            needs_layout = True
+        if needs_layout:
+            self._list_lay.activate()
+        self._scroll.viewport().update()
 
         if final:
             self._live_rows.pop(r, None)
@@ -1503,7 +1586,7 @@ class GlassActivityLogPanel(QWidget):
                 self._unread_new += 1
                 self._jump_latest_btn.setText(f"↓ {self._unread_new} new message{'s' if self._unread_new != 1 else ''}")
                 self._jump_latest_btn.setVisible(True)
-        else:
+        elif needs_layout or final:
             self._scroll_to_bottom()
 
     def append_log(self, text: str) -> None:
@@ -1533,11 +1616,10 @@ class GlassActivityLogPanel(QWidget):
         elif sl.startswith("sys:"):
             return
         else:
-            if "error" not in sl and "failed" not in sl:
-                return
-            role, sender, body = "assistant", self._assistant_name, s
+            # Show ONLY user & AI conversation messages — never raw TASK/MCP/error logs!
+            return
 
-        if not body:
+        if not body or self._is_raw_internal_log(body):
             return
 
         if role in self._live_rows and self._live_rows[role] in self._rows:
@@ -1588,8 +1670,14 @@ class GlassActivityLogPanel(QWidget):
         def _do():
             sb = self._scroll.verticalScrollBar()
             if sb is not None and (force or not self._user_scrolled_up):
-                sb.setValue(sb.maximum())
+                self._auto_scrolling = True
+                try:
+                    self._last_scroll_max = sb.maximum()
+                    sb.setValue(sb.maximum())
+                finally:
+                    self._auto_scrolling = False
 
+        _do()
         QTimer.singleShot(15, _do)
 
     def paintEvent(self, _):
@@ -1662,11 +1750,13 @@ class GlassSettingsDrawer(QWidget):
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._scroll.viewport().setStyleSheet("background: transparent;")
 
         body_host = QWidget()
-        body_host.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        body_host.setAutoFillBackground(False)
+        body_host.setStyleSheet("background: transparent;")
         self._body = QVBoxLayout(body_host)
         self._body.setContentsMargins(0, 2, 2, 4)
         self._body.setSpacing(6)
@@ -1728,7 +1818,8 @@ class GlassSettingsDrawer(QWidget):
         from memory.config_manager import get_gemini_live_voices_by_gender, get_voice, get_voice_gender
 
         box = QWidget()
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(8)
@@ -1877,7 +1968,8 @@ class GlassSettingsDrawer(QWidget):
     # ── B. Appearance ────────────────────────────────────────────────────────
     def _build_appearance_section(self) -> None:
         box = QWidget()
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(6)
@@ -1908,7 +2000,8 @@ class GlassSettingsDrawer(QWidget):
         from memory.config_manager import get_memory_enabled
 
         box = QWidget()
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(8)
@@ -1927,7 +2020,8 @@ class GlassSettingsDrawer(QWidget):
         # Collapsible list of real saved memory entries from memory/long_term.json
         self._memory_list_container = QWidget()
         self._memory_list_container.setVisible(False)
-        self._memory_list_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._memory_list_container.setAutoFillBackground(False)
+        self._memory_list_container.setStyleSheet("background: transparent;")
         ml_root = QVBoxLayout(self._memory_list_container)
         ml_root.setContentsMargins(0, 2, 0, 2)
         ml_root.setSpacing(6)
@@ -1940,10 +2034,12 @@ class GlassSettingsDrawer(QWidget):
         self._mem_scroll.setWidgetResizable(True)
         self._mem_scroll.setFixedHeight(140)
         self._mem_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._mem_scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._mem_scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._mem_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._mem_scroll.viewport().setAutoFillBackground(False)
+        self._mem_scroll.viewport().setStyleSheet("background: transparent;")
         mem_inner = QWidget()
-        mem_inner.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        mem_inner.setAutoFillBackground(False)
+        mem_inner.setStyleSheet("background: transparent;")
         self._memory_rows_box = QVBoxLayout(mem_inner)
         self._memory_rows_box.setContentsMargins(2, 2, 2, 2)
         self._memory_rows_box.setSpacing(4)
@@ -2001,7 +2097,8 @@ class GlassSettingsDrawer(QWidget):
         else:
             for r in rows[:40]:
                 row_w = QWidget()
-                row_w.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                row_w.setAutoFillBackground(False)
+                row_w.setStyleSheet("background: transparent;")
                 rl = QHBoxLayout(row_w)
                 rl.setContentsMargins(4, 2, 2, 2)
                 rl.setSpacing(6)
@@ -2041,7 +2138,8 @@ class GlassSettingsDrawer(QWidget):
     # ── D. Gmail Integration (Official Google OAuth 2.0 — Async & Least-Privilege) ──
     def _build_gmail_section(self) -> None:
         box = QWidget()
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(7)

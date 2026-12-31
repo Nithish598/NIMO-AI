@@ -99,35 +99,61 @@ def tool_gmail_compose_and_send(args: dict[str, Any]) -> dict[str, Any]:
     else:
         action = "send"
     to = str(args.get("to") or "").strip()
-    subject = str(args.get("subject") or "Message from ULTRON").strip()
+    purpose = str(args.get("purpose") or "").strip()
+    subject = str(args.get("subject") or ("" if purpose else "Message from ULTRON")).strip()
     body = str(args.get("body") or "")
     cc = str(args.get("cc") or "")
     bcc = str(args.get("bcc") or "")
+    gen_kw = dict(
+        purpose=purpose,
+        recipient_name=str(args.get("recipient_name") or ""),
+        tone=str(args.get("tone") or "auto"),
+        language=str(args.get("language") or "English"),
+        signature_name=str(args.get("signature_name") or ""),
+        professional=bool(args.get("professional", False)),
+        research=bool(args.get("research", False)),
+    )
     if action == "send":
-        return gmail_send(to, subject, body, cc=cc, bcc=bcc, confirmed=bool(args.get("confirmed", False)))
-    return gmail_create_draft(to, subject, body, cc=cc, bcc=bcc)
+        return gmail_send(to, subject, body, cc=cc, bcc=bcc, confirmed=bool(args.get("confirmed", False)), **gen_kw)
+    return gmail_create_draft(to, subject, body, cc=cc, bcc=bcc, **gen_kw)
 
 
 def tool_gmail_send_email(args: dict[str, Any]) -> dict[str, Any]:
     from core.gmail_agent import gmail_send
+    purpose = str(args.get("purpose") or "").strip()
     return gmail_send(
         to=str(args.get("to") or "").strip(),
-        subject=str(args.get("subject") or "Message from ULTRON").strip(),
+        subject=str(args.get("subject") or ("" if purpose else "Message from ULTRON")).strip(),
         body=str(args.get("body") or ""),
         cc=str(args.get("cc") or ""),
         bcc=str(args.get("bcc") or ""),
         confirmed=bool(args.get("confirmed", False)),
+        purpose=purpose,
+        recipient_name=str(args.get("recipient_name") or ""),
+        tone=str(args.get("tone") or "auto"),
+        language=str(args.get("language") or "English"),
+        signature_name=str(args.get("signature_name") or ""),
+        professional=bool(args.get("professional", False)),
+        research=bool(args.get("research", False)),
     )
 
 
 def tool_gmail_create_draft(args: dict[str, Any]) -> dict[str, Any]:
     from core.gmail_agent import gmail_create_draft
+    purpose = str(args.get("purpose") or "").strip()
     return gmail_create_draft(
         to=str(args.get("to") or "").strip(),
-        subject=str(args.get("subject") or "Draft from ULTRON").strip(),
+        subject=str(args.get("subject") or ("" if purpose else "Draft from ULTRON")).strip(),
         body=str(args.get("body") or ""),
         cc=str(args.get("cc") or ""),
         bcc=str(args.get("bcc") or ""),
+        purpose=purpose,
+        recipient_name=str(args.get("recipient_name") or ""),
+        tone=str(args.get("tone") or "auto"),
+        language=str(args.get("language") or "English"),
+        signature_name=str(args.get("signature_name") or ""),
+        professional=bool(args.get("professional", False)),
+        research=bool(args.get("research", False)),
     )
 
 
@@ -227,13 +253,13 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str,
         tool_gmail_categorize_and_subscriptions,
     ),
     "gmail_send_email": (
-        "Send an email via Gmail API (always shows To/Subject/Body for explicit confirmation when confirmed=false; actually sends and verifies SENT label when confirmed=true).",
-        {"type": "object", "properties": {"to": {"type": "string"}, "cc": {"type": "string"}, "bcc": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}, "confirmed": {"type": "boolean"}}, "required": ["to", "subject", "body"]},
+        "Send an email via Gmail API (always shows To/Subject/Body for explicit confirmation when confirmed=false; actually sends and verifies SENT label when confirmed=true). Supports ChatGPT-grade generation via optional `purpose`, `recipient_name`, `tone` ('auto'|'formal'|'professional'|'informal'|'warm'), `professional=true`, and `research=true` (shares Mode B's generator + sends rich HTML + plain text!).",
+        {"type": "object", "properties": {"to": {"type": "string"}, "cc": {"type": "string"}, "bcc": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}, "purpose": {"type": "string"}, "recipient_name": {"type": "string"}, "tone": {"type": "string"}, "language": {"type": "string"}, "signature_name": {"type": "string"}, "professional": {"type": "boolean"}, "research": {"type": "boolean"}, "confirmed": {"type": "boolean"}}, "required": ["to"]},
         tool_gmail_send_email,
     ),
     "gmail_create_draft": (
-        "Save an email as a Gmail DRAFT ONLY (does NOT send).",
-        {"type": "object", "properties": {"to": {"type": "string"}, "cc": {"type": "string"}, "bcc": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "subject"]},
+        "Save an email as a Gmail DRAFT ONLY (does NOT send). Supports ChatGPT-grade generation via optional `purpose`, `recipient_name`, `tone`, `professional=true`.",
+        {"type": "object", "properties": {"to": {"type": "string"}, "cc": {"type": "string"}, "bcc": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}, "purpose": {"type": "string"}, "recipient_name": {"type": "string"}, "tone": {"type": "string"}, "language": {"type": "string"}, "signature_name": {"type": "string"}, "professional": {"type": "boolean"}, "research": {"type": "boolean"}}, "required": ["to"]},
         tool_gmail_create_draft,
     ),
     "gmail_browser_control": (
@@ -267,6 +293,10 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str,
                 "new_char": {"type": "string"},
                 "paragraph_index": {"type": "string"},
                 "sentence_index": {"type": "string"},
+                "occurrence": {"type": "string", "description": "Match index when multiple occurrences exist: '1', '2', 'last', 'first', or '-1'"},
+                "anchor": {"type": "string", "description": "Context anchor phrase near the match, e.g. 'best regards' or 'signature' or 'bottom'"},
+                "replace_all": {"type": "boolean"},
+                "research": {"type": "boolean"},
                 "recipient_index": {"type": "integer"},
                 "purpose": {"type": "string"},
                 "recipient_name": {"type": "string"},

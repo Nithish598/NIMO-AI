@@ -78,24 +78,49 @@ GMAIL_NAMED_COLORS: dict[str, str] = {
     "black": "#000000",
     "white": "#ffffff",
     "red": "#cc0000",
+    "dark red": "#990000",
+    "light red": "#ea4335",
     "crimson": "#b71c1c",
+    "maroon": "#800000",
     "blue": "#1155cc",
+    "dark blue": "#0b3d91",
+    "light blue": "#4a86e8",
     "navy": "#0b3d91",
     "sky blue": "#2196f3",
+    "indigo": "#3949ab",
     "green": "#1e7e34",
     "dark green": "#145a32",
+    "light green": "#34a853",
+    "lime": "#689f38",
+    "olive": "#808000",
+    "mint": "#00897b",
     "orange": "#e65100",
+    "amber": "#f57c00",
+    "coral": "#e67c73",
+    "peach": "#f6b26b",
+    "salmon": "#e06666",
     "yellow": "#f9ab00",
     "gold": "#d4a017",
     "purple": "#6a1b9a",
     "violet": "#7b1fa2",
+    "lavender": "#8e7cc3",
+    "plum": "#741b47",
     "pink": "#c2185b",
     "magenta": "#ad1457",
     "gray": "#5f6368",
     "grey": "#5f6368",
+    "dark gray": "#3c4043",
+    "dark grey": "#3c4043",
+    "light gray": "#9aa0a6",
+    "light grey": "#9aa0a6",
+    "silver": "#9aa0a6",
     "brown": "#5d4037",
+    "tan": "#b45f06",
+    "beige": "#a67c52",
     "teal": "#00695c",
     "cyan": "#00838f",
+    "aqua": "#00acc1",
+    "turquoise": "#00838f",
 }
 
 GMAIL_HIGHLIGHT_COLORS: dict[str, str] = {
@@ -219,6 +244,27 @@ def edit_recipient(
             op_n = "replace_char"
         else:
             op_n = mapped
+
+    # Smart whole-recipient clear detection (e.g. "remove mishranithish06@gmail.com" or "remove wrong email id")
+    _full_target = (old_text or old_char or "").strip()
+    _instr_low = (instruction or "").strip().lower()
+    _is_remove_verb = op_n in ("clear", "clear_all", "remove", "delete", "remove_all", "remove_substring") or (
+        op_n in ("", "auto") and not (new_value or new_text or new_char) and position is None
+    )
+    if _is_remove_verb and not (new_value or new_text or new_char) and position is None:
+        if before and _full_target and _full_target.lower() == before.lower():
+            return {"ok": True, "op": "clear", "before": before, "after": "", "changed": True}
+        if not _full_target and _instr_low and any(
+            k in _instr_low for k in ("remove", "delete", "clear", "erase", "ரிமூவ்", "நீக்கு", "அழி")
+        ):
+            if before and before.lower() in _instr_low:
+                return {"ok": True, "op": "clear", "before": before, "after": "", "changed": True}
+            # Only treat as full clear when no partial substring/letter/position is named
+            _mentions_generic_email = any(
+                g in _instr_low for g in ("email id", "mail id", "recipient", "to field", "this email", "that email", "wrong email", "wrong mail", "அந்த மெயில்", "மெயில் ஐடி")
+            )
+            if _mentions_generic_email and not re.search(r"\b(letter|char|character|position|first|last|second|third|digit|number)\b", _instr_low):
+                return {"ok": True, "op": "clear", "before": before, "after": "", "changed": True}
 
     # Smart auto-inference when caller omits `edit_op` (e.g. edit_recipient(target='nitish', replacement='nithish'))
     if not op_n or op_n == "auto":
@@ -400,6 +446,14 @@ def edit_recipient(
         new_s = (new_char or new_text or new_value or "").strip()
         if not old_s:
             return {"ok": False, "op": op_n, "before": before, "after": before, "error": "Specify which letter or text to replace."}
+        # Full-email match (e.g. Gemini Live sends edit_op='replace_text', target='old@gmail.com', text='' or 'new@gmail.com')
+        if old_s.lower() == before.lower():
+            if not new_s:
+                return {"ok": True, "op": "clear", "before": before, "after": "", "changed": True}
+            ok_v, msg_v = validate_email(new_s)
+            if not ok_v:
+                return {"ok": False, "op": op_n, "before": before, "after": before, "error": msg_v}
+            return {"ok": True, "op": "set", "before": before, "after": msg_v, "changed": msg_v != before}
         # Search inside username/local part first so '@gmail.com' is protected;
         # fall back to domain_part ONLY if not in local_part (e.g. changing 'yahoo.com' -> 'gmail.com')!
         m = re.search(re.escape(old_s), local_part, re.I)
@@ -427,6 +481,8 @@ def edit_recipient(
         ch = (old_char or old_text or "").strip()
         if not ch:
             return {"ok": False, "op": op_n, "before": before, "after": before, "error": "Specify which letter or text to remove."}
+        if ch.lower() == before.lower():
+            return {"ok": True, "op": "clear", "before": before, "after": "", "changed": True}
         # If removing an "extra" letter, prefer a duplicate occurrence (e.g. 'hh' -> 'h', or last occurrence)
         dup_m = re.search(re.escape(ch) + re.escape(ch), local_part, re.I) if len(ch) == 1 else None
         if dup_m and op_n in ("remove_extra_letter", "remove_letter"):
@@ -555,6 +611,8 @@ def edit_subject(
     target: str = "",
     replacement: str = "",
     position: Any = None,
+    occurrence: Optional[int] = None,
+    replace_all: bool = False,
 ) -> dict[str, Any]:
     """Targeted subject editing that preserves unaffected words & language."""
     before = (current_subject or "").strip()
@@ -563,7 +621,7 @@ def edit_subject(
     if op_n in ("clear", "clear_all"):
         return {"ok": True, "op": "clear", "before": before, "after": "", "changed": bool(before)}
 
-    if op_n in ("set", "replace_all", "replace"):
+    if op_n in ("set", "set_subject", "replace_subject", "update_subject", "change_subject", "rewrite_subject", "replace_all") or (op_n == "replace" and not (target or "").strip()):
         after = (text or replacement or "").strip()
         return {"ok": True, "op": op_n, "before": before, "after": after, "changed": after != before}
 
@@ -588,18 +646,33 @@ def edit_subject(
         after = " ".join(parts[:-1]).strip()
         return {"ok": True, "op": op_n, "before": before, "after": after, "changed": True}
 
-    if op_n in ("replace_word", "replace_span", "correct_spelling"):
+    if op_n in ("replace_word", "replace_span", "replace_text", "replace_phrase", "replace_substring", "replace", "change", "edit_word", "edit_text", "correct_spelling", "fix_spelling"):
         tgt = (target or "").strip()
         repl = (replacement or text or "").strip()
         if not tgt:
             return {"ok": False, "op": op_n, "before": before, "after": before, "error": "Specify which word in the subject to replace."}
         pat = re.compile(rf"\b{re.escape(tgt)}\b", re.I) if re.match(r"^\w+$", tgt) else re.compile(re.escape(tgt), re.I)
-        m = pat.search(before)
-        if not m:
+        matches = list(pat.finditer(before))
+        if not matches:
             return {"ok": False, "op": op_n, "before": before, "after": before, "error": f"'{tgt}' not found in subject '{before}'."}
-        # Preserve leading capitalization if user replaced a capitalized word with lowercase
+        if len(matches) > 1 and occurrence is None and not replace_all:
+            return {
+                "ok": False,
+                "needs_clarification": True,
+                "match_count": len(matches),
+                "op": op_n,
+                "before": before,
+                "after": before,
+                "error": f"Found {len(matches)} occurrences of '{tgt}' in subject '{before}'. Which occurrence should I replace (or confirm replacing all)?",
+            }
+        if replace_all:
+            after = pat.sub(lambda mm: (repl[:1].upper() + repl[1:] if (mm.group(0)[:1].isupper() and repl[:1].islower() and mm.group(0)[1:].islower()) else repl), before)
+            return {"ok": True, "op": op_n, "before": before, "after": after, "changed": after != before, "count": len(matches)}
+        occ_s = parse_ordinal(occurrence) if occurrence is not None and str(occurrence).strip() != "" else None
+        idx = (len(matches) - 1) if occ_s == -1 else (max(1, min(len(matches), occ_s or 1)) - 1)
+        m = matches[idx]
         matched_orig = before[m.start():m.end()]
-        if matched_orig[:1].isupper() and repl[:1].islower() and matched_orig[1:].islower():
+        if matched_orig[:1].isupper() and repl[:1].islower() and matched_orig[1:].islower() and not repl.isupper():
             repl = repl[:1].upper() + repl[1:]
         after = before[:m.start()] + repl + before[m.end():]
         return {"ok": True, "op": op_n, "before": before, "after": after, "changed": after != before}
@@ -805,6 +878,142 @@ def _join_html_blocks(blocks: list[str], *, extra_spacing: bool = False) -> str:
     return spacer.join(blocks)
 
 
+def _compile_flex_pattern(target: str, *, whole_word: bool = False) -> re.Pattern:
+    """Compile case-insensitive regex matching exact single word or whitespace-flexible phrase/multiline."""
+    t = (target or "").strip()
+    if whole_word and re.match(r"^\w+$", t):
+        return re.compile(rf"\b{re.escape(t)}\b", re.I)
+    if re.search(r"\s", t):
+        parts = [re.escape(p) for p in re.split(r"\s+", t) if p]
+        return re.compile(r"\s+".join(parts), re.I)
+    return re.compile(re.escape(t), re.I)
+
+
+def _clean_empty_blocks(html_str: str) -> str:
+    """Remove empty inline tags, empty blocks, doubled spacer divs, and leading/trailing <br> inside blocks."""
+    s = html_str or ""
+    # Strip empty inline wrappers left after cross-tag replacement/deletion (up to 3 nesting passes)
+    for _ in range(3):
+        ns = re.sub(r"<(b|i|u|s|em|strong|span|font|a)\b[^>]*></\1>", "", s, flags=re.I)
+        if ns == s:
+            break
+        s = ns
+    blocks = _split_html_blocks(s)
+    kept: list[str] = []
+    for b in blocks:
+        # Trim leading/trailing <br> inside a block left when deleting its first/last line
+        nb = re.sub(r"^(<(?:div|p)\b[^>]*>)(?:\s*<br\s*/?>\s*)+", r"\1", b, flags=re.I)
+        nb = re.sub(r"(?:\s*<br\s*/?>\s*)+(</(?:div|p)>)$", r"\1", nb, flags=re.I)
+        # Collapse 3+ consecutive <br> inside a block down to 2
+        nb = re.sub(r"(?:<br\s*/?>\s*){3,}", "<br><br>", nb, flags=re.I)
+        if html_to_plain_text(nb).strip():
+            kept.append(nb)
+    return _join_html_blocks(kept)
+
+
+def _find_line_by_token_set(html_str: str, target: str) -> Optional[str]:
+    """If `target` has >=2 words and matches the EXACT word set of exactly one line
+    (e.g. 'Happy Birthday Subject' -> 'Subject: Happy Birthday'), return that exact line."""
+    tgt_toks = set(re.findall(r"[a-z0-9]+", (target or "").lower()))
+    if len(tgt_toks) < 2:
+        return None
+    plain = html_to_plain_text(html_str)
+    lines = [ln.strip() for ln in plain.splitlines() if ln.strip()]
+    hits = [ln for ln in lines if set(re.findall(r"[a-z0-9]+", ln.lower())) == tgt_toks]
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+
+def _replace_across_tags(
+    html_str: str,
+    target: str,
+    repl_html: str,
+    *,
+    occurrence: int = 1,
+    whole_word: bool = False,
+) -> tuple[str, bool, str]:
+    """Replace/delete a span that crosses inline tags (<b>, <span>), <br>, or block boundaries (</div><div>)."""
+    if not html_str or not target:
+        return html_str, False, ""
+    tokens = re.split(r"(<[^>]+>)", html_str)
+    # Build visible-text projection with per-char map -> (tok_idx, unesc_offset) or (tok_idx, -1) for <br>/block break
+    proj_chars: list[str] = []
+    char_map: list[tuple[int, int]] = []
+    tok_unesc: dict[int, str] = {}
+    for ti, tok in enumerate(tokens):
+        if tok.startswith("<") and tok.endswith(">"):
+            if re.fullmatch(r"<br\s*/?>", tok, re.I) or re.fullmatch(r"</(?:div|p|h[1-6]|li|blockquote|tr)>", tok, re.I):
+                proj_chars.append("\n")
+                char_map.append((ti, -1))
+        else:
+            u = html_lib.unescape(tok)
+            tok_unesc[ti] = u
+            for ci, ch in enumerate(u):
+                proj_chars.append(ch)
+                char_map.append((ti, ci))
+    proj = "".join(proj_chars)
+    pat = _compile_flex_pattern(target, whole_word=whole_word)
+    matches = list(pat.finditer(proj))
+    if not matches:
+        return html_str, False, ""
+    if occurrence == -1:
+        m = matches[-1]
+    elif occurrence > 0:
+        if occurrence > len(matches):
+            return html_str, False, ""
+        m = matches[occurrence - 1]
+    else:
+        m = matches[0]
+    s_idx, e_idx = m.start(), m.end()
+    matched_text = proj[s_idx:e_idx]
+    if s_idx >= e_idx:
+        return html_str, False, ""
+
+    # Track per-token character deletions (for text tokens) and <br> deletions (only <br>, never <div>/</div>!)
+    del_ranges: dict[int, list[tuple[int, int]]] = {}
+    drop_br: set[int] = set()
+    insert_tok, insert_off = char_map[s_idx]
+    for pos in range(s_idx, e_idx):
+        ti, ci = char_map[pos]
+        if ci == -1:
+            if re.fullmatch(r"<br\s*/?>", tokens[ti], re.I):
+                drop_br.add(ti)
+        else:
+            del_ranges.setdefault(ti, []).append((ci, ci + 1))
+
+    out_tokens: list[str] = []
+    inserted = False
+    for ti, tok in enumerate(tokens):
+        if tok.startswith("<") and tok.endswith(">"):
+            if ti == insert_tok and insert_off == -1 and not inserted:
+                out_tokens.append(repl_html)
+                inserted = True
+            if ti in drop_br:
+                continue
+            out_tokens.append(tok)
+            continue
+        if ti in tok_unesc and (ti in del_ranges or (ti == insert_tok and not inserted)):
+            u = tok_unesc[ti]
+            rm_set = {a for a, _ in del_ranges.get(ti, [])}
+            pieces: list[str] = []
+            for ci, ch in enumerate(u):
+                if ti == insert_tok and ci == insert_off and not inserted:
+                    pieces.append(repl_html)
+                    inserted = True
+                if ci not in rm_set:
+                    pieces.append(html_lib.escape(ch))
+            if ti == insert_tok and insert_off == len(u) and not inserted:
+                pieces.append(repl_html)
+                inserted = True
+            out_tokens.append("".join(pieces))
+        else:
+            out_tokens.append(tok)
+
+    result = _clean_empty_blocks("".join(out_tokens))
+    return result, True, matched_text
+
+
 def _replace_text_node_match(
     html_str: str,
     target: str,
@@ -880,6 +1089,10 @@ def apply_body_edit(
     char_position: Any = None,
     old_char: str = "",
     new_char: str = "",
+    occurrence: Any = None,
+    replace_all: bool = False,
+    instruction: str = "",
+    anchor: str = "",
 ) -> dict[str, Any]:
     """Apply exact word-level, sentence-level, paragraph-level, or character-level edit to Gmail HTML body."""
     before_html = body_html or ""
@@ -889,8 +1102,10 @@ def apply_body_edit(
     if op_n in ("clear", "clear_all"):
         return {"ok": True, "op": "clear_all", "html": "", "text": "", "changed": bool(before_plain)}
 
-    if op_n in ("set", "set_body", "rewrite_all", "replace_all"):
-        new_html = plain_text_to_gmail_html(text)
+    if op_n in ("set", "set_body", "rewrite_all", "replace_all", "replace_body", "replace_entire_body", "clear_and_set", "new_body", "overwrite", "overwrite_body") or (
+        op_n == "replace" and not (target or "").strip() and (text or replacement or "").strip()
+    ):
+        new_html = plain_text_to_gmail_html(text or replacement)
         return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": new_html != before_html}
 
     if op_n == "append":
@@ -937,61 +1152,233 @@ def apply_body_edit(
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Anchor '{anchor}' not found in email body."}
         return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
 
-    if op_n in ("replace_word", "replace_span", "correct_spelling"):
+    if op_n in ("replace_word", "replace_span", "replace_text", "replace_phrase", "replace_substring", "replace", "change", "edit_word", "edit_text", "update_word", "update_text", "edit_phrase", "replace_line", "edit_line", "correct_spelling", "fix_spelling"):
         tgt = (target or "").strip()
         repl = (replacement or text or "").strip()
+        # Whole-body spelling/grammar correction when user asks to fix spelling without specifying a single word
+        if op_n == "correct_spelling" and not tgt and not repl:
+            if not before_plain.strip():
+                return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Email body is empty."}
+            polished = _polish_full_body_ai(before_plain, style="proofread")
+            new_html = plain_text_to_gmail_html(polished)
+            return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": new_html != before_html}
         if not tgt:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Specify which word or phrase to replace."}
+        is_ww = re.match(r"^\w+$", tgt) is not None
+        pat_chk = _compile_flex_pattern(tgt, whole_word=is_ww)
+        hits_chk = list(pat_chk.finditer(before_plain))
+        if not hits_chk:
+            alt_line = _find_line_by_token_set(before_html, tgt)
+            if alt_line:
+                tgt = alt_line
+                is_ww = False
+                pat_chk = _compile_flex_pattern(tgt, whole_word=False)
+                hits_chk = list(pat_chk.finditer(before_plain))
+        if not hits_chk:
+            return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"'{tgt}' not found in email body."}
+
+        # Resolve natural positional / paragraph / signature hints (e.g. 'under best regards', 'bottom', 'last', '2nd', paragraph_index=-1)
+        occ_parsed = parse_ordinal(occurrence) if occurrence is not None and str(occurrence).strip() != "" else None
+        p_parsed = parse_ordinal(paragraph_index) if paragraph_index is not None and str(paragraph_index).strip() != "" else None
+        hint_low = f"{instruction or ''} {anchor or ''}".lower()
+        chosen_occ_1based: Optional[int] = None
+
+        if len(hits_chk) == 1:
+            chosen_occ_1based = 1
+        elif occ_parsed is not None and not replace_all:
+            chosen_occ_1based = len(hits_chk) if occ_parsed == -1 else max(1, min(len(hits_chk), occ_parsed))
+        elif not replace_all:
+            # 1) Check explicit anchor phrase ('under best regards', 'after regards', 'signature', 'bottom', 'end')
+            _anchor_phrases = [a.strip() for a in (anchor or "",) if a.strip()]
+            for cue in ("best regards", "warm regards", "kind regards", "sincerely", "warm wishes", "yours truly", "thanks", "regards"):
+                if cue in hint_low and cue not in _anchor_phrases:
+                    _anchor_phrases.append(cue)
+            if _anchor_phrases:
+                for ap in _anchor_phrases:
+                    m_anc = re.search(re.escape(ap), before_plain, re.I)
+                    if m_anc:
+                        after_hits = [idx_h for idx_h, mh in enumerate(hits_chk, 1) if mh.start() >= m_anc.start()]
+                        if len(after_hits) == 1:
+                            chosen_occ_1based = after_hits[0]
+                            break
+                        if after_hits:
+                            chosen_occ_1based = after_hits[-1]
+                            break
+            # 2) Check 'bottom' / 'last' / 'signature' / 'end' or paragraph_index=-1 / 'last'
+            if chosen_occ_1based is None and (
+                p_parsed == -1
+                or any(k in hint_low for k in ("bottom", "last", "signature", "sign-off", "sign off", "end of", "closing", "below"))
+            ):
+                chosen_occ_1based = len(hits_chk)
+            # 3) Check 'top' / 'first' / 'greeting' / 'beginning' or paragraph_index=1
+            elif chosen_occ_1based is None and (
+                p_parsed == 1
+                or any(k in hint_low for k in ("top", "first", "greeting", "opening", "beginning", "salutation"))
+            ):
+                chosen_occ_1based = 1
+            # 4) Filter by specific paragraph_index if provided
+            elif chosen_occ_1based is None and p_parsed is not None and p_parsed > 0:
+                blocks_chk = _split_html_blocks(before_html)
+                if 1 <= p_parsed <= len(blocks_chk):
+                    target_block_txt = html_to_plain_text(blocks_chk[p_parsed - 1])
+                    # Count occurrences in preceding blocks to map local match -> global occurrence index
+                    prior_hits = sum(len(list(pat_chk.finditer(html_to_plain_text(b)))) for b in blocks_chk[: p_parsed - 1])
+                    local_hits = list(pat_chk.finditer(target_block_txt))
+                    if len(local_hits) == 1:
+                        chosen_occ_1based = prior_hits + 1
+
+        if len(hits_chk) > 1 and chosen_occ_1based is None and not replace_all:
+            previews = [
+                f"#{i}: …{before_plain[max(0, m.start()-16):min(len(before_plain), m.end()+16)].replace(chr(10), ' ')}…"
+                for i, m in enumerate(hits_chk[:5], 1)
+            ]
+            return {
+                "ok": False,
+                "needs_clarification": True,
+                "match_count": len(hits_chk),
+                "op": op_n,
+                "html": before_html,
+                "text": before_plain,
+                "error": f"Found {len(hits_chk)} occurrences of '{tgt}' in email body ({'; '.join(previews)}). Ask which occurrence to change or confirm replacing all.",
+            }
         def _rep(orig: str) -> str:
             r_use = repl
-            if orig[:1].isupper() and r_use[:1].islower() and orig[1:].islower():
+            if orig[:1].isupper() and r_use[:1].islower() and orig[1:].islower() and not r_use.isupper():
                 r_use = r_use[:1].upper() + r_use[1:]
-            return html_lib.escape(r_use)
-        new_html, ok_c, _ = _replace_text_node_match(before_html, tgt, _rep, occurrence=1, whole_word=re.match(r"^\w+$", tgt) is not None)
+            return html_lib.escape(r_use).replace("\n", "<br>")
+        if replace_all:
+            new_html = before_html
+            # If replacement contains target (e.g. "Warm regards" -> "Warm regards,\n\nDeepani"),
+            # avoid matching the newly inserted copy infinitely on occurrence=1.
+            if tgt.lower() in repl.lower():
+                new_html, ok_step, _ = _replace_text_node_match(new_html, tgt, _rep, occurrence=1, whole_word=is_ww)
+                if not ok_step:
+                    new_html, _, _ = _replace_across_tags(new_html, tgt, _rep(tgt), occurrence=1, whole_word=is_ww)
+            else:
+                for _ in range(len(hits_chk)):
+                    new_html, ok_step, _ = _replace_text_node_match(new_html, tgt, _rep, occurrence=1, whole_word=is_ww)
+                    if not ok_step:
+                        new_html, ok_step, _ = _replace_across_tags(new_html, tgt, _rep(tgt), occurrence=1, whole_word=is_ww)
+                    if not ok_step:
+                        break
+            if not repl:
+                new_html = _clean_empty_blocks(new_html)
+                new_html = _transform_all_text_nodes(new_html, lambda t: re.sub(r" {2,}", " ", re.sub(r" ([.,!?;:])", r"\1", t)))
+            return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": new_html != before_html, "count": len(hits_chk)}
+        occ_use = chosen_occ_1based or 1
+        new_html, ok_c, _ = _replace_text_node_match(before_html, tgt, _rep, occurrence=occ_use, whole_word=is_ww)
+        if not ok_c:
+            orig_sample = hits_chk[occ_use - 1].group(0) if 0 <= occ_use - 1 < len(hits_chk) else tgt
+            new_html, ok_c, _ = _replace_across_tags(before_html, tgt, _rep(orig_sample), occurrence=occ_use, whole_word=is_ww)
         if not ok_c:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"'{tgt}' not found in email body."}
-        return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
+        if not repl:
+            new_html = _clean_empty_blocks(new_html)
+            new_html = _transform_all_text_nodes(new_html, lambda t: re.sub(r" {2,}", " ", re.sub(r" ([.,!?;:])", r"\1", t)))
+        return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True, "occurrence_used": occ_use}
 
-    if op_n in ("delete_word", "delete_span"):
+    if op_n in (
+        "delete_word", "delete_span", "delete_phrase", "delete_text", "delete_line",
+        "remove_word", "remove_span", "remove_phrase", "remove_text", "remove_line",
+        "erase_word", "erase_text",
+    ):
         tgt = (target or text or "").strip()
         if not tgt:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Specify which word or phrase to delete."}
-        new_html, ok_c, _ = _replace_text_node_match(before_html, tgt, lambda _orig: "", occurrence=1, whole_word=re.match(r"^\w+$", tgt) is not None)
+        is_ww_del = re.match(r"^\w+$", tgt) is not None
+        new_html, ok_c, _ = _replace_text_node_match(before_html, tgt, lambda _orig: "", occurrence=1, whole_word=is_ww_del)
+        if not ok_c:
+            new_html, ok_c, _ = _replace_across_tags(before_html, tgt, "", occurrence=1, whole_word=is_ww_del)
+        if not ok_c:
+            alt_line = _find_line_by_token_set(before_html, tgt)
+            if alt_line:
+                new_html, ok_c, _ = _replace_text_node_match(before_html, alt_line, lambda _orig: "", occurrence=1, whole_word=False)
+                if not ok_c:
+                    new_html, ok_c, _ = _replace_across_tags(before_html, alt_line, "", occurrence=1, whole_word=False)
         if not ok_c:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"'{tgt}' not found in email body."}
-        # Clean double spaces created by deleting a single word
+        # Clean empty blocks/lines, double spaces, and stray spaces before punctuation
+        new_html = _clean_empty_blocks(new_html)
         new_html = _transform_all_text_nodes(new_html, lambda t: re.sub(r" {2,}", " ", re.sub(r" ([.,!?;:])", r"\1", t)))
         return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
 
-    if op_n in ("replace_paragraph", "delete_paragraph", "make_paragraph_professional"):
+    if op_n in (
+        "replace_paragraph", "delete_paragraph", "remove_paragraph",
+        "edit_paragraph", "update_paragraph", "change_paragraph",
+        "make_paragraph_professional",
+    ):
         blocks = _split_html_blocks(before_html)
         if not blocks:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Email body is empty."}
-        idx = parse_ordinal(paragraph_index if paragraph_index is not None else -1)
-        if idx is None:
-            return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Specify which paragraph to edit."}
-        real_i = (len(blocks) - 1) if idx == -1 else (idx - 1)
-        if real_i < 0 or real_i >= len(blocks):
-            return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Paragraph {idx} out of range (total {len(blocks)})."}
-        if op_n == "delete_paragraph":
+        real_i: Optional[int] = None
+        idx: Optional[int] = None
+        p_tgt = (target or "").strip()
+        if paragraph_index is None and p_tgt:
+            # Find the paragraph matching `target` (never blindly delete signature -1!)
+            pat_p = _compile_flex_pattern(p_tgt, whole_word=False)
+            matching_is = [bi for bi, blk in enumerate(blocks) if pat_p.search(html_to_plain_text(blk))]
+            if not matching_is:
+                tgt_toks = set(re.findall(r"[a-z0-9]+", p_tgt.lower()))
+                if len(tgt_toks) >= 2:
+                    matching_is = [
+                        bi for bi, blk in enumerate(blocks)
+                        if tgt_toks.issubset(set(re.findall(r"[a-z0-9]+", html_to_plain_text(blk).lower())))
+                    ]
+            if len(matching_is) == 1:
+                real_i = matching_is[0]
+            elif len(matching_is) > 1:
+                previews = [f"#{bi+1}: {html_to_plain_text(blocks[bi])[:50]}…" for bi in matching_is[:4]]
+                return {
+                    "ok": False,
+                    "needs_clarification": True,
+                    "match_count": len(matching_is),
+                    "op": op_n,
+                    "html": before_html,
+                    "text": before_plain,
+                    "error": f"Multiple paragraphs matched '{p_tgt}' ({'; '.join(previews)}). Specify which paragraph number.",
+                }
+            else:
+                return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Paragraph matching '{p_tgt}' not found in email body."}
+        else:
+            idx = parse_ordinal(paragraph_index if paragraph_index is not None else -1)
+            if idx is None:
+                return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Specify which paragraph to edit."}
+            real_i = (len(blocks) - 1) if idx == -1 else (idx - 1)
+            if real_i < 0 or real_i >= len(blocks):
+                return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Paragraph {idx} out of range (total {len(blocks)})."}
+        if op_n in ("delete_paragraph", "remove_paragraph"):
             blocks.pop(real_i)
-        elif op_n == "replace_paragraph":
-            blocks[real_i] = f"<div>{html_lib.escape((replacement or text).strip())}</div>"
+        elif op_n in ("replace_paragraph", "edit_paragraph", "update_paragraph", "change_paragraph"):
+            blocks[real_i] = f"<div>{html_lib.escape((replacement or text).strip()).replace(chr(10), '<br>')}</div>"
         else:
             orig_p = html_to_plain_text(blocks[real_i])
             polished = _polish_paragraph_ai(orig_p)
-            blocks[real_i] = f"<div>{html_lib.escape(polished)}</div>"
+            blocks[real_i] = f"<div>{html_lib.escape(polished).replace(chr(10), '<br>')}</div>"
         new_html = _join_html_blocks(blocks)
         return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
 
-    if op_n in ("replace_sentence", "delete_sentence"):
+    if op_n in (
+        "replace_sentence", "delete_sentence", "remove_sentence",
+        "edit_sentence", "update_sentence", "change_sentence",
+    ):
         # Sentence operations preserve other sentences & paragraphs!
         s_tgt = (target or "").strip()
+        is_del_s = op_n in ("delete_sentence", "remove_sentence")
         if s_tgt:
-            repl_s = "" if op_n == "delete_sentence" else html_lib.escape((replacement or text).strip())
+            repl_s = "" if is_del_s else html_lib.escape((replacement or text).strip()).replace("\n", "<br>")
             new_html, ok_c, _ = _replace_text_node_match(before_html, s_tgt, lambda _o: repl_s, occurrence=1, whole_word=False)
             if not ok_c:
+                new_html, ok_c, _ = _replace_across_tags(before_html, s_tgt, repl_s, occurrence=1, whole_word=False)
+            if not ok_c:
+                alt_line = _find_line_by_token_set(before_html, s_tgt)
+                if alt_line:
+                    new_html, ok_c, _ = _replace_text_node_match(before_html, alt_line, lambda _o: repl_s, occurrence=1, whole_word=False)
+                    if not ok_c:
+                        new_html, ok_c, _ = _replace_across_tags(before_html, alt_line, repl_s, occurrence=1, whole_word=False)
+            if not ok_c:
                 return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Sentence '{s_tgt[:60]}' not found."}
+            if is_del_s:
+                new_html = _clean_empty_blocks(new_html)
             new_html = _transform_all_text_nodes(new_html, lambda t: re.sub(r" {2,}", " ", t))
             return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
         idx = parse_ordinal(sentence_index if sentence_index is not None else 1)
@@ -1002,10 +1389,14 @@ def apply_body_edit(
         if real_i < 0 or real_i >= len(sents):
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Sentence {idx} out of range (total {len(sents)})."}
         chosen = sents[real_i]
-        repl_s = "" if op_n == "delete_sentence" else html_lib.escape((replacement or text).strip())
+        repl_s = "" if is_del_s else html_lib.escape((replacement or text).strip()).replace("\n", "<br>")
         new_html, ok_c, _ = _replace_text_node_match(before_html, chosen, lambda _o: repl_s, occurrence=1, whole_word=False)
         if not ok_c:
+            new_html, ok_c, _ = _replace_across_tags(before_html, chosen, repl_s, occurrence=1, whole_word=False)
+        if not ok_c:
             return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Sentence {idx} could not be replaced cleanly."}
+        if is_del_s:
+            new_html = _clean_empty_blocks(new_html)
         new_html = _transform_all_text_nodes(new_html, lambda t: re.sub(r" {2,}", " ", t))
         return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
 
@@ -1045,7 +1436,65 @@ def apply_body_edit(
             return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": True}
         return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Specify the target word for character-level body editing."}
 
+    if op_n in (
+        "make_professional", "rewrite_professional", "polish", "improve",
+        "make_formal", "make_informal", "make_friendly",
+        "rewrite", "rewrite_body", "update_body", "modify_body", "edit_content",
+        "make_longer", "expand", "elaborate", "make_shorter", "shorten", "condense",
+    ):
+        if not before_plain.strip():
+            return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": "Email body is empty; tell me what email to write first."}
+        if op_n in ("make_informal", "make_friendly"):
+            style_mode = "informal"
+        elif op_n == "make_formal":
+            style_mode = "formal"
+        elif op_n in ("make_longer", "expand", "elaborate"):
+            style_mode = "longer"
+        elif op_n in ("make_shorter", "shorten", "condense"):
+            style_mode = "shorter"
+        else:
+            style_mode = "professional"
+        req_instr = (instruction or text or replacement or "").strip()
+        polished = _polish_full_body_ai(before_plain, style=style_mode, instruction=req_instr)
+        new_html = plain_text_to_gmail_html(polished)
+        return {"ok": True, "op": op_n, "html": new_html, "text": html_to_plain_text(new_html), "changed": new_html != before_html}
+
     return {"ok": False, "op": op_n, "html": before_html, "text": before_plain, "error": f"Unsupported body edit operation '{op_n}'."}
+
+
+def _polish_full_body_ai(body_text: str, *, style: str = "professional", instruction: str = "") -> str:
+    """Rewrite an existing email body to ChatGPT-grade quality, faithfully applying any explicit edit instruction."""
+    mode_desc = {
+        "proofread": "fix ONLY spelling, grammar, and punctuation errors while keeping the exact wording, tone, and structure",
+        "informal": "rewrite in a warm, natural, friendly, well-structured style suitable for friends/family/close colleagues",
+        "formal": "rewrite in a crisp, respectful, executive-grade formal email style with clear greeting, structured paragraphs, and polite closing",
+        "longer": "expand and elaborate thoughtfully into a richer, well-developed multi-paragraph email (while keeping the true occasion and tone)",
+        "shorter": "tighten into a crisp, concise, clear email while preserving every key fact, name, date, and closing",
+        "professional": "rewrite to sound polished, natural, articulate, and ChatGPT-quality while matching the email's true occasion (warm for birthday/festival, formal for job/leave/business)",
+    }.get(style, "rewrite to sound polished and natural")
+    instr_block = (
+        f"\nUSER'S SPECIFIC EDIT INSTRUCTION (MUST BE FOLLOWED ACCURATELY, overriding conflicting older wording such as dates or occasion):\n{instruction.strip()}\n"
+        if (instruction or "").strip()
+        else ""
+    )
+    try:
+        from core import gemini
+        out = gemini.text(
+            f"You are an expert email editor. {mode_desc.capitalize()}.\n"
+            f"{instr_block}"
+            "Preserve ALL existing names, dates, email addresses, numbers, facts, and the exact language/script (English, Tamil, or Tanglish) UNLESS the user's specific edit instruction asks to change them.\n"
+            "Do NOT invent personal details, company names, gifts, or commitments. Output ONLY the finished email body (use blank lines between paragraphs):\n\n"
+            f"{body_text}",
+            gemini.FAST,
+            None,
+            15000,
+        )
+        clean = (out or "").strip()
+        if clean:
+            return clean
+    except Exception:
+        pass
+    return body_text
 
 
 def _polish_paragraph_ai(paragraph: str) -> str:
@@ -1085,12 +1534,57 @@ def apply_body_formatting(
         return {"ok": False, "html": before, "text": "", "error": "Email body is empty; type or generate content before formatting."}
 
     fmt = (format_type or "").strip().lower().replace(" ", "_").replace("-", "_")
+    # Normalize common LLM/voice aliases so font style & color commands always succeed cleanly!
+    _fmt_aliases = {
+        "b": "bold",
+        "i": "italic",
+        "italics": "italic",
+        "u": "underline",
+        "underlined": "underline",
+        "strike": "strikethrough",
+        "color": "text_color",
+        "colour": "text_color",
+        "font_color": "text_color",
+        "font_colour": "text_color",
+        "text_colour": "text_color",
+        "fg_color": "text_color",
+        "bg": "highlight_color",
+        "bg_color": "highlight_color",
+        "highlight": "highlight_color",
+        "marker": "highlight_color",
+        "font": "font_family",
+        "font_style": "font_family",
+        "font_name": "font_family",
+        "typeface": "font_family",
+        "size": "font_size",
+        "text_size": "font_size",
+        "bullets": "bullet_list",
+        "bullet": "bullet_list",
+        "numbers": "numbered_list",
+        "numbered": "numbered_list",
+    }
+    fmt = _fmt_aliases.get(fmt, fmt)
     val = (value or "").strip()
     tgt = (target or "").strip()
 
+    # Smart rescue when caller passes format_type='font_style'|'font_family'|'style' with value='bold'|'italic'|'underline'...
+    _val_style_low = val.lower().replace("-", "_").replace(" ", "_")
+    _STYLE_VALUES = {
+        "bold": "bold", "b": "bold",
+        "italic": "italic", "italics": "italic", "i": "italic",
+        "underline": "underline", "underlined": "underline", "u": "underline",
+        "strikethrough": "strikethrough", "strike": "strikethrough",
+        "uppercase": "uppercase", "lowercase": "lowercase", "sentence_case": "sentence_case",
+        "clear_formatting": "clear_formatting", "normal": "clear_formatting",
+    }
+    if fmt in ("font_family", "style", "text_style", "format_text", "") and _val_style_low in _STYLE_VALUES:
+        fmt = _STYLE_VALUES[_val_style_low]
+        val = ""
+
     # Validate Gmail capability honestly BEFORE transforming
     if fmt == "font_family":
-        css_font = GMAIL_SUPPORTED_FONTS.get(val.lower())
+        val_norm_font = val.lower().replace("_", " ").strip()
+        css_font = GMAIL_SUPPORTED_FONTS.get(val.lower()) or GMAIL_SUPPORTED_FONTS.get(val_norm_font)
         if not css_font:
             supported = ", ".join(sorted({"Sans Serif", "Serif", "Fixed Width", "Wide", "Narrow", "Comic Sans MS", "Garamond", "Georgia", "Tahoma", "Trebuchet MS", "Verdana"}))
             return {
@@ -1101,7 +1595,7 @@ def apply_body_formatting(
                 "error": f"Gmail does not natively support the font '{val}'. Available Gmail fonts: {supported}.",
             }
     if fmt == "text_color":
-        c_low = val.lower()
+        c_low = val.lower().replace("_", " ").strip()
         css_color = val if re.fullmatch(r"#[0-9a-fA-F]{3,6}", val) else GMAIL_NAMED_COLORS.get(c_low)
         if not css_color:
             return {
@@ -1109,10 +1603,10 @@ def apply_body_formatting(
                 "supported": False,
                 "html": before,
                 "text": html_to_plain_text(before),
-                "error": f"Unsupported color '{val}'. Try standard Gmail colors like blue, red, green, purple, orange, navy, gray, or a #hex code.",
+                "error": f"Unsupported color '{val}'. Try standard Gmail colors like blue, dark blue, light blue, red, green, purple, orange, navy, gray, or a #hex code.",
             }
     if fmt in ("highlight", "highlight_color", "background_color"):
-        c_low = val.lower()
+        c_low = val.lower().replace("_", " ").strip()
         css_bg = val if re.fullmatch(r"#[0-9a-fA-F]{3,6}", val) else GMAIL_HIGHLIGHT_COLORS.get(c_low, GMAIL_NAMED_COLORS.get(c_low))
         if not css_bg:
             return {"ok": False, "supported": False, "html": before, "text": html_to_plain_text(before), "error": f"Unsupported highlight color '{val}'."}
@@ -1138,7 +1632,7 @@ def apply_body_formatting(
         if fmt in ("strikethrough", "strike"):
             return f"<s>{inner_html}</s>"
         if fmt == "font_family":
-            return f'<span style="font-family:{GMAIL_SUPPORTED_FONTS[val.lower()]};">{inner_html}</span>'
+            return f'<span style="font-family:{css_font};">{inner_html}</span>'
         if fmt == "font_size":
             return f'<span style="font-size:{css_size};">{inner_html}</span>'
         if fmt == "text_color":
@@ -1230,7 +1724,22 @@ def apply_body_formatting(
             before, tgt, _wrap_inline, occurrence=1, whole_word=re.match(r"^\w+$", tgt) is not None
         )
         if not ok_c:
-            return {"ok": False, "html": before, "text": html_to_plain_text(before), "error": f"Could not find '{tgt}' in email body."}
+            import difflib as _difflib
+            plain_words = list(dict.fromkeys(re.findall(r"[A-Za-z0-9_']+", html_to_plain_text(before))))
+            low_to_orig: dict[str, str] = {}
+            for w in plain_words:
+                low_to_orig.setdefault(w.lower(), w)
+            close_low = _difflib.get_close_matches(tgt.lower(), list(low_to_orig.keys()), n=3, cutoff=0.50)
+            close = [low_to_orig[c] for c in close_low]
+            hint = f" Closest words in email body: {', '.join(close)}." if close else ""
+            return {
+                "ok": False,
+                "needs_clarification": bool(close),
+                "suggestions": close,
+                "html": before,
+                "text": html_to_plain_text(before),
+                "error": f"Could not find '{tgt}' in email body.{hint}",
+            }
         return {
             "ok": True,
             "format": fmt,
@@ -1360,12 +1869,14 @@ def generate_professional_email(
     sign_off: str = "",
     include_subject: bool = True,
     extra_details: str = "",
+    research: bool = False,
 ) -> dict[str, Any]:
     """Generate a complete, well-structured, context-appropriate email (subject + multi-paragraph body).
 
-    Strictly obeys Phase 4 & 5 rules:
+    Strictly obeys Phase 4, 5 & 9 rules:
       - Matches tone & length to purpose (warm/natural for birthday wishes, formal/structured for job/business/academic).
-      - Never invents personal facts, dates, promises, or relationships.
+      - Runs current web research via `core.seo_research_agent` ONLY when `research=True` (never on ordinary emails!).
+      - Never invents personal facts, dates, promises, statistics, or relationships.
       - Uses exact requested signature, or verified saved profile name if unspecified (empty if none configured).
     """
     purp = (purpose or "").strip()
@@ -1376,27 +1887,43 @@ def generate_professional_email(
     rec_display = (recipient_name or "").strip()
     lang_use = (language or "English").strip()
     tone_use = (tone or "auto").strip()
+    research_notes = ""
+    if research:
+        try:
+            from core.seo_research_agent import research_topic_dated
+            r_out = research_topic_dated(purp)
+            if isinstance(r_out, dict) and r_out.get("summary"):
+                research_notes = str(r_out["summary"])[:900]
+        except Exception:
+            try:
+                from actions.web_search import web_search
+                s_out = str(web_search({"mode": "search", "query": purp}) or "")
+                if s_out:
+                    research_notes = s_out[:900]
+            except Exception:
+                pass
 
     prompt = (
-        "You are writing a real, polished email to be typed directly into Gmail.\n"
-        f"Purpose: {purp}\n"
+        "You are an expert writer crafting a polished, ChatGPT-quality email ready to send in Gmail.\n"
+        f"Purpose / Topic: {purp}\n"
         f"Recipient Name: {rec_display or '(not specified — use a natural greeting without inventing a name)'}\n"
-        f"Requested Tone: {tone_use} (choose the best natural tone if 'auto': warm & heartfelt for birthday/personal, polished & formal for job/college/business/official)\n"
-        f"Language: {lang_use}\n"
-        f"Requested Sign-off: {sign_off or '(choose natural context-matched sign-off such as Warm wishes, or Best regards,)'}\n"
+        f"Requested Tone: {tone_use} (if 'auto': warm, genuine & personal for birthday/festival/function/personal wishes; respectful, crisp & structured for leave letter/job application/internship/official/college/business/complaint/follow-up)\n"
+        f"Language & Script: {lang_use} (preserve exact requested language — English, Tamil Unicode, or Tanglish)\n"
+        f"Requested Sign-off: {sign_off or '(match tone naturally: Warm wishes, / With love, / Best regards, / Sincerely,)'}\n"
         f"Sender Signature Name: {final_sig_name or '(omit sender name — end with sign-off only)'}\n"
         + (f"Extra Details: {extra_details}\n" if extra_details else "")
-        + "\nSTRICT RULES:\n"
-        "1. Write a COMPLETE, natural, well-structured email with:\n"
-        "   - Clear Greeting\n"
-        "   - Thoughtful Opening sentence\n"
-        "   - 2 to 3 well-developed paragraphs for the main message and supporting thoughts (NOT just 3 short generic lines)\n"
-        "   - Warm/appropriate closing sentence\n"
-        "   - Sign-off + Sender Signature Name (ONLY if Sender Signature Name is provided above)\n"
-        "2. Match length naturally to the occasion — detailed and polished, never robotic or bloated.\n"
-        "3. Do NOT force corporate jargon into a friendly birthday message.\n"
-        "4. NEVER invent personal details, specific dates, ages, gift promises, phone numbers, company names, or facts not provided.\n"
-        "5. Return STRICT JSON ONLY with keys {\"subject\": \"...\", \"body\": \"...\", \"tone\": \"...\"}. Use \\n\\n between paragraphs in body.\n"
+        + (f"Verified Current Research Notes (use only if directly relevant; NEVER fabricate statistics):\n{research_notes}\n" if research_notes else "")
+        + "\nTOPIC-SPECIFIC EXCELLENCE GUIDE:\n"
+        "- Birthday wishes (personal/friend): heartfelt, cheerful, specific to friendship/joy — NEVER write 'on behalf of the entire team', 'workplace', or 'continued prosperity' unless the user explicitly asked for a corporate/team/boss email!\n"
+        "- Leave letter: crisp formal subject ('Leave Application – [Date/Reason]'), clear request, bracketed placeholders like [Start Date] if omitted, coverage/handover note, respectful closing.\n"
+        "- Job / internship application: sharp subject ('Application for <Role> – <Name>'), strong concise opening, 2 focused paragraphs highlighting fit/enthusiasm (no fabricated degrees/metrics), polite call to action & closing.\n"
+        "- Festival / wedding / function invitation: warm, celebratory subject & inviting body with bracketed [Date] / [Time] / [Venue] placeholders only when not provided.\n"
+        "- Thank you / follow-up / apology / meeting / business / complaint: natural opening, clear main point, actionable next step, polite closing.\n"
+        "\nSTRICT RULES:\n"
+        "1. Structure: clear Greeting -> engaging Opening -> 2 to 3 well-written paragraphs -> natural Closing -> Sign-off (+ Sender Name ONLY if provided).\n"
+        "2. Sound genuinely human, articulate, and tailored — zero robotic fluff, zero clichés, zero typos.\n"
+        "3. NEVER invent personal facts, ages, dates, gift promises, company names, attachments, or credentials not given above.\n"
+        "4. Return STRICT JSON ONLY: {\"subject\": \"...\", \"body\": \"...\", \"tone\": \"...\"}. Use \\n\\n between paragraphs in body.\n"
     )
 
     try:

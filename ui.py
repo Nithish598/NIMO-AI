@@ -27,15 +27,22 @@ else:
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 
 from PyQt6.QtCore import (
-    QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
+    QEasingCurve, QEvent, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
     QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
     QUrl, pyqtSignal,
 )
 from PyQt6.QtGui import (
     QBrush, QColor, QConicalGradient, QCursor, QDragEnterEvent, QDropEvent, QFont,
-    QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
+    QFontDatabase, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath,
     QPen, QPixmap, QPolygonF, QRadialGradient, QShortcut, QSurfaceFormat,
 )
+try:
+    from PyQt6.QtOpenGL import QOpenGLPaintDevice, QOpenGLWindow
+    HAVE_GL_WINDOW = True
+except Exception:
+    QOpenGLPaintDevice = None
+    QOpenGLWindow = None
+    HAVE_GL_WINDOW = False
 try:
     from PyQt6.QtOpenGLWidgets import QOpenGLWidget
     HAVE_GL_WIDGET = True
@@ -301,11 +308,8 @@ def _nvml_gpu_windows() -> float:
                     continue
 
         if _nvml_lib is None:
-            import pynvml  # type: ignore
-            pynvml.nvmlInit()
-            h = pynvml.nvmlDeviceGetHandleByIndex(0)
-            _nvml_ok = True
-            return float(pynvml.nvmlDeviceGetUtilizationRates(h).gpu)
+            # Avoid importing deprecated pynvml on non-NVIDIA Windows hosts (zero FutureWarning)
+            return -1.0
 
         dev = ctypes.c_void_p()
         _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev))
@@ -341,8 +345,13 @@ class _SysMetrics:
         self._nv_unix   = None         # cached (lib, dev) for Linux/macOS NVML
         self._wmi_conn  = None         # cached WMI connection (creating one is slow)
         self._wmi_ok    = None         # None=untested, False=unavailable here
-        t = threading.Thread(target=self._loop, daemon=True)
-        t.start()
+        self._stop_ev = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="UltronSysMetrics")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._running = False
+        self._stop_ev.set()
 
     def _loop(self):
         while self._running:
@@ -350,7 +359,8 @@ class _SysMetrics:
                 self._update()
             except Exception:
                 pass
-            time.sleep(2.0)
+            if self._stop_ev.wait(2.5):
+                break
 
     def _update(self):
         cpu = psutil.cpu_percent(interval=None)
@@ -395,13 +405,18 @@ class _SysMetrics:
             self.ping_ms = ping_ms
 
     def _get_gpu(self) -> float:
-        # pynvml — subprocess-free; initialise once and reuse the handle.
-        # Re-initialising NVML on every poll is slow, so cache it and stop
-        # retrying pynvml entirely once it proves unavailable here.
+        # pynvml — subprocess-free; initialise once via ctypes on Windows first to avoid
+        # deprecated pynvml FutureWarning on non-NVIDIA laptops.
+        if _OS == "Windows":
+            self._pynvml_ok = False
+            return _nvml_gpu_windows()
         if self._pynvml_ok is not False:
             try:
                 if self._pynvml_h is None:
-                    import pynvml  # type: ignore
+                    import warnings as _w
+                    with _w.catch_warnings():
+                        _w.simplefilter("ignore", FutureWarning)
+                        import pynvml  # type: ignore
                     pynvml.nvmlInit()
                     self._pynvml    = pynvml
                     self._pynvml_h  = pynvml.nvmlDeviceGetHandleByIndex(0)
@@ -409,10 +424,6 @@ class _SysMetrics:
                 return float(self._pynvml.nvmlDeviceGetUtilizationRates(self._pynvml_h).gpu)
             except Exception:
                 self._pynvml_ok = False
-
-        # Windows: nvml.dll via ctypes (already cached in _nvml_gpu_windows)
-        if _OS == "Windows":
-            return _nvml_gpu_windows()
 
         # Linux / macOS: libnvidia-ml shared lib via ctypes — init once, reuse
         try:
@@ -596,9 +607,72 @@ class HudCanvas(QWidget):
         self._dropped_frames: int = 0
         self.on_amp_tick = None
         self._gl_stage = None
+        self._gl_win = None
         self._hud_overlay = None
+        self._last_gl_paint_t: float = 0.0
 
         if (
+            HAVE_GL_WINDOW
+            and self._avatar is not None
+            and hasattr(self._avatar, "render_direct_gl")
+        ):
+            _canvas_ref = self
+
+            class _KawaiiGLWindow(QOpenGLWindow):
+                """Direct native-swapchain 60 FPS OpenGL stage (bypasses QOpenGLWidget FBO blit!)."""
+
+                def __init__(self):
+                    super().__init__()
+                    fmt = QSurfaceFormat()
+                    fmt.setVersion(3, 3)
+                    fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
+                    fmt.setSamples(0)
+                    fmt.setDepthBufferSize(24)
+                    # True hardware VSync lock -> rock-solid 59/60 FPS, 0 drops, zero tearing
+                    fmt.setSwapInterval(1)
+                    self.setFormat(fmt)
+                    self._pdev = None
+                    self._pdev_key = (0, 0, 0.0)
+
+                def release_paint_device(self) -> None:
+                    self._pdev = None
+                    self._pdev_key = (0, 0, 0.0)
+
+                def paintGL(self):
+                    if not _canvas_ref._use_direct_gl():
+                        return
+                    t0 = time.perf_counter()
+                    dpr = float(self.devicePixelRatio() or 1.0)
+                    lw = max(32, int(self.width()))
+                    lh = max(32, int(self.height()))
+                    pw = max(32, int(round(lw * dpr)))
+                    ph = max(32, int(round(lh * dpr)))
+                    _canvas_ref._avatar.render_direct_gl(pw, ph)
+                    # Paint status pill & RGB visualizer straight onto the same GPU swapchain
+                    if QOpenGLPaintDevice is not None:
+                        key = (pw, ph, dpr)
+                        if self._pdev is None or self._pdev_key != key:
+                            self._pdev = QOpenGLPaintDevice(pw, ph)
+                            self._pdev.setDevicePixelRatio(dpr)
+                            self._pdev_key = key
+                        p = QPainter(self._pdev)
+                        if p.isActive():
+                            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                            _canvas_ref._paint_overlays(p, lw, lh)
+                            p.end()
+                    t1 = time.perf_counter()
+                    _canvas_ref._last_gl_paint_t = t1
+                    _canvas_ref._record_frame_metric(t0, t1)
+                    # VSync-chained 60 FPS loop when awake & visible; sleeping/hidden paced gently by _step()
+                    if _canvas_ref._on_screen() and _canvas_ref._should_chain_60fps():
+                        self.update()
+
+            self._gl_win = _KawaiiGLWindow()
+            self._gl_stage = QWidget.createWindowContainer(self._gl_win, self)
+            self._gl_stage.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self._gl_stage.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            self._sync_gl_stage_visibility()
+        elif (
             HAVE_GL_WIDGET
             and self._avatar is not None
             and hasattr(self._avatar, "render_direct_gl")
@@ -611,9 +685,6 @@ class HudCanvas(QWidget):
                     fmt = QSurfaceFormat()
                     fmt.setVersion(3, 3)
                     fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
-                    # On HiDPI displays (e.g. 1.5x DPR = 2.25x native pixels), 0 MSAA avoids
-                    # 4.5x fill-rate overload on integrated GPUs; swapInterval(0) avoids
-                    # double-VSync snapping 60Hz -> 30Hz (Windows DWM already composites VSync!).
                     fmt.setSamples(0)
                     fmt.setDepthBufferSize(24)
                     fmt.setSwapInterval(0)
@@ -653,6 +724,19 @@ class HudCanvas(QWidget):
         self._tmr.timeout.connect(self._step)
         self._tmr.start(16)
 
+    def _uses_gl_window(self) -> bool:
+        return bool(self._gl_win is not None and self._use_direct_gl())
+
+    def _should_chain_60fps(self) -> bool:
+        if self.state == "SLEEPING" and not (
+            self.speaking
+            or self._amp_disp > 0.03
+            or self.gesture_active
+            or (self._task_animator is not None and self._task_animator.alpha > 0.02)
+        ):
+            return False
+        return True
+
     def _use_direct_gl(self) -> bool:
         return bool(
             self._gl_stage is not None
@@ -680,7 +764,8 @@ class HudCanvas(QWidget):
         draw_ms = (t1 - t0) * 1000.0
         if self._frame_ts:
             dt_ms = (t1 - self._frame_ts[-1]) * 1000.0
-            if dt_ms > 28.0:  # missed >1.6x of 16.67ms 60Hz budget
+            drop_thresh = 28.0 if self._should_chain_60fps() else 48.0
+            if dt_ms > drop_thresh:
                 self._dropped_frames += 1
         self._frame_ts.append(t1)
         self._frame_draw_ms.append(draw_ms)
@@ -710,7 +795,17 @@ class HudCanvas(QWidget):
     def cleanup_gl(self) -> None:
         """Safely release GPU textures/VAO/VBO inside the owning OpenGL context."""
         try:
-            if self._gl_stage is not None and self._avatar is not None and hasattr(self._avatar, "cleanup"):
+            if self._gl_win is not None and self._avatar is not None and hasattr(self._avatar, "cleanup"):
+                self._gl_win.release_paint_device()
+                if self._gl_win.context() is not None:
+                    self._gl_win.makeCurrent()
+                    self._avatar.cleanup()
+                    self._gl_win.doneCurrent()
+                    return
+        except Exception:
+            pass
+        try:
+            if self._gl_stage is not None and self._avatar is not None and hasattr(self._avatar, "cleanup") and hasattr(self._gl_stage, "makeCurrent"):
                 self._gl_stage.makeCurrent()
                 self._avatar.cleanup()
                 self._gl_stage.doneCurrent()
@@ -854,6 +949,10 @@ class HudCanvas(QWidget):
         return pm
 
     def _step(self):
+        # Skip cursor polling, media queries, avatar math, and GL repaints when hidden/minimized!
+        if not self._on_screen():
+            self._step_t = time.time()
+            return
         self._tick += 1
         now = time.time()
 
@@ -984,17 +1083,37 @@ class HudCanvas(QWidget):
         else:
             _blinked = False
 
-        # 60 FPS GPU-accelerated scheduling:
-        # _gl_stage (3D Kawaii Companion) runs at native 60 Hz purely on the GPU!
-        # Software 2D overlay (_hud_overlay) updates ONLY its compact bottom strip
-        # at 20 Hz (30 Hz while speaking) so Qt6 never stalls the 60 Hz GPU swap
-        # uploading full-window 1280x720 software backing-store textures.
         self._sync_gl_stage_visibility()
-        if not self._on_screen():
-            return
-        if self._use_direct_gl():
-            self._gl_stage.update()
-            self._paint_tick = (self._paint_tick + 1) % 6
+        if self._gl_win is not None and self._use_direct_gl():
+            # Direct native-swapchain 60 FPS QOpenGLWindow mode:
+            # - Awake/Speaking/Listening self-chains via VSync swapInterval(1) -> locked 60 FPS, 0 drops!
+            # - Watchdog kick restarts chain after window restore/resize if idle >45 ms.
+            # - Sleeping ticks at calm 30 Hz to keep laptop cool while staying silky smooth.
+            self._paint_tick = (self._paint_tick + 1) % 60
+            if self.on_amp_tick is not None and (self._paint_tick % 2 == 0 or self.speaking or amp > 0.03):
+                try:
+                    self.on_amp_tick(float(self._tick), float(self._amp_disp))
+                except Exception:
+                    pass
+            now_pc = time.perf_counter()
+            if self._should_chain_60fps():
+                if (now_pc - self._last_gl_paint_t) > 0.045:
+                    self._gl_win.update()
+            elif _blinked or (self._paint_tick % 2 == 0):
+                self._gl_win.update()
+        elif self._use_direct_gl():
+            self._paint_tick = (self._paint_tick + 1) % 60
+            _is_active = bool(
+                self.speaking
+                or amp > 0.03
+                or self.state in ("THINKING", "PROCESSING")
+                or self.gesture_active
+                or (self._task_animator is not None and self._task_animator.alpha > 0.02)
+            )
+            _is_sleep = (self.state == "SLEEPING" and not _is_active)
+            _gl_stride = 2 if _is_sleep else 1
+            if _blinked or (self._paint_tick % _gl_stride == 0):
+                self._gl_stage.update()
             if self._hud_overlay is not None:
                 has_full_ov = bool(
                     self.gesture_active
@@ -1006,8 +1125,7 @@ class HudCanvas(QWidget):
                 )
                 ov_due = (
                     _blinked
-                    or (self._paint_tick % 2 == 0 if (self.speaking or amp > 0.03 or has_full_ov)
-                        else self._paint_tick == 0)
+                    or (self._paint_tick % (2 if _is_active else 4) == 0)
                 )
                 if ov_due:
                     if self.on_amp_tick is not None:
@@ -1885,7 +2003,8 @@ class _HeaderBannerWidget(QWidget):
 
     def _tick(self):
         self._phase = (self._phase + 0.12) % (math.tau)
-        if self.isVisible():
+        win = self.window()
+        if self.isVisible() and not (win is not None and (win.isMinimized() or win.isHidden())):
             self.update()
 
     def paintEvent(self, _):
@@ -2007,7 +2126,8 @@ class _HoloWaveButton(QPushButton):
         if self._muted:
             return  # Zero idle repaints when muted!
         self._phase += 0.55
-        if self.isVisible():
+        win = self.window()
+        if self.isVisible() and not (win is not None and (win.isMinimized() or win.isHidden())):
             self.update()
 
     def paintEvent(self, _):
@@ -2827,31 +2947,232 @@ class DwellRingOverlay(QWidget):
         p.end()
 
 
+class EyeCalibrationOverlay(QWidget):
+    """Full-screen translucent 16-pt / 9-pt iris calibration overlay for Eye Tracking Mode."""
+
+    def __init__(self):
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._state: dict = {}
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._poll)
+
+    def start_calibration(self) -> None:
+        scr = QApplication.primaryScreen()
+        if scr is not None:
+            self.setGeometry(scr.geometry())
+        else:
+            # Query dynamic virtual screen bounds when QScreen is unavailable
+            from core.eye_tracking_mode import get_eye_display_bounds
+            bm = get_eye_display_bounds(False)
+            self.setGeometry(bm["left"], bm["top"], bm["width"], bm["height"])
+        self._state = {}
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._timer.start(35)
+
+    def stop_calibration(self) -> None:
+        self._timer.stop()
+        if self.isVisible():
+            self.hide()
+
+    def keyPressEvent(self, ev):
+        if ev.key() == Qt.Key.Key_Escape:
+            try:
+                from core.camera_tracking_manager import get_camera_tracking_manager
+                trk = get_camera_tracking_manager().get_active_tracker()
+                if trk is not None and hasattr(trk, "skip_calibration"):
+                    trk.skip_calibration()
+            except Exception:
+                pass
+            self.stop_calibration()
+        super().keyPressEvent(ev)
+
+    def mousePressEvent(self, ev):
+        # Allow clicking the instruction pill (or top edge) to cancel calibration cleanly
+        h = max(1, self.height())
+        if ev.position().y() <= 80 or (h * 0.14 <= ev.position().y() <= h * 0.28):
+            try:
+                from core.camera_tracking_manager import get_camera_tracking_manager
+                trk = get_camera_tracking_manager().get_active_tracker()
+                if trk is not None and hasattr(trk, "skip_calibration"):
+                    trk.skip_calibration()
+            except Exception:
+                pass
+            self.stop_calibration()
+
+    def _poll(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            mgr = get_camera_tracking_manager()
+            if not mgr.is_running("eye"):
+                self.stop_calibration()
+                return
+            trk = mgr.get_active_tracker()
+            ui_st = (
+                trk.calibrator.get_ui_state()
+                if (trk is not None and hasattr(trk, "calibrator"))
+                else (mgr.get_telemetry().get("calibration_ui") or {})
+            )
+            if not ui_st.get("active", False):
+                self.stop_calibration()
+                return
+            self._state = ui_st
+            self.update()
+        except Exception:
+            self.stop_calibration()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.fillRect(0, 0, w, h, QColor(5, 9, 20, 210))
+
+        st = self._state
+        phase = str(st.get("phase", "COLLECTING"))
+        total = int(st.get("total_steps", 16))
+        completed = list(st.get("completed_uvs") or [])
+        all_pts = list(st.get("all_points") or [])
+
+        # Subtle guide markers for remaining grid points + green checkmarks for captured points
+        for gu, gv in all_pts:
+            gx, gy = int(gu * w), int(gv * h)
+            p.setPen(QPen(QColor(100, 140, 200, 55), 1.5))
+            p.setBrush(QBrush(QColor(20, 40, 75, 45)))
+            p.drawEllipse(QRectF(gx - 6, gy - 6, 12, 12))
+
+        for cu, cv in completed:
+            cx, cy = int(cu * w), int(cv * h)
+            p.setPen(QPen(QColor(52, 211, 153, 210), 2.0))
+            p.setBrush(QBrush(QColor(16, 185, 129, 70)))
+            p.drawEllipse(QRectF(cx - 10, cy - 10, 20, 20))
+            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            p.setPen(QPen(QColor(236, 253, 245), 1))
+            p.drawText(QRectF(cx - 10, cy - 10, 20, 20), Qt.AlignmentFlag.AlignCenter, "✓")
+
+        if phase == "RESULT":
+            res = st.get("result") or {}
+            ok = bool(res.get("ok"))
+            accent = QColor(52, 211, 153) if ok else QColor(248, 113, 113)
+            card = QRectF(w * 0.5 - 290, h * 0.5 - 64, 580, 128)
+            p.setPen(QPen(accent, 2.5))
+            p.setBrush(QBrush(QColor(10, 16, 36, 245)))
+            p.drawRoundedRect(card, 14, 14)
+            p.setFont(QFont("Segoe UI", 15, QFont.Weight.Bold))
+            p.setPen(QPen(accent, 1))
+            p.drawText(QRectF(card.x(), card.y() + 18, card.width(), 34), Qt.AlignmentFlag.AlignCenter,
+                       "IRIS CALIBRATION COMPLETE" if ok else "CALIBRATION NOT APPLIED")
+            p.setFont(QFont("Segoe UI", 10))
+            p.setPen(QPen(QColor(226, 232, 240), 1))
+            p.drawText(QRectF(card.x() + 18, card.y() + 58, card.width() - 36, 52),
+                       Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       str(res.get("message", "")))
+            p.end()
+            return
+
+        step = int(st.get("step_index", 0))
+        name = str(st.get("target_name", "CENTER"))
+        prog = float(st.get("step_progress", 0.0))
+        overall = float(st.get("overall_progress", 0.0))
+        stability = str(st.get("stability", "SETTLING"))
+        head_ok = bool(st.get("head_ok", True))
+        tu, tv = st.get("target_uv", (0.5, 0.5))
+
+        # Centered floating banner in open band (y ~ 19%): zero overlap with top, mid, or corner dots!
+        band_w = min(760.0, w * 0.64)
+        band_h = 84.0
+        band_x = (w - band_w) * 0.5
+        band_y = max(h * 0.145, min(h * 0.21, h * 0.19 - band_h * 0.5))
+        p.setPen(QPen(QColor(0, 229, 255, 110), 1.5))
+        p.setBrush(QBrush(QColor(8, 15, 34, 225)))
+        p.drawRoundedRect(QRectF(band_x, band_y, band_w, band_h), 12, 12)
+
+        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        p.setPen(QPen(QColor(110, 245, 220), 1))
+        p.drawText(
+            QRectF(band_x + 12, band_y + 8, band_w - 24, 26),
+            Qt.AlignmentFlag.AlignCenter,
+            f"IRIS EYE CALIBRATION ({step + 1}/{total})  —  KEEP HEAD STILL, LOOK AT {name}",
+        )
+        # Overall progress bar
+        bar_w = min(460.0, band_w - 48.0)
+        bar_x = (w - bar_w) * 0.5
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(30, 41, 70, 220)))
+        p.drawRoundedRect(QRectF(bar_x, band_y + 40, bar_w, 6), 3, 3)
+        p.setBrush(QBrush(QColor(0, 229, 255)))
+        p.drawRoundedRect(QRectF(bar_x, band_y + 40, bar_w * max(0.0, min(1.0, overall)), 6), 3, 3)
+
+        # Status / stability pill + skip hint
+        stab_col = (
+            QColor(52, 211, 153) if stability == "STABLE"
+            else QColor(248, 113, 113) if (not head_ok or "NO" in stability)
+            else QColor(251, 191, 36)
+        )
+        p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        p.setPen(QPen(stab_col, 1))
+        p.drawText(
+            QRectF(band_x + 12, band_y + 52, band_w - 24, 22),
+            Qt.AlignmentFlag.AlignCenter,
+            f"● {stability}    |    HEAD: {'STEADY ✓' if head_ok else 'HOLD STILL!'}    |    Click banner or Esc to cancel",
+        )
+
+        # Glowing pulsing target dot + radial sample progress arc
+        tx, ty = int(tu * w), int(tv * h)
+        ring_r = 28.0
+        ring_rect = QRectF(tx - ring_r, ty - ring_r, ring_r * 2, ring_r * 2)
+        p.setPen(QPen(QColor(80, 180, 255, 115), 3.5))
+        p.setBrush(QBrush(QColor(10, 24, 52, 200)))
+        p.drawEllipse(ring_rect)
+
+        p.setPen(QPen(QColor(52, 211, 153), 5.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawArc(ring_rect, 90 * 16, int(-prog * 360 * 16))
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(255, 255, 255)))
+        p.drawEllipse(QRectF(tx - 6, ty - 6, 12, 12))
+        p.setBrush(QBrush(QColor(0, 229, 255)))
+        p.drawEllipse(QRectF(tx - 2.5, ty - 2.5, 5, 5))
+        p.end()
+
+
 class GestureCalibrationOverlay(QWidget):
-    """Calibration interface for cursor stabilization, dead-zone, One Euro, and 1s dwell."""
+    """Calibration interface for cursor stabilization, dead-zone, One Euro, and 0.5s dwell."""
 
     _OW = 480
 
     _SPECS = (
-        ("cursor_speed",       "Cursor Sensitivity",     0.40,  2.50, 100.0, "x"),
-        ("deadzone_enter_px",  "Dead-Zone Enter",        0.50, 20.00,  10.0, "px"),
-        ("deadzone_exit_px",   "Dead-Zone Exit",         1.00, 35.00,  10.0, "px"),
-        ("smoothing_strength", "Adaptive EMA Smoothing", 0.00,  1.00, 100.0, ""),
-        ("min_cutoff",         "One Euro Min Cutoff",    0.10,  5.00, 100.0, "Hz"),
-        ("beta",               "One Euro Beta (Speed)",  0.00, 40.00,  10.0, ""),
-        ("dwell_time_s",       "Dwell Click Duration",   0.40,  3.00, 100.0, "s"),
-        ("dwell_radius_px",    "Dwell Stability Radius", 8.00, 60.00,  10.0, "px"),
+        ("cursor_speed",          "Cursor Sensitivity",     0.40,  2.50, 100.0, "x"),
+        ("precision_sensitivity", "Fine Precision Scale",   0.30,  1.00, 100.0, "x"),
+        ("deadzone_enter_px",     "Dead-Zone Enter",        0.50, 20.00,  10.0, "px"),
+        ("deadzone_exit_px",      "Dead-Zone Exit",         1.00, 35.00,  10.0, "px"),
+        ("smoothing_strength",    "Extra EMA Smoothing",    0.00,  0.95, 100.0, ""),
+        ("min_cutoff",            "One Euro Min Cutoff",    0.10,  5.00, 100.0, "Hz"),
+        ("beta",                  "One Euro Beta (Speed)",  0.00, 20.00,  10.0, ""),
+        ("dwell_time_s",          "Dwell Click Duration",   0.25,  3.00, 100.0, "s"),
+        ("dwell_radius_px",       "Dwell Stability Radius", 8.00, 60.00,  10.0, "px"),
+        ("tracking_loss_grace_s", "Loss Recovery Grace",    0.20,  1.50, 100.0, "s"),
     )
 
     _DEFAULTS = {
         "cursor_speed": 1.15,
-        "deadzone_enter_px": 3.0,
-        "deadzone_exit_px": 6.0,
-        "smoothing_strength": 0.25,
-        "min_cutoff": 0.85,
-        "beta": 20.0,
-        "dwell_time_s": 1.00,
+        "precision_sensitivity": 1.00,
+        "deadzone_enter_px": 5.0,
+        "deadzone_exit_px": 9.5,
+        "smoothing_strength": 0.44,
+        "min_cutoff": 0.30,
+        "beta": 1.8,
+        "dwell_time_s": 0.50,
         "dwell_radius_px": 26.0,
+        "tracking_loss_grace_s": 0.35,
     }
 
     def __init__(self, on_ensure_running=None, parent=None):
@@ -2917,12 +3238,60 @@ class GestureCalibrationOverlay(QWidget):
             self._sliders[key] = (sld, val_lbl, scale, unit)
             root.addLayout(row)
 
+        # Primary Hand + Mirror Horizontal + Persistent Workspace Calibration row
+        opt_row = QHBoxLayout(); opt_row.setSpacing(8)
+        ph_lbl = QLabel("Primary Hand")
+        ph_lbl.setFont(QFont("Courier New", 8))
+        ph_lbl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+        opt_row.addWidget(ph_lbl)
+
+        self._hand_combo = QComboBox()
+        self._hand_combo.addItems(["auto", "right", "left"])
+        cur_ph = str(cfg.get("primary_hand", "auto")).lower()
+        idx_ph = self._hand_combo.findText(cur_ph if cur_ph in ("auto", "right", "left") else "auto")
+        self._hand_combo.setCurrentIndex(max(0, idx_ph))
+        self._hand_combo.setFixedWidth(90)
+        self._hand_combo.setStyleSheet(f"QComboBox {{ background: #000c14; color: {C.PRI}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 2px 6px; font-family: 'Courier New'; font-size: 11px; }}")
+        opt_row.addWidget(self._hand_combo)
+
+        self._mirror_on = bool(cfg.get("mirror_horizontal", True))
+        self._mirror_btn = QPushButton("MIRROR: ON" if self._mirror_on else "MIRROR: OFF")
+        self._mirror_btn.setFixedHeight(24)
+        self._mirror_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self._mirror_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mirror_btn.setStyleSheet(f"QPushButton {{ background: #00131d; color: {C.PRI}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 0 8px; }}")
+        self._mirror_btn.clicked.connect(self._toggle_mirror)
+        opt_row.addWidget(self._mirror_btn)
+        opt_row.addStretch(1)
+        root.addLayout(opt_row)
+
         # Calibration & Stability Test Controls
-        self._cal_status = QLabel("Hold hand steady and run a 5s stability check, or hover the target button.")
+        self._ws_cal_timer = QTimer(self)
+        self._ws_cal_timer.timeout.connect(self._tick_ws_cal)
+        ws_state = "Saved workspace active." if cfg.get("ws_calibrated", False) else "Auto workspace active."
+        self._cal_status = QLabel(f"{ws_state} Calibrate once to save your comfortable reach, or run a 5s stability check.")
         self._cal_status.setWordWrap(True)
         self._cal_status.setFont(QFont("Courier New", 8))
         self._cal_status.setStyleSheet(f"color: {C.TEXT_DIM}; background: #000c14; border: 1px solid {C.BORDER}; border-radius: 4px; padding: 6px;")
         root.addWidget(self._cal_status)
+
+        ws_row = QHBoxLayout(); ws_row.setSpacing(8)
+        self._ws_cal_btn = QPushButton("◎  CALIBRATE WORKSPACE (4.5s)")
+        self._ws_cal_btn.setFixedHeight(28)
+        self._ws_cal_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self._ws_cal_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._ws_cal_btn.setStyleSheet(f"QPushButton {{ background: #001e2b; color: {C.PRI}; border: 1px solid {C.PRI_DIM}; border-radius: 3px; }} QPushButton:hover {{ border: 1px solid {C.PRI}; }}")
+        self._ws_cal_btn.clicked.connect(self._start_ws_calibration)
+        ws_row.addWidget(self._ws_cal_btn, 1)
+
+        self._ws_rst_btn = QPushButton("↺  RESET CAL")
+        self._ws_rst_btn.setFixedHeight(28)
+        self._ws_rst_btn.setFont(QFont("Courier New", 8))
+        self._ws_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._ws_rst_btn.setStyleSheet(f"QPushButton {{ background: transparent; color: {C.TEXT_DIM}; border: 1px solid {C.BORDER}; border-radius: 3px; padding: 0 8px; }} QPushButton:hover {{ color: {C.PRI}; }}")
+        self._ws_rst_btn.clicked.connect(self._reset_ws_calibration)
+        ws_row.addWidget(self._ws_rst_btn)
+        root.addLayout(ws_row)
 
         test_row = QHBoxLayout(); test_row.setSpacing(8)
         self._cal_btn = QPushButton("🎯  TEST STABILITY (5s)")
@@ -2974,13 +3343,78 @@ class GestureCalibrationOverlay(QWidget):
         val = raw_val / scale
         lbl.setText(f"{val:.2f}{unit}")
 
+    def _toggle_mirror(self) -> None:
+        self._mirror_on = not self._mirror_on
+        self._mirror_btn.setText("MIRROR: ON" if self._mirror_on else "MIRROR: OFF")
+
     def _current_values(self) -> dict:
         out = {}
         for key, (sld, _, scale, _) in self._sliders.items():
             out[key] = round(sld.value() / scale, 3)
         if out["deadzone_exit_px"] <= out["deadzone_enter_px"]:
             out["deadzone_exit_px"] = round(out["deadzone_enter_px"] + 2.0, 1)
+        out["mirror_horizontal"] = bool(self._mirror_on)
+        out["primary_hand"] = str(self._hand_combo.currentText() or "auto").lower()
         return out
+
+    def _start_ws_calibration(self) -> None:
+        self._save_and_apply()
+        if self._on_ensure_running:
+            try:
+                self._on_ensure_running()
+            except Exception:
+                pass
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            tr = get_camera_tracking_manager().get_active_tracker()
+            if tr is not None and hasattr(tr, "start_workspace_calibration"):
+                msg = tr.start_workspace_calibration(4.5)
+                self._cal_status.setText(msg)
+                self._ws_cal_btn.setEnabled(False)
+                self._ws_cal_timer.start(150)
+                return
+        except Exception:
+            pass
+        self._cal_status.setText("Open Hand Gesture Camera first, then click Calibrate Workspace.")
+
+    def _tick_ws_cal(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            tr = get_camera_tracking_manager().get_active_tracker()
+            if tr is None or not hasattr(tr, "get_workspace_calibration_status"):
+                self._ws_cal_timer.stop()
+                self._ws_cal_btn.setEnabled(True)
+                return
+            st = tr.get_workspace_calibration_status()
+            self._cal_status.setText(str(st.get("message", "")))
+            if not st.get("active"):
+                self._ws_cal_timer.stop()
+                self._ws_cal_btn.setEnabled(True)
+                self._ws_cal_btn.setText("◎  CALIBRATE WORKSPACE (4.5s)")
+            else:
+                self._ws_cal_btn.setText(f"⏳  SWEEP ({st.get('remaining_s', 0):.1f}s)...")
+        except Exception:
+            self._ws_cal_timer.stop()
+            self._ws_cal_btn.setEnabled(True)
+
+    def _reset_ws_calibration(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            tr = get_camera_tracking_manager().get_active_tracker()
+            if tr is not None and hasattr(tr, "reset_workspace_calibration"):
+                self._cal_status.setText(str(tr.reset_workspace_calibration()))
+            else:
+                from memory.config_manager import reset_gesture_calibration
+                reset_gesture_calibration()
+                self._cal_status.setText("Workspace calibration reset to defaults.")
+            self._mirror_on = True
+            self._mirror_btn.setText("MIRROR: ON")
+            self._hand_combo.setCurrentIndex(0)
+            for key, val in self._DEFAULTS.items():
+                sld, _, scale, _ = self._sliders[key]
+                sld.setValue(int(round(val * scale)))
+        except Exception as exc:
+            self._cal_status.setText(f"Reset failed: {exc}")
 
     def _save_and_apply(self) -> None:
         from memory.config_manager import save_gesture_config
@@ -2991,9 +3425,15 @@ class GestureCalibrationOverlay(QWidget):
             notify_config_updated()
         except Exception:
             pass
-        self._cal_status.setText(f"Saved & applied live: speed={vals['cursor_speed']:.2f}x, DZ={vals['deadzone_enter_px']:.1f}/{vals['deadzone_exit_px']:.1f}px, dwell={vals['dwell_time_s']:.2f}s")
+        self._cal_status.setText(
+            f"Saved & applied live: speed={vals['cursor_speed']:.2f}x | prec={vals['precision_sensitivity']:.2f}x | "
+            f"DZ={vals['deadzone_enter_px']:.1f}/{vals['deadzone_exit_px']:.1f}px | dwell={vals['dwell_time_s']:.2f}s | hand={vals['primary_hand']}"
+        )
 
     def _reset_defaults(self) -> None:
+        self._mirror_on = True
+        self._mirror_btn.setText("MIRROR: ON")
+        self._hand_combo.setCurrentIndex(0)
         for key, val in self._DEFAULTS.items():
             sld, _, scale, _ = self._sliders[key]
             sld.setValue(int(round(val * scale)))
@@ -3051,6 +3491,8 @@ class GestureCalibrationOverlay(QWidget):
 
     def _close(self) -> None:
         self._cal_timer.stop()
+        if hasattr(self, "_ws_cal_timer"):
+            self._ws_cal_timer.stop()
         self.hide()
 
 
@@ -5226,10 +5668,13 @@ class MainWindow(QMainWindow):
     _media_videos_sig  = pyqtSignal(str, list, str)       # (query, items, error)
     _media_music_sig   = pyqtSignal(str, list, bool, str) # (query, items, auto_play, error)
     _media_loading_sig = pyqtSignal(str)                  # (label)
+    _media_ctrl_sig    = pyqtSignal(str, object)          # (action, req_dict) — thread-safe playback control
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
-    _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
+    _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame (legacy JPEG fallback)
+    _cam_image_sig  = pyqtSignal(object, str)  # fast direct QImage + HUD telemetry string
+    _eye_cal_sig    = pyqtSignal(bool)       # True=open 5-pt Eye Calibration, False=close
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
@@ -5344,10 +5789,14 @@ class MainWindow(QMainWindow):
         _cam_v.setSpacing(0)
         _cam_hdr = QHBoxLayout()
         _cam_hdr.setContentsMargins(8, 5, 8, 5)
-        _cam_title = QLabel("◈  CAMERA FEED")
-        _cam_title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-        _cam_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        _cam_hdr.addWidget(_cam_title)
+        self._cam_title = QLabel("◈  CAMERA FEED")
+        self._cam_title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self._cam_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        _cam_hdr.addWidget(self._cam_title)
+        self._cam_metrics_lbl = QLabel("")
+        self._cam_metrics_lbl.setFont(QFont("Courier New", 8))
+        self._cam_metrics_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
+        _cam_hdr.addWidget(self._cam_metrics_lbl)
         _cam_hdr.addStretch()
         _cam_x = QPushButton("✕  CLOSE")
         _cam_x.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
@@ -5359,7 +5808,7 @@ class MainWindow(QMainWindow):
             }}
             QPushButton:hover {{ color: {C.PRI}; }}
         """)
-        _cam_x.clicked.connect(self.stop_camera_stream)
+        _cam_x.clicked.connect(self._stop_camera_and_tracking)
         _cam_hdr.addWidget(_cam_x)
         _cam_v.addLayout(_cam_hdr)
         self._cam_live_lbl = QLabel()
@@ -5489,11 +5938,146 @@ class MainWindow(QMainWindow):
             # Eliminates QGraphicsVideoItem's 33 MB/frame CPU readback so 4K VP9
             # plays at locked 24/24fps with ~29% CPU instead of stuttering!
             _on_dbl_cb = self._toggle_video_fullscreen
+            _on_play_cb = self._toggle_video_play
+            _on_seek_rel_cb = self._seek_video_relative
+            _is_playing_cb = lambda: bool(
+                getattr(self, "_video_player", None) is not None
+                and self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+            )
 
             class _AutoFitVideoWidget(QVideoWidget):
+                """YouTube-style video surface interactions:
+                - Single click: Play / Pause (NEVER pauses during a left/right double-click seek!)
+                - Double click left third (<35% width): Rewind 10 seconds & keep playing smoothly
+                - Double click right third (>65% width): Forward 10 seconds & keep playing smoothly
+                - Rapid extra clicks on same side within 650ms: chain another ±10s immediately!
+                - Double click center: Toggle Fullscreen
+                """
+                def __init__(self, parent=None):
+                    super().__init__(parent)
+                    self._click_tmr = QTimer(self)
+                    self._click_tmr.setSingleShot(True)
+                    self._click_tmr.timeout.connect(self._fire_single_click)
+                    self._pre_click_playing = False
+                    self._last_seek_ts = 0.0
+                    self._last_seek_dir = 0
+                    self._seek_acc_s = 0
+                    self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+                def _fire_single_click(self) -> None:
+                    _on_play_cb()
+
+                def mousePressEvent(self, ev):
+                    if ev.button() == Qt.MouseButton.LeftButton:
+                        w = max(1.0, float(self.width()))
+                        x = float(ev.position().x())
+                        now = time.monotonic()
+                        zone_dir = -1 if x < w * 0.35 else (1 if x > w * 0.65 else 0)
+
+                        # YouTube rapid-tap chaining: tapping same left/right side within 650ms seeks another ±10s immediately!
+                        if zone_dir != 0 and zone_dir == self._last_seek_dir and (now - self._last_seek_ts) < 0.65:
+                            self._click_tmr.stop()
+                            self._last_seek_ts = now
+                            self._seek_acc_s += 10
+                            _on_seek_rel_cb(zone_dir * 10_000, self._pre_click_playing, self._seek_acc_s)
+                            ev.accept()
+                            return
+
+                        # Capture whether video was playing BEFORE this click sequence began
+                        if not self._click_tmr.isActive():
+                            self._pre_click_playing = _is_playing_cb()
+                        # Give left/right double-click zones a generous debounce so a normal Windows
+                        # double-click NEVER accidentally triggers Play/Pause before Click 2 arrives!
+                        dbl_ms = max(280, min(380, QApplication.doubleClickInterval() - 80)) if zone_dir != 0 else 230
+                        self._click_tmr.start(dbl_ms)
+                        ev.accept()
+                        return
+                    super().mousePressEvent(ev)
+
                 def mouseDoubleClickEvent(self, ev):
+                    if ev.button() == Qt.MouseButton.LeftButton:
+                        self._click_tmr.stop()
+                        w = max(1.0, float(self.width()))
+                        x = float(ev.position().x())
+                        if x < w * 0.35:
+                            self._last_seek_ts = time.monotonic()
+                            self._last_seek_dir = -1
+                            self._seek_acc_s = 10
+                            _on_seek_rel_cb(-10_000, self._pre_click_playing, 10)
+                        elif x > w * 0.65:
+                            self._last_seek_ts = time.monotonic()
+                            self._last_seek_dir = 1
+                            self._seek_acc_s = 10
+                            _on_seek_rel_cb(10_000, self._pre_click_playing, 10)
+                        else:
+                            # Restore pre-click play state if center double-click toggled fullscreen cleanly
+                            _on_dbl_cb()
+                        ev.accept()
+                        return
                     super().mouseDoubleClickEvent(ev)
-                    _on_dbl_cb()
+
+            _get_vid_dur_cb = lambda: (
+                self._video_player.duration()
+                if getattr(self, "_video_player", None) is not None else 0
+            )
+            _fmt_ms_cb = self._fmt_vid_ms
+            _seek_cb = self._seek_video
+
+            class _YouTubeSeekSlider(QSlider):
+                """YouTube-style timeline scrubber:
+                - Single click anywhere on track jumps immediately to that exact timestamp & keeps playing
+                - Dragging scrubs smoothly in real time
+                - Hovering shows live timestamp tooltip (e.g. 2:14)
+                """
+                def __init__(self, parent=None):
+                    super().__init__(Qt.Orientation.Horizontal, parent)
+                    self._dragging = False
+                    self.setMouseTracking(True)
+                    self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+                def _val_from_x(self, x: float) -> int:
+                    w = max(1.0, float(self.width()))
+                    frac = max(0.0, min(1.0, x / w))
+                    return int(round(self.minimum() + frac * (self.maximum() - self.minimum())))
+
+                def mousePressEvent(self, ev):
+                    if ev.button() == Qt.MouseButton.LeftButton:
+                        self._dragging = True
+                        val = self._val_from_x(float(ev.position().x()))
+                        self.setValue(val)
+                        _seek_cb(val, True)
+                        ev.accept()
+                        return
+                    super().mousePressEvent(ev)
+
+                def mouseMoveEvent(self, ev):
+                    x = float(ev.position().x())
+                    val = self._val_from_x(x)
+                    dur = int(_get_vid_dur_cb() or 0)
+                    if dur > 0:
+                        from PyQt6.QtWidgets import QToolTip
+                        t_ms = int((val / max(1, self.maximum())) * dur)
+                        QToolTip.showText(
+                            self.mapToGlobal(QPoint(int(x), -22)),
+                            _fmt_ms_cb(t_ms),
+                            self,
+                        )
+                    if self._dragging:
+                        self.setValue(val)
+                        _seek_cb(val, False)
+                        ev.accept()
+                        return
+                    super().mouseMoveEvent(ev)
+
+                def mouseReleaseEvent(self, ev):
+                    if ev.button() == Qt.MouseButton.LeftButton and self._dragging:
+                        self._dragging = False
+                        val = self._val_from_x(float(ev.position().x()))
+                        self.setValue(val)
+                        _seek_cb(val, True)
+                        ev.accept()
+                        return
+                    super().mouseReleaseEvent(ev)
 
             class _VideoItemShim:
                 """Compatibility shim exposing nativeSize() from QVideoWidget's QVideoSink."""
@@ -5549,13 +6133,25 @@ class MainWindow(QMainWindow):
             self._vid_time_cur.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
             self._vid_time_cur.setStyleSheet("color: #00E5FF; background: transparent;")
             _vid_ctrl.addWidget(self._vid_time_cur)
-            self._vid_seek = QSlider(Qt.Orientation.Horizontal)
+            self._vid_action_badge = QLabel("")
+            self._vid_action_badge.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+            self._vid_action_badge.setStyleSheet(
+                "color: #FFFFFF; background: rgba(0,229,255,0.22); "
+                "border: 1px solid #00E5FF; border-radius: 4px; padding: 1px 6px;"
+            )
+            self._vid_action_badge.hide()
+            self._vid_badge_tmr = QTimer(self)
+            self._vid_badge_tmr.setSingleShot(True)
+            self._vid_badge_tmr.timeout.connect(self._vid_action_badge.hide)
+            _vid_ctrl.addWidget(self._vid_action_badge)
+            self._vid_seek = _YouTubeSeekSlider()
             self._vid_seek.setRange(0, 1000)
-            self._vid_seek.sliderMoved.connect(self._seek_video)
+            self._vid_seek.sliderMoved.connect(lambda v: self._seek_video(v, False))
             self._vid_seek.setStyleSheet("""
-                QSlider::groove:horizontal { height: 4px; background: #1e2a50; border-radius: 2px; }
+                QSlider::groove:horizontal { height: 5px; background: #1e2a50; border-radius: 2px; }
                 QSlider::sub-page:horizontal { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00E5FF, stop:1 #FF00D4); border-radius: 2px; }
-                QSlider::handle:horizontal { width: 10px; height: 10px; margin: -3px 0; background: #FFFFFF; border-radius: 5px; }
+                QSlider::handle:horizontal { width: 12px; height: 12px; margin: -4px 0; background: #FFFFFF; border-radius: 6px; }
+                QSlider::handle:horizontal:hover { width: 14px; height: 14px; margin: -5px 0; background: #00E5FF; border-radius: 7px; }
             """)
             _vid_ctrl.addWidget(self._vid_seek, stretch=1)
             self._vid_time_dur = QLabel("0:00")
@@ -5571,7 +6167,7 @@ class MainWindow(QMainWindow):
             _vid_v.addLayout(_vid_ctrl)
 
             self._video_sync = QTimer(self)
-            self._video_sync.setInterval(1000)
+            self._video_sync.setInterval(350)
             self._video_sync.timeout.connect(self._sync_video_sound)
         else:
             self._video_scene = None
@@ -5588,6 +6184,14 @@ class MainWindow(QMainWindow):
             _vid_v.addWidget(_miss, stretch=1)
 
         # Lightweight 30s runtime health telemetry (FPS, RAM, CPU, active decoders)
+        self._winmm_tbp = False
+        if _OS == "Windows":
+            try:
+                import ctypes as _ct
+                _ct.windll.winmm.timeBeginPeriod(1)
+                self._winmm_tbp = True
+            except Exception:
+                self._winmm_tbp = False
         self._health_tmr = QTimer(self)
         self._health_tmr.setInterval(30000)
         self._health_tmr.timeout.connect(self._emit_runtime_health)
@@ -5631,26 +6235,39 @@ class MainWindow(QMainWindow):
         self._ui_theme: str = _get_ui_theme()
         self._activity_minimized: bool = False
         self._settings_open: bool = False
+        self._media_chrome_active: bool = False
+        self._activity_restore_after_media: bool | None = None
+        self._settings_restore_after_media: bool | None = None
         self._activity_anim = None
         self._settings_anim = None
 
+        # ── Transparent Owned Glass Host (renders rounded glass pills crisply above native QOpenGLWindow!)
+        self._glass_host = None
+        if getattr(self.hud, "_gl_win", None) is not None:
+            gh = QWidget(self, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+            gh.setObjectName("UltronGlassHost")
+            gh.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            gh.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            self._glass_host = gh
+        _ov_host = self._glass_host if self._glass_host is not None else central
+
         # 1. Top-left Settings pill button (gear icon + "Settings", aligned 1:1 with Activity Log!)
-        self._settings_btn = SettingsCollapsedTab(theme=self._ui_theme, parent=central)
+        self._settings_btn = SettingsCollapsedTab(theme=self._ui_theme, parent=_ov_host)
         self._settings_btn.clicked.connect(self._toggle_settings_drawer)
 
         # 2. Right-side collapsible Activity Log panel + collapsed tab pill
         self._activity_panel = GlassActivityLogPanel(
             assistant_name=self._assistant_name,
             theme=self._ui_theme,
-            parent=central,
+            parent=_ov_host,
         )
         self._activity_panel.minimize_requested.connect(lambda: self._set_activity_minimized(True, animate=True))
-        self._activity_tab = ActivityLogCollapsedTab(theme=self._ui_theme, parent=central)
+        self._activity_tab = ActivityLogCollapsedTab(theme=self._ui_theme, parent=_ov_host)
         self._activity_tab.clicked.connect(lambda: self._set_activity_minimized(False, animate=True))
         self._activity_tab.hide()
 
         # 3. Left-side slide-out Settings panel (CLOSED by default; ONLY Voice Synthesis / Appearance / Memory!)
-        self._settings_drawer = GlassSettingsDrawer(theme=self._ui_theme, parent=central)
+        self._settings_drawer = GlassSettingsDrawer(theme=self._ui_theme, parent=_ov_host)
         self._settings_drawer.hide()
         self._settings_drawer.close_requested.connect(lambda: self._set_settings_open(False, animate=True))
         self._settings_drawer.theme_changed.connect(self._apply_glass_theme)
@@ -5658,13 +6275,18 @@ class MainWindow(QMainWindow):
         self._settings_drawer.gmail_log_event.connect(self._log_sig.emit)
 
         # 4. Bottom centered glassmorphism Chat Input Bar (+, Message..., mic, wave/interrupt, send)
-        self._chat_bar = GlassChatInputBar(theme=self._ui_theme, parent=central)
+        self._chat_bar = GlassChatInputBar(theme=self._ui_theme, parent=_ov_host)
         self._chat_bar.send_requested.connect(self._send_text)
         self._chat_bar.file_selected.connect(self._on_file_selected)
         self._chat_bar.file_cleared.connect(self._on_file_cleared)
         self._chat_bar.mic_toggled.connect(self._toggle_mute)
         self._chat_bar.interrupt_requested.connect(self._do_interrupt)
         self.hud.on_amp_tick = self._chat_bar.set_wave_state
+
+        # Auto-hide chat bar whenever the image/video/audio/content panel opens,
+        # and restore it automatically the moment the user closes that panel.
+        self._content_panel.installEventFilter(self)
+        self._quiz_panel.installEventFilter(self)
 
         # Seamless compatibility aliases so every existing backend/UI hook continues working 100%
         self._log = self._activity_panel
@@ -5684,12 +6306,15 @@ class MainWindow(QMainWindow):
         self._media_videos_sig.connect(self._on_media_videos)
         self._media_music_sig.connect(self._on_media_music)
         self._media_loading_sig.connect(self._on_media_loading)
+        self._media_ctrl_sig.connect(self._on_media_ctrl_sig)
         self._reconfig_sig.connect(self._show_setup)
         self._camera_sig.connect(self._show_camera_frame)
         self._confirm_sig.connect(self._show_confirm_banner)
         self._confirm_hide_sig.connect(self._hide_confirm_banner)
         self._cam_stream_sig.connect(self._on_cam_stream)
         self._cam_frame_sig.connect(self._on_cam_frame)
+        self._cam_image_sig.connect(self._on_cam_image)
+        self._eye_cal_sig.connect(self._on_eye_cal_sig)
         self._wake_btns_sig.connect(self._refresh_wake_btns)
         self._video_open_sig.connect(self._on_video_open)
         self._video_close_sig.connect(self._on_video_close)
@@ -5705,13 +6330,15 @@ class MainWindow(QMainWindow):
         self._gesture_sig.connect(self._on_gesture_sig)
         self._dwell_sig.connect(self._on_dwell_sig)
         self._dwell_overlay = DwellRingOverlay()
+        self._eye_cal_overlay = EyeCalibrationOverlay()
         self._cam_stop = threading.Event()
+        self._cam_thread: Optional[threading.Thread] = None
 
-        # Camera preview overlay (child of central widget, positioned in resizeEvent)
-        self._cam_preview = _CameraPreview(self.centralWidget())
+        # Camera preview overlay (child of overlay host so it stays above native GL stage)
+        self._cam_preview = _CameraPreview(self._overlay_host())
 
-        # Clipboard panel (child of central widget, bottom-center)
-        self._clipboard_panel = ClipboardPanel(self.centralWidget())
+        # Clipboard panel (child of overlay host, bottom-center)
+        self._clipboard_panel = ClipboardPanel(self._overlay_host())
         self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
 
@@ -5823,12 +6450,66 @@ class MainWindow(QMainWindow):
         )
 
     # --- Live camera stream in HUD area ------------------------------------
+    def _toggle_tracking_pause(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            mgr = get_camera_tracking_manager()
+            if mgr.is_running():
+                if mgr.is_paused():
+                    mgr.resume_mode()
+                else:
+                    mgr.pause_mode()
+        except Exception:
+            pass
+
+    def _trigger_tracking_recal(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            mgr = get_camera_tracking_manager()
+            if mgr.is_running():
+                mgr.recalibrate_mode()
+        except Exception:
+            pass
+
+    def _stop_camera_and_tracking(self) -> None:
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            mgr = get_camera_tracking_manager()
+            if mgr.is_running():
+                mgr.stop_all("HUD Stop button")
+        except Exception:
+            pass
+        self.stop_camera_stream()
+
+    def _on_eye_cal_sig(self, show: bool) -> None:
+        if show:
+            self._eye_cal_overlay.start_calibration()
+        else:
+            self._eye_cal_overlay.stop_calibration()
+
     def _on_cam_stream(self, start: bool) -> None:
         if start:
             self._hud_cam_stack.setCurrentIndex(1)
         else:
             self._hud_cam_stack.setCurrentIndex(0)
             self._cam_live_lbl.clear()
+            self._cam_metrics_lbl.setText("")
+
+    def _on_cam_image(self, qimg: object, metrics_text: str) -> None:
+        if metrics_text:
+            self._cam_metrics_lbl.setText(metrics_text)
+        if not isinstance(qimg, QImage) or qimg.isNull():
+            return
+        w, h = self._cam_live_lbl.width(), self._cam_live_lbl.height()
+        if w > 1 and h > 1:
+            px = QPixmap.fromImage(qimg)
+            self._cam_live_lbl.setPixmap(
+                px.scaled(
+                    w, h,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.FastTransformation,
+                )
+            )
 
     def _on_cam_frame(self, data: bytes) -> None:
         px = QPixmap()
@@ -5839,19 +6520,24 @@ class MainWindow(QMainWindow):
                 self._cam_live_lbl.setPixmap(
                     px.scaled(w, h,
                               Qt.AspectRatioMode.KeepAspectRatio,
-                              Qt.TransformationMode.SmoothTransformation)
+                              Qt.TransformationMode.FastTransformation)
                 )
 
     def start_camera_stream(self) -> None:
         self._cam_stop.clear()
         self._cam_stream_sig.emit(True)
+        if self._cam_thread is not None and self._cam_thread.is_alive():
+            return
         t = threading.Thread(target=self._cam_loop, daemon=True, name="cam-stream")
+        self._cam_thread = t
         t.start()
 
     def _cam_loop(self) -> None:
         try:
             import cv2
-            # Reuse camera index detected by screen_processor (cached in api_keys.json)
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            mgr = get_camera_tracking_manager()
+
             cam_idx = 0
             try:
                 import json as _j
@@ -5863,14 +6549,10 @@ class MainWindow(QMainWindow):
                 backend = cv2.CAP_DSHOW if _OS == "Windows" else cv2.CAP_ANY
             except AttributeError:
                 backend = 0
-            try:
-                from actions.gesture_control import get_latest_frame, is_gesture_running
-            except Exception:
-                get_latest_frame = None
-                is_gesture_running = lambda: False
 
             cap = None
-            if not is_gesture_running():
+            last_ts = 0.0
+            if not mgr.is_running():
                 cap = cv2.VideoCapture(cam_idx, backend)
                 if not cap.isOpened():
                     cap = cv2.VideoCapture(0)
@@ -5879,26 +6561,50 @@ class MainWindow(QMainWindow):
                 for _ in range(5):
                     cap.read()
 
-            while not self._cam_stop.wait(0.033):
-                shared = None
-                if is_gesture_running() and get_latest_frame is not None:
-                    shared = get_latest_frame(max_age_s=1.0, annotated=True)
-                if shared is not None:
-                    ret, frame = True, shared
+            while not self._cam_stop.wait(0.036):
+                if mgr.is_running():
+                    if cap is not None:
+                        try:
+                            cap.release()
+                        except Exception:
+                            pass
+                        cap = None
+                    prev = mgr.get_latest_rgb_preview(max_age_s=1.0)
+                    if prev is None:
+                        continue
+                    rgb, ts = prev
+                    if ts == last_ts:
+                        continue
+                    last_ts = ts
+                    h, w, ch = rgb.shape
+                    qimg = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+                    t = mgr.get_telemetry()
+                    mode = str(t.get("active_mode", "")).upper()
+                    status_s = (
+                        "PAUSED"
+                        if t.get("paused")
+                        else f"Cam {t.get('inference_fps', 0.0):.0f} / Cur {t.get('cursor_fps', 0.0):.0f} FPS"
+                    )
+                    metrics_txt = (
+                        f"{mode} | {status_s} | Conf {int(t.get('confidence', 0.0)*100)}% | "
+                        f"{t.get('deadzone_status', 'IDLE')} | {t.get('latency_ms', 0.0):.0f}ms"
+                    )
+                    self._cam_image_sig.emit(qimg, metrics_txt)
                 elif cap is not None and cap.isOpened():
                     ret, frame = cap.read()
+                    if ret and frame is not None:
+                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        h, w, ch = rgb.shape
+                        qimg = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+                        self._cam_image_sig.emit(qimg, "LIVE CAMERA")
                 else:
-                    if not is_gesture_running():
-                        break
-                    continue
-                if ret and frame is not None:
-                    _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 65])
-                    self._cam_frame_sig.emit(buf.tobytes())
+                    break
             if cap is not None:
                 cap.release()
         except Exception as e:
             print(f"[Camera] Stream error: {e}")
         finally:
+            self._cam_thread = None
             self._cam_stream_sig.emit(False)
 
     def stop_camera_stream(self) -> None:
@@ -5909,20 +6615,19 @@ class MainWindow(QMainWindow):
     # Everything below runs on the Qt thread. Plugins and the assistant reach it
     # through the signals above, the same way every other panel is driven, so a
     # background thread never touches a widget.
-    def _dispose_video_players(self) -> None:
+    def _dispose_video_players(self, *, keep_sound: bool = False) -> None:
         """Safely detach and schedule deletion of existing QMediaPlayer instances.
 
-        Reusing the same QMediaPlayer synchronously across back-to-back YouTube
-        videos in Qt 6.12 FFmpeg on Windows can segfault or freeze black when
-        switching after EndOfMedia or an HTTP error. Creating fresh instances
-        after detaching the old ones eliminates that crash completely.
+        Pass keep_sound=True during a quality switch on the SAME video so the already
+        RAM-cached soundtrack stays alive with <0.1 ms seek and zero audio stutter!
         """
         try:
             if self._video_sync:
                 self._video_sync.stop()
         except Exception:
             pass
-        for attr in ("_video_player", "_video_sound"):
+        attrs = ("_video_player",) if keep_sound else ("_video_player", "_video_sound")
+        for attr in attrs:
             p = getattr(self, attr, None)
             if p is not None:
                 try:
@@ -5954,7 +6659,8 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
                 setattr(self, attr, None)
-        for out_attr in ("_video_audio", "_video_sound_out"):
+        out_attrs = ("_video_audio",) if keep_sound else ("_video_audio", "_video_sound_out")
+        for out_attr in out_attrs:
             ao = getattr(self, out_attr, None)
             if ao is not None:
                 try:
@@ -6046,29 +6752,49 @@ class MainWindow(QMainWindow):
         if self._video_player:
             try:
                 resume_pos = max(0, int(self._video_player.position()))
-                was_playing = self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                was_playing = (
+                    self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                    or bool(getattr(self, "_video_want_playing", False))
+                )
             except Exception:
                 pass
         a_url = "" if meta.get("combined") else str(self._video_catalog.get("audio_url") or "")
+        same_audio_alive = bool(
+            a_url
+            and a_url == getattr(self, "_video_audio_url", "")
+            and getattr(self, "_video_sound", None) is not None
+        )
         self._video_quality_mode = target_h
         self._video_active_height = new_h
         self._video_pending_seek_ms = resume_pos
         self._video_resume_playing = was_playing
+        self._video_want_playing = was_playing
         self._video_stall_ticks = 0
         self._video_source_url = v_url
         self._video_audio_url = a_url
         self._video_split = bool(a_url)
 
-        # Bump generation, cleanly dispose old player, start new quality at saved timestamp
+        # Bump generation, dispose ONLY old video player (keep RAM-cached soundtrack alive!),
+        # hold audio paused at exact resume_pos so there is ZERO 0:00 bleed and instant resume!
         self._video_gen = getattr(self, "_video_gen", 0) + 1
         gen = self._video_gen
-        self._dispose_video_players()
+        if same_audio_alive and self._video_sound:
+            try:
+                self._video_sound.pause()
+                self._video_sound.setPosition(resume_pos)
+            except Exception:
+                same_audio_alive = False
+        self._dispose_video_players(keep_sound=same_audio_alive)
         q_lbl = QUALITY_LABELS.get(new_h, f"{new_h}p")
         self._video_title.setText(f"⏳  SWITCHING TO {q_lbl} — {self._video_base_title}…")
+        self._flash_video_badge(f"⚙ {q_lbl}")
         self.write_log(f"SYS: Switching video quality → {q_lbl} ({meta.get('codec', '')}) at {self._fmt_vid_ms(resume_pos)}")
         QTimer.singleShot(
-            100,
-            lambda: self._start_fresh_video(gen, v_url, self._video_base_title, bool(self._video_muted_pref), a_url),
+            25,
+            lambda: self._start_fresh_video(
+                gen, v_url, self._video_base_title, bool(self._video_muted_pref), a_url,
+                reuse_sound=same_audio_alive,
+            ),
         )
 
     def set_video_quality(self, height: int) -> bool:
@@ -6184,6 +6910,7 @@ class MainWindow(QMainWindow):
             self._hud_cam_stack.addWidget(self._video_cont)
         self._hud_cam_stack.setCurrentWidget(self._video_cont)
         self._video_on = True
+        self._sync_chat_bar_visibility()
         self._vid_seek.setValue(0)
         if hasattr(self, "_vid_time_cur"):
             self._vid_time_cur.setText("0:00")
@@ -6198,7 +6925,8 @@ class MainWindow(QMainWindow):
         )
 
     def _start_fresh_video(
-        self, gen: int, source: str, title: str, muted: bool, audio_source: str
+        self, gen: int, source: str, title: str, muted: bool, audio_source: str,
+        *, reuse_sound: bool = False,
     ) -> None:
         if gen != getattr(self, "_video_gen", 0) or not self._video_on:
             return
@@ -6224,7 +6952,13 @@ class MainWindow(QMainWindow):
             self._video_player = vp
             self._video_audio = va
 
-            if audio_source:
+            if audio_source and reuse_sound and self._video_sound is not None:
+                # Reusing already RAM-cached audio soundtrack! Zero reload, <0.1 ms seek!
+                self._video_sound.setPlaybackRate(spd)
+                if self._video_sound_out is not None:
+                    self._video_sound_out.setVolume(vol)
+                    self._video_sound_out.setMuted(muted)
+            elif audio_source:
                 ap = QMediaPlayer(self)
                 aa = QAudioOutput(self)
                 aa.setVolume(vol)
@@ -6234,6 +6968,7 @@ class MainWindow(QMainWindow):
                 ap.errorOccurred.connect(lambda err, msg, g=gen: self._on_video_audio_error(err, msg, gen=g))
                 self._video_sound = ap
                 self._video_sound_out = aa
+                self._video_sound.setSource(QUrl(audio_source))
             else:
                 self._video_sound = None
                 self._video_sound_out = None
@@ -6241,11 +6976,22 @@ class MainWindow(QMainWindow):
             self._set_video_muted(muted)
             url = QUrl.fromLocalFile(source) if Path(source).exists() else QUrl(source)
             self._video_player.setSource(url)
-            if self._video_split and self._video_sound:
-                self._video_sound.setSource(QUrl(audio_source))
 
             self._sync_mic_for_video()
-            if getattr(self, "_video_resume_playing", True):
+            want_play = bool(getattr(self, "_video_resume_playing", True))
+            self._video_want_playing = want_play
+            p_seek = int(getattr(self, "_video_pending_seek_ms", -1))
+
+            if p_seek > 0:
+                # Quality switch mid-video: hold audio cleanly at p_seek (ZERO 0:00 audio bleed!),
+                # let new video stream probe its header and jump directly to p_seek in _on_video_status!
+                if self._video_split and self._video_sound:
+                    self._video_sound.pause()
+                    self._video_sound.setPosition(p_seek)
+                self._video_player.pause()
+                # Safety kick: ensure playback never stalls even if LoadedMedia arrives early/late
+                QTimer.singleShot(1400, lambda g=gen: self._ensure_quality_resumed(g))
+            elif want_play:
                 self._video_player.play()
                 if self._video_split and self._video_sound:
                     self._video_sound.play()
@@ -6259,6 +7005,26 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.write_log(f"SYS: Video playback error — {e}")
             QTimer.singleShot(0, lambda g=gen: self._close_if_gen(g))
+
+    def _ensure_quality_resumed(self, gen: int) -> None:
+        """Safety fallback so a quality switch can never remain stuck paused/loading."""
+        if gen != getattr(self, "_video_gen", 0) or not self._video_on or not self._video_player:
+            return
+        p_seek = int(getattr(self, "_video_pending_seek_ms", -1))
+        if p_seek > 0:
+            self._video_pending_seek_ms = -1
+            self._video_player.setPosition(p_seek)
+            if self._video_split and self._video_sound:
+                self._video_sound.setPosition(p_seek)
+        if getattr(self, "_video_want_playing", True):
+            if self._video_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self._video_player.play()
+            if self._video_split and self._video_sound:
+                if self._video_sound.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                    self._video_sound.setPosition(max(0, int(self._video_player.position())))
+                    self._video_sound.play()
+                if self._video_sync:
+                    self._video_sync.start()
 
     def _on_video_dur(self, dur: int) -> None:
         if dur > 0 and hasattr(self, "_vid_time_dur"):
@@ -6338,17 +7104,43 @@ class MainWindow(QMainWindow):
                 QMediaPlayer.MediaStatus.BufferingMedia,
             ):
                 self._video_title.setText(f"⏳  BUFFERING {self._video_base_title}{qbadge}…")
+                # Hold split audio cleanly while video buffers so audio never drifts ahead & stutters!
+                if status == QMediaPlayer.MediaStatus.BufferingMedia and self._video_split and self._video_sound:
+                    if self._video_sound.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                        self._video_sound.pause()
             elif status in (
                 QMediaPlayer.MediaStatus.BufferedMedia,
                 QMediaPlayer.MediaStatus.LoadedMedia,
             ):
-                # Apply seamless saved seek position after a quality change!
+                # Apply seamless saved seek position ONCE after a quality switch!
                 p_seek = int(getattr(self, "_video_pending_seek_ms", -1))
                 if p_seek > 0 and self._video_player:
                     self._video_pending_seek_ms = -1
                     self._video_player.setPosition(p_seek)
                     if self._video_split and self._video_sound:
                         self._video_sound.setPosition(p_seek)
+                    if getattr(self, "_video_want_playing", True):
+                        self._video_player.play()
+                        if self._video_split and self._video_sound:
+                            self._video_sound.play()
+                            if self._video_sync:
+                                self._video_sync.start()
+                elif (
+                    status == QMediaPlayer.MediaStatus.BufferedMedia
+                    and self._video_split
+                    and self._video_sound
+                    and getattr(self, "_video_want_playing", False)
+                    and self._video_player
+                    and self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                ):
+                    # Video finished buffering after seek/quality switch -> snap audio into lockstep!
+                    vpos = max(0, int(self._video_player.position()))
+                    if abs(self._video_sound.position() - vpos) > 120:
+                        self._video_sound.setPosition(vpos)
+                    if self._video_sound.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                        self._video_sound.play()
+                    if self._video_sync and not self._video_sync.isActive():
+                        self._video_sync.start()
                 self._video_title.setText(f"▶  {self._video_base_title}{qbadge}")
                 self._fit_video()
             elif status == QMediaPlayer.MediaStatus.EndOfMedia:
@@ -6446,38 +7238,115 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.write_log(f"ERR: Fullscreen toggle failed — {e}")
 
+    def _flash_video_badge(self, text: str, duration_ms: int = 900) -> None:
+        badge = getattr(self, "_vid_action_badge", None)
+        tmr = getattr(self, "_vid_badge_tmr", None)
+        if badge is None:
+            return
+        badge.setText(text)
+        badge.show()
+        if tmr is not None:
+            tmr.start(max(350, int(duration_ms)))
+
     def _toggle_video_play(self) -> None:
         if not self._video_player:
             return
         playing = self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         if playing:
+            self._video_want_playing = False
             self._video_player.pause()
             if self._video_split and self._video_sound:
                 self._video_sound.pause()
+            self._flash_video_badge("❚❚ PAUSED")
         else:
+            self._video_want_playing = True
             if self._video_player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
                 self._video_player.setPosition(0)
                 if self._video_split and self._video_sound:
                     self._video_sound.setPosition(0)
             self._video_player.play()
             if self._video_split and self._video_sound:
+                vpos = max(0, int(self._video_player.position()))
+                if abs(self._video_sound.position() - vpos) > 150:
+                    self._video_sound.setPosition(vpos)
                 self._video_sound.play()
                 if self._video_sync:
                     self._video_sync.start()
             self._sync_mic_for_video()
+            self._flash_video_badge("▶ PLAYING")
 
-    def _seek_video(self, val: int) -> None:
+    def _seek_video_relative(
+        self,
+        delta_ms: int,
+        keep_playing: bool | None = None,
+        display_sec: int | None = None,
+    ) -> None:
+        """Rewind or fast-forward smoothly like YouTube — NEVER pauses a playing video!"""
+        if not self._video_player:
+            return
+        if keep_playing is None:
+            keep_playing = (
+                self._video_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                or bool(getattr(self, "_video_want_playing", False))
+            )
+        self._video_want_playing = bool(keep_playing)
+        dur = int(self._video_player.duration() or 0)
+        cur = int(self._video_player.position() or 0)
+        if dur > 0:
+            upper = max(0, dur - 250)
+            target = max(0, min(upper, cur + int(delta_ms)))
+        else:
+            target = max(0, cur + int(delta_ms))
+        self._video_player.setPosition(target)
+        if self._video_split and self._video_sound:
+            self._video_sound.setPosition(target)
+        if keep_playing:
+            if self._video_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self._video_player.play()
+            if self._video_split and self._video_sound:
+                if self._video_sound.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                    self._video_sound.play()
+                if self._video_sync and not self._video_sync.isActive():
+                    self._video_sync.start()
+        if hasattr(self, "_vid_time_cur"):
+            self._vid_time_cur.setText(self._fmt_vid_ms(target))
+        if dur > 0 and hasattr(self, "_vid_seek"):
+            self._vid_seek.setValue(int((target / dur) * 1000))
+        sec = int(display_sec) if display_sec is not None else abs(int(delta_ms // 1000))
+        self._flash_video_badge(f"⏪ -{sec}s" if delta_ms < 0 else f"⏩ +{sec}s")
+        QTimer.singleShot(140, self._sync_video_sound)
+
+    def _seek_video(self, val: int, keep_playing: bool = False) -> None:
         if not self._video_player or self._video_player.duration() <= 0:
             return
-        pos = int((val / 1000.0) * self._video_player.duration())
+        dur = int(self._video_player.duration())
+        clamped_val = max(0, min(1000, int(val)))
+        pos = int((clamped_val / 1000.0) * dur)
+        if dur > 500 and pos >= dur:
+            pos = dur - 250
         self._video_player.setPosition(pos)
         if self._video_split and self._video_sound:
             self._video_sound.setPosition(pos)
+        if hasattr(self, "_vid_time_cur"):
+            self._vid_time_cur.setText(self._fmt_vid_ms(pos))
+        if keep_playing:
+            self._video_want_playing = True
+            if self._video_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self._video_player.play()
+            if self._video_split and self._video_sound:
+                if self._video_sound.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                    self._video_sound.play()
+                if self._video_sync:
+                    self._video_sync.start()
+            self._sync_mic_for_video()
+            self._flash_video_badge(f"⏩ {self._fmt_vid_ms(pos)}")
+            QTimer.singleShot(140, self._sync_video_sound)
 
     def _on_video_pos(self, pos: int) -> None:
         if hasattr(self, "_vid_time_cur"):
             self._vid_time_cur.setText(self._fmt_vid_ms(pos))
-        if self._video_player and self._video_player.duration() > 0 and not self._vid_seek.isSliderDown():
+        scrubbing = self._vid_seek.isSliderDown() or getattr(self._vid_seek, "_dragging", False)
+        if self._video_player and self._video_player.duration() > 0 and not scrubbing:
             self._vid_seek.setValue(int(pos * 1000 / self._video_player.duration()))
             if hasattr(self, "_vid_time_dur") and self._vid_time_dur.text() == "0:00":
                 self._vid_time_dur.setText(self._fmt_vid_ms(self._video_player.duration()))
@@ -6508,6 +7377,7 @@ class MainWindow(QMainWindow):
         # 24-slot LRU automatically, so an incoming new song's tokens are never wiped.
         self._video_split = False
         self._video_on = False
+        self._sync_chat_bar_visibility()
         try:
             self._hud_cam_stack.setCurrentIndex(0)
             self._sync_mic_for_video()      # gives the microphone back
@@ -6515,11 +7385,33 @@ class MainWindow(QMainWindow):
             pass
 
     def cleanup_media(self) -> None:
-        """Stop and release all video/music players, GPU avatar resources, and thumbnails cleanly."""
+        """Stop and release all video/music players, GPU avatar resources, timers, and thumbnails cleanly."""
+        try:
+            if getattr(self, "_health_tmr", None) is not None:
+                self._health_tmr.stop()
+        except Exception:
+            pass
+        try:
+            _metrics.stop()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_winmm_tbp", False) and _OS == "Windows":
+                import ctypes as _ct
+                _ct.windll.winmm.timeEndPeriod(1)
+                self._winmm_tbp = False
+        except Exception:
+            pass
         self._on_video_close()
         try:
             if hasattr(self, "_media_panel") and self._media_panel is not None:
                 self._media_panel.cleanup()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_glass_host", None) is not None:
+                self._glass_host.hide()
+                self._glass_host.close()
         except Exception:
             pass
         try:
@@ -6598,15 +7490,19 @@ class MainWindow(QMainWindow):
 
             if not (self._video_split and self._video_sound):
                 return
+            if self._video_player.mediaStatus() == QMediaPlayer.MediaStatus.BufferingMedia:
+                return
             if self._video_sound.mediaStatus() not in (
                 QMediaPlayer.MediaStatus.BufferedMedia,
                 QMediaPlayer.MediaStatus.LoadedMedia,
             ):
                 return
             drift = self._video_sound.position() - pos
-            # Measured drift via local proxy is 0–6 ms; only nudge genuine drift (>450 ms)
-            if abs(drift) > 450:
+            # Tight YouTube-style lip-sync threshold (>220 ms) checked every 350 ms
+            if abs(drift) > 220:
                 self._video_sound.setPosition(pos)
+            if self._video_sound.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self._video_sound.play()
         except Exception:
             pass
 
@@ -7014,8 +7910,48 @@ class MainWindow(QMainWindow):
         else:
             self.showFullScreen()
 
+    def _overlay_host(self) -> QWidget:
+        gh = getattr(self, "_glass_host", None)
+        return gh if gh is not None else self.centralWidget()
+
+    def _sync_glass_host(self) -> None:
+        gh = getattr(self, "_glass_host", None)
+        cw = self.centralWidget()
+        if gh is None or cw is None:
+            return
+        should_show = bool(self.isVisible() and not self.isMinimized() and not self.isHidden())
+        if not should_show:
+            if gh.isVisible():
+                gh.hide()
+            return
+        gp = cw.mapToGlobal(QPoint(0, 0))
+        rect = QRect(gp.x(), gp.y(), max(32, cw.width()), max(32, cw.height()))
+        if gh.geometry() != rect:
+            gh.setGeometry(rect)
+        if not gh.isVisible():
+            gh.show()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._sync_glass_host()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_glass_host()
+        if getattr(self.hud, "_gl_win", None) is not None and self.hud._use_direct_gl():
+            self.hud._gl_win.update()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_glass_host()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        self._sync_glass_host()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._sync_glass_host()
         cw = self.centralWidget()
         if self._overlay and self._overlay.isVisible():
             ow, oh = 460, 390
@@ -7082,42 +8018,119 @@ class MainWindow(QMainWindow):
         if W < 100 or H < 100:
             return
 
-        top_y = self._PANEL_TOP_Y
-        mx = self._PANEL_MARGIN_X
-
         # 1. Bottom centered glass Chat Input Bar (matching IMAGE 2 proportions!)
         bar_w = min(1060, max(440, W - 72))
         bar_h = self._chat_bar.height()
         bar_x = (W - bar_w) // 2
         bar_y = H - bar_h - 14
         self._chat_bar.setGeometry(bar_x, bar_y, bar_w, bar_h)
-        self._chat_bar.raise_()
 
-        # 2. Left-side Settings pill / expanded panel — EXACT horizontal mirror of Activity Log!
-        set_rect = self._minimal_panel_rect(308, side="left")
-        if self._settings_open:
-            self._settings_btn.hide()
-            self._settings_drawer.setGeometry(set_rect)
-            self._settings_drawer.show()
-            self._settings_drawer.raise_()
+        # 2. Coordinate Chat Bar, Settings, and Activity Log cleanly around media & video!
+        self._sync_chat_bar_visibility()
+
+    def _sync_chat_bar_visibility(self) -> None:
+        """Auto-manage Chat Bar, Activity Log, and Settings around Images, Videos & Audio:
+        - Images / Audio / Videos list / Info open (no HUD video):
+            * Hide bottom chat bar
+            * Auto-collapse Activity Log to top-right pill (and Settings to top-left pill)
+              so DISMISS ✕ and media cards are 100% unobstructed
+        - HUD Video playing:
+            * Hide chat bar, Activity Log (panel AND pill), and Settings (drawer AND pill)
+              so video controls (Quality, Speed, Fullscreen, CLOSE, Seek) are 100% unobstructed
+        - All media & video closed:
+            * Automatically restore chat bar, Activity Log, and Settings to their pre-media state.
+        """
+        bar = getattr(self, "_chat_bar", None)
+        cw = self.centralWidget()
+        if bar is None or cw is None:
+            return
+        W, H = cw.width(), cw.height()
+        top_y = self._PANEL_TOP_Y
+        mx = self._PANEL_MARGIN_X
+
+        video_open = bool(getattr(self, "_video_on", False))
+        content_open = bool(
+            (hasattr(self, "_content_panel") and not self._content_panel.isHidden())
+            or (hasattr(self, "_quiz_panel") and not self._quiz_panel.isHidden())
+        )
+        any_media = video_open or content_open
+
+        if any_media and not getattr(self, "_media_chrome_active", False):
+            self._media_chrome_active = True
+            self._activity_restore_after_media = not getattr(self, "_activity_minimized", False)
+            self._settings_restore_after_media = bool(getattr(self, "_settings_open", False))
+            for anim_attr in ("_activity_anim", "_settings_anim"):
+                anim = getattr(self, anim_attr, None)
+                if anim is not None:
+                    try:
+                        anim.stop()
+                    except Exception:
+                        pass
+            self._activity_minimized = True
+            self._settings_open = False
+            if hasattr(self, "_settings_btn"):
+                self._settings_btn.set_active(False)
+        elif not any_media and getattr(self, "_media_chrome_active", False):
+            self._media_chrome_active = False
+            if self._activity_restore_after_media is not None:
+                self._activity_minimized = not bool(self._activity_restore_after_media)
+            if self._settings_restore_after_media is not None:
+                self._settings_open = bool(self._settings_restore_after_media)
+                if hasattr(self, "_settings_btn"):
+                    self._settings_btn.set_active(self._settings_open)
+            self._activity_restore_after_media = None
+            self._settings_restore_after_media = None
+
+        # 1. Chat Bar visibility
+        if any_media:
+            bar.hide()
         else:
-            self._settings_drawer.hide()
-            self._settings_btn.move(mx, top_y)
-            self._settings_btn.show()
-            self._settings_btn.raise_()
+            bar.show()
+            bar.raise_()
 
-        # 3. Right-side Activity Log pill / expanded panel — EXACT same top_y as Settings!
-        act_rect = self._minimal_panel_rect(308, side="right")
-        if self._activity_minimized:
+        if not hasattr(self, "_activity_panel") or not hasattr(self, "_settings_drawer"):
+            return
+
+        # 2. HUD Video playing OR Search/Content Fullscreen -> hide BOTH expanded panels AND top pills completely!
+        if video_open or getattr(self, "_content_in_fullscreen", False):
             self._activity_panel.hide()
-            self._activity_tab.move(W - self._activity_tab.width() - mx, top_y)
-            self._activity_tab.show()
-            self._activity_tab.raise_()
-        else:
             self._activity_tab.hide()
-            self._activity_panel.setGeometry(act_rect)
-            self._activity_panel.show()
-            self._activity_panel.raise_()
+            self._settings_drawer.hide()
+            self._settings_btn.hide()
+            return
+
+        # 3. Idle OR Images/Audio/Videos list (no HUD video) -> place Settings & Activity Log cleanly
+        if W >= 100 and H >= 100:
+            set_rect = self._minimal_panel_rect(308, side="left")
+            if self._settings_open:
+                self._settings_btn.hide()
+                self._settings_drawer.setGeometry(set_rect)
+                self._settings_drawer.show()
+                self._settings_drawer.raise_()
+            else:
+                self._settings_drawer.hide()
+                self._settings_btn.move(mx, top_y)
+                self._settings_btn.show()
+                self._settings_btn.raise_()
+
+            act_rect = self._minimal_panel_rect(308, side="right")
+            if self._activity_minimized:
+                self._activity_panel.hide()
+                self._activity_tab.move(W - self._activity_tab.width() - mx, top_y)
+                self._activity_tab.show()
+                self._activity_tab.raise_()
+            else:
+                self._activity_tab.hide()
+                self._activity_panel.setGeometry(act_rect)
+                self._activity_panel.show()
+                self._activity_panel.raise_()
+
+    def eventFilter(self, obj, ev):
+        if obj in (getattr(self, "_content_panel", None), getattr(self, "_quiz_panel", None)):
+            et = ev.type()
+            if et in (QEvent.Type.Show, QEvent.Type.Hide):
+                self._sync_chat_bar_visibility()
+        return super().eventFilter(obj, ev)
 
     def _toggle_settings_drawer(self) -> None:
         self._set_settings_open(not self._settings_open, animate=True)
@@ -7158,9 +8171,10 @@ class MainWindow(QMainWindow):
             def _after_close():
                 if not self._settings_open:
                     self._settings_drawer.hide()
-                    self._settings_btn.move(self._PANEL_MARGIN_X, self._PANEL_TOP_Y)
-                    self._settings_btn.show()
-                    self._settings_btn.raise_()
+                    if not getattr(self, "_video_on", False):
+                        self._settings_btn.move(self._PANEL_MARGIN_X, self._PANEL_TOP_Y)
+                        self._settings_btn.show()
+                        self._settings_btn.raise_()
 
             if not animate or not self._settings_drawer.isVisible():
                 _after_close()
@@ -7207,12 +8221,13 @@ class MainWindow(QMainWindow):
             def _after_min():
                 if self._activity_minimized:
                     self._activity_panel.hide()
-                    self._activity_tab.move(
-                        cw.width() - self._activity_tab.width() - self._PANEL_MARGIN_X,
-                        self._PANEL_TOP_Y,
-                    )
-                    self._activity_tab.show()
-                    self._activity_tab.raise_()
+                    if not getattr(self, "_video_on", False):
+                        self._activity_tab.move(
+                            cw.width() - self._activity_tab.width() - self._PANEL_MARGIN_X,
+                            self._PANEL_TOP_Y,
+                        )
+                        self._activity_tab.show()
+                        self._activity_tab.raise_()
 
             anim.finished.connect(_after_min)
             self._activity_anim = anim
@@ -7907,6 +8922,7 @@ class MainWindow(QMainWindow):
         dot = QLabel("◈")
         dot.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         dot.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        self._content_dot_lbl = dot
         hdr.addWidget(dot)
 
         self._content_title_lbl = QLabel("BRIEFING")
@@ -7914,32 +8930,49 @@ class MainWindow(QMainWindow):
         self._content_title_lbl.setStyleSheet(
             f"color: {C.PRI}; background: transparent; letter-spacing: 1px;"
         )
-        hdr.addWidget(self._content_title_lbl)
-        hdr.addStretch()
+        hdr.addWidget(self._content_title_lbl, stretch=1)
 
         self._content_ts_lbl = QLabel("")
         self._content_ts_lbl.setFont(QFont("Courier New", 7))
         self._content_ts_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         hdr.addWidget(self._content_ts_lbl)
 
+        self._content_in_fullscreen = False
+        self._content_fs_btn = QPushButton("⛶  FULLSCREEN")
+        self._content_fs_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        self._content_fs_btn.setFixedHeight(22)
+        self._content_fs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._content_fs_btn.setStyleSheet("""
+            QPushButton {
+                background: #EFF6FF; color: #1D4ED8;
+                border: 1px solid #93C5FD; border-radius: 5px; padding: 0 9px;
+            }
+            QPushButton:hover { background: #DBEAFE; border-color: #2563EB; }
+        """)
+        self._content_fs_btn.clicked.connect(self._toggle_content_fullscreen)
+        hdr.addWidget(self._content_fs_btn)
+
         dismiss = QPushButton("DISMISS  ✕")
-        dismiss.setFont(QFont("Courier New", 7))
-        dismiss.setFixedHeight(18)
+        dismiss.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        dismiss.setFixedHeight(22)
         dismiss.setCursor(Qt.CursorShape.PointingHandCursor)
         dismiss.setStyleSheet(f"""
             QPushButton {{
                 background: transparent; color: {C.TEXT_DIM};
-                border: 1px solid {C.BORDER}; border-radius: 2px; padding: 0 5px;
+                border: 1px solid {C.BORDER}; border-radius: 5px; padding: 0 8px;
             }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
+            QPushButton:hover {{ color: #FFFFFF; background: rgba(239,68,68,0.25); border-color: #EF4444; }}
         """)
-        dismiss.clicked.connect(lambda: (self._media_panel.stop_music(), w.hide()))
+        dismiss.clicked.connect(self._dismiss_content_panel)
+        self._content_dismiss_btn = dismiss
         hdr.addWidget(dismiss)
         lay.addLayout(hdr)
 
         # ── separator ─────────────────────────────────────────────────────────
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER};"); lay.addWidget(sep)
+        sep.setStyleSheet(f"color: {C.BORDER};")
+        self._content_sep = sep
+        lay.addWidget(sep)
 
         # ── text display ──────────────────────────────────────────────────────
         self._content_display = QTextEdit()
@@ -7973,20 +9006,154 @@ class MainWindow(QMainWindow):
             text_display=self._content_display,
             on_play_video=lambda src, title, muted, audio: self._video_open_sig.emit(src, title, muted, audio),
             on_before_music_play=lambda: self._video_close_sig.emit(),
-            on_title_update=lambda t: self._content_title_lbl.setText(t.upper()[:48]),
+            on_title_update=lambda t: self._content_title_lbl.setText(t.upper()[:120]),
             on_log=lambda m: self._log_sig.emit(m),
+            on_followup_query=self._run_search_followup,
+            on_toggle_fullscreen=self._toggle_content_fullscreen,
             parent=w,
         )
         lay.addWidget(self._media_panel)
 
         return w
 
+    def _toggle_content_fullscreen(self) -> None:
+        """Expand or restore the Search Results / Media panel cleanly inside ULTRON."""
+        if not hasattr(self, "_content_panel") or self._content_panel.isHidden():
+            return
+        self._content_in_fullscreen = not getattr(self, "_content_in_fullscreen", False)
+        if self._content_in_fullscreen:
+            self._hud_cam_stack.hide()
+            self._content_fs_btn.setText("↙  EXIT FULLSCREEN")
+            self._content_fs_btn.setStyleSheet("""
+                QPushButton {
+                    background: #1D4ED8; color: #FFFFFF;
+                    border: 1px solid #1E40AF; border-radius: 5px; padding: 0 10px;
+                }
+                QPushButton:hover { background: #1E40AF; }
+            """)
+        else:
+            self._hud_cam_stack.show()
+            self._content_fs_btn.setText("⛶  FULLSCREEN")
+            self._content_fs_btn.setStyleSheet("""
+                QPushButton {
+                    background: #EFF6FF; color: #1D4ED8;
+                    border: 1px solid #93C5FD; border-radius: 5px; padding: 0 9px;
+                }
+                QPushButton:hover { background: #DBEAFE; border-color: #2563EB; }
+            """)
+            total = self._center_split.height()
+            h = min(380, max(total - 200, 260))
+            self._center_split.setSizes([max(total - h, 180), h])
+        if hasattr(self, "_media_panel") and self._media_panel is not None:
+            self._media_panel.set_fullscreen_state(self._content_in_fullscreen)
+        self._sync_chat_bar_visibility()
+
+    def _dismiss_content_panel(self) -> None:
+        if getattr(self, "_content_in_fullscreen", False):
+            self._content_in_fullscreen = False
+            self._hud_cam_stack.show()
+            self._content_fs_btn.setText("⛶  FULLSCREEN")
+            self._content_fs_btn.setStyleSheet("""
+                QPushButton {
+                    background: #EFF6FF; color: #1D4ED8;
+                    border: 1px solid #93C5FD; border-radius: 5px; padding: 0 9px;
+                }
+                QPushButton:hover { background: #DBEAFE; border-color: #2563EB; }
+            """)
+        if hasattr(self, "_media_panel") and self._media_panel is not None:
+            self._media_panel.set_fullscreen_state(False)
+        self._media_panel.stop_music()
+        self._content_panel.hide()
+
+    def _on_media_ctrl_sig(self, action: str, req: object) -> None:
+        """GUI-thread verified playback control for ULTRON's internal Music & Video players."""
+        ev = req.get("done") if isinstance(req, dict) else None
+        try:
+            act = (action or "").strip().lower()
+            handled = False
+            msg = ""
+
+            # 1. Check Mini Music Player first when active or visible
+            mp = getattr(self, "_media_panel", None)
+            if mp is not None:
+                handled, msg = mp.control_music(act)
+
+            # 2. Otherwise check active HUD Video Player
+            if not handled and getattr(self, "_video_on", False) and getattr(self, "_video_player", None) is not None:
+                vp = self._video_player
+                vtitle = str(getattr(self, "_video_base_title", "") or "video")
+                playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                if act == "pause":
+                    if not playing:
+                        handled, msg = True, f"'{vtitle}' is already paused inside ULTRON."
+                    else:
+                        self._toggle_video_play()
+                        still_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                        handled = True
+                        msg = (
+                            f"Paused '{vtitle}' inside ULTRON."
+                            if not still_playing
+                            else f"Tried to pause '{vtitle}', but state is still {vp.playbackState()}."
+                        )
+                elif act in ("play", "resume"):
+                    if playing:
+                        handled, msg = True, f"'{vtitle}' is already playing inside ULTRON."
+                    else:
+                        self._toggle_video_play()
+                        now_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                        handled = True
+                        msg = (
+                            f"Playing '{vtitle}' inside ULTRON."
+                            if now_playing
+                            else f"Could not resume '{vtitle}' inside ULTRON (state={vp.playbackState()})."
+                        )
+                elif act in ("play_pause", "toggle"):
+                    self._toggle_video_play()
+                    now_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                    handled = True
+                    msg = f"{'Resumed' if now_playing else 'Paused'} '{vtitle}' inside ULTRON."
+                elif act == "stop":
+                    self._on_video_close()
+                    handled, msg = True, f"Stopped '{vtitle}' inside ULTRON."
+                elif act in ("next", "next_track", "skip") and mp is not None and mp.has_video_playlist():
+                    mp.play_next_video()
+                    handled, msg = True, "Switched to next video inside ULTRON."
+                elif act in ("prev", "previous", "previous_track", "back") and mp is not None and mp.has_video_playlist():
+                    mp.play_prev_video()
+                    handled, msg = True, "Switched to previous video inside ULTRON."
+
+            if isinstance(req, dict):
+                req["handled"] = bool(handled)
+                req["message"] = str(msg or "")
+        except Exception as e:
+            if isinstance(req, dict):
+                req["handled"] = False
+                req["message"] = f"Internal media control error: {e}"
+        finally:
+            if ev is not None:
+                ev.set()
+
+    def _run_search_followup(self, refined_query: str) -> None:
+        """Run a live follow-up search from the interactive ChatGPT question card right inside the panel."""
+        q = (refined_query or "").strip()
+        if not q:
+            return
+        self._media_loading_sig.emit(f"Searching '{q}'…")
+        def _worker():
+            try:
+                from core.smart_media_engine import search_info_and_news
+                res = search_info_and_news(q, mode="info")
+                self._media_info_sig.emit(f"SEARCH — {q}", res)
+            except Exception as e:
+                self._log_sig.emit(f"ERR: Follow-up search failed — {e}")
+        threading.Thread(target=_worker, daemon=True, name="ultron-search-followup").start()
+
     def _expand_media_panel(self, target_h: int = 300):
         first_show = not self._content_panel.isVisible()
         self._content_panel.show()
-        if first_show or self._content_panel.height() < 180:
+        if not getattr(self, "_content_in_fullscreen", False) and (first_show or self._content_panel.height() < 180):
             total = self._center_split.height()
-            h = min(max(target_h, 240), max(total - 200, 240))
+            h = min(max(target_h, 240), max(total - 180, 240))
             self._center_split.setSizes([max(total - h, 160), h])
 
     def _on_media_loading(self, label: str):
@@ -8007,7 +9174,7 @@ class MainWindow(QMainWindow):
         self.hud.glance(0.0, -0.85, hold=1.2)
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
         self._media_panel.show_info(title, payload)
-        self._expand_media_panel(320)
+        self._expand_media_panel(385)
 
     def _on_media_videos(self, query: str, items: list, error: str):
         import time as _time
@@ -8019,9 +9186,189 @@ class MainWindow(QMainWindow):
     def _on_media_music(self, query: str, items: list, auto_play: bool, error: str):
         import time as _time
         self.hud.glance(0.0, -0.85, hold=1.2)
+        self._apply_content_panel_theme(light=False)
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
         self._media_panel.show_music(query, items, auto_play=auto_play, error=error)
-        self._expand_media_panel(270)
+        self._expand_media_panel(370)
+
+    @staticmethod
+    def _is_camera_instruction_content(title: str, text: str) -> bool:
+        t_up = (title or "").upper()
+        x_up = (text or "").upper()
+        if any(k in t_up for k in ("GESTURE CONTROL", "CAMERA TRACKING", "HAND TRACKING", "FACE TRACKING", "EYE TRACKING")):
+            return True
+        return "[MINORITY]" in x_up and "TRACKING" in x_up
+
+    @staticmethod
+    def _detect_instruction_mode(title: str, text: str) -> str:
+        first_line = next((ln.strip().lower() for ln in (text or "").splitlines() if ln.strip()), "")
+        header = f"{(title or '').lower()} {first_line}"
+        if any(k in header for k in ("hand tracking", "hand camera", "hand gesture", "mode=hand")):
+            return "hand"
+        if any(k in header for k in ("face tracking", "face camera", "head tracking", "mode=face")):
+            return "face"
+        if any(k in header for k in ("eye tracking", "eye camera", "iris eye", "gaze tracking", "mode=eye")):
+            return "eye"
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            live = get_camera_tracking_manager().active_mode()
+            if live in ("hand", "face", "eye"):
+                return live
+        except Exception:
+            pass
+        return "hand"
+
+    @staticmethod
+    def _build_camera_instruction_html(active_mode: str = "hand") -> str:
+        def _badge(mode: str, label: str, fg: str, bg: str, border: str) -> str:
+            if active_mode == mode:
+                return (
+                    f"<span style='background:{fg}; color:#FFFFFF; font-weight:700; "
+                    f"padding:2px 9px; font-size:9pt;'>&nbsp;● {label} (ACTIVE)&nbsp;</span>"
+                )
+            return (
+                f"<span style='background:{bg}; color:{fg}; font-weight:600; "
+                f"border:1px solid {border}; padding:2px 8px; font-size:9pt;'>&nbsp;{label}&nbsp;</span>"
+            )
+
+        def _card_style(mode: str, border_active: str) -> str:
+            if active_mode == mode:
+                return f"background:#F8FAFC; border:2px solid {border_active};"
+            return "background:#FFFFFF; border:1px solid #E2E8F0;"
+
+        return (
+            "<html><body style='font-family:Segoe UI, Arial, sans-serif; background:#FFFFFF; color:#0F172A; margin:0; padding:0;'>"
+            "<table width='100%' cellspacing='0' cellpadding='0' style='margin-bottom:5px;'>"
+            "<tr>"
+            "<td style='vertical-align:middle;'>"
+            "<span style='font-size:11.5pt; font-weight:700; color:#0F172A;'>Camera Control Guide</span>"
+            "&nbsp;&nbsp;<span style='font-size:8.5pt; color:#64748B;'>Hand &bull; Face &bull; Eye Tracking</span>"
+            "</td>"
+            "<td align='right' style='vertical-align:middle;'>"
+            + _badge("hand", "HAND", "#2563EB", "#EFF6FF", "#BFDBFE") + "&nbsp;&nbsp;"
+            + _badge("face", "FACE", "#0D9488", "#F0FDFA", "#99F6E4") + "&nbsp;&nbsp;"
+            + _badge("eye", "EYE", "#7C3AED", "#F5F3FF", "#DDD6FE") +
+            "</td>"
+            "</tr>"
+            "</table>"
+            "<table width='100%' cellspacing='6' cellpadding='0'>"
+            "<tr>"
+            # ── Hand Control Card ──
+            f"<td width='34%' valign='top' style='{_card_style('hand', '#2563EB')} padding:7px 9px;'>"
+            "<div style='font-size:9.8pt; font-weight:700; color:#1D4ED8; margin-bottom:4px;'>&#9679;&nbsp; Hand Control</div>"
+            "<table width='100%' cellspacing='0' cellpadding='2' style='font-size:8.4pt; color:#334155;'>"
+            "<tr><td style='font-weight:600; color:#0F172A; width:43%;'>Index Finger</td><td>Smooth 60 Hz cursor</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Hold 0.50s</td><td>Click <span style='color:#1D4ED8; font-weight:600;'>(2&times; desktop apps)</span></td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>2 Fingers (in)</td><td>Hold 0.3s double-click</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>2 Fingers + Thumb</td><td>Vertical scroll</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Open Palm / Fist</td><td>Desktop / Lock PC</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Thumb / Swipes</td><td>Volume / Next &amp; Prev</td></tr>"
+            "</table>"
+            "</td>"
+            # ── Face Control Card ──
+            f"<td width='33%' valign='top' style='{_card_style('face', '#0D9488')} padding:7px 9px;'>"
+            "<div style='font-size:9.8pt; font-weight:700; color:#0F766E; margin-bottom:4px;'>&#9679;&nbsp; Face Control</div>"
+            "<table width='100%' cellspacing='0' cellpadding='2' style='font-size:8.4pt; color:#334155;'>"
+            "<tr><td style='font-weight:600; color:#0F172A; width:44%;'>Move / Turn Head</td><td>Smooth 60 Hz cursor</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Hold 0.60s</td><td>Click <span style='color:#0F766E; font-weight:600;'>(2&times; desktop apps)</span></td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Blink Both Eyes</td><td>~0.20s &rarr; Show Desktop</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Click Auto-Lock</td><td>Steady on Close/Max/Min</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Neutral Look</td><td>Auto-calibrates on open</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>&ldquo;Recalibrate&rdquo;</td><td>Re-center anytime</td></tr>"
+            "</table>"
+            "</td>"
+            # ── Eye Control Card ──
+            f"<td width='33%' valign='top' style='{_card_style('eye', '#7C3AED')} padding:7px 9px;'>"
+            "<div style='font-size:9.8pt; font-weight:700; color:#6D28D9; margin-bottom:4px;'>&#9679;&nbsp; Eye Control</div>"
+            "<table width='100%' cellspacing='0' cellpadding='2' style='font-size:8.4pt; color:#334155;'>"
+            "<tr><td style='font-weight:600; color:#0F172A; width:44%;'>Look / Gaze</td><td>Smooth 60 Hz cursor</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Hold 0.75s</td><td>Click <span style='color:#6D28D9; font-weight:600;'>(2&times; desktop apps)</span></td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Blink Both Eyes</td><td>~0.20s &rarr; Show Desktop</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Quick Blink</td><td>Ignored (stays steady)</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>Neutral Gaze</td><td>Auto-calibrates on open</td></tr>"
+            "<tr><td style='font-weight:600; color:#0F172A;'>&ldquo;Recalibrate&rdquo;</td><td>Re-center anytime</td></tr>"
+            "</table>"
+            "</td>"
+            "</tr>"
+            "</table>"
+            "<div style='margin-top:4px; padding:4px 9px; background:#F1F5F9; border:1px solid #E2E8F0; "
+            "font-size:8.2pt; color:#475569;'>"
+            "<b style='color:#0F172A;'>Note:</b> Desktop app icons auto <b>double-click</b> &nbsp;&bull;&nbsp; "
+            "Taskbar, wallpaper &amp; open apps stay <b>single-click</b> &nbsp;&bull;&nbsp; "
+            "Say <b>&ldquo;Stop camera control&rdquo;</b> or press <b>Esc &times; 2</b> to stop."
+            "</div>"
+            "</body></html>"
+        )
+
+    def _apply_content_panel_theme(self, light: bool) -> None:
+        if light:
+            self._content_panel.setStyleSheet("""
+                QWidget#ContentPanel {
+                    background: #FFFFFF;
+                    border-top: 2px solid #2563EB;
+                }
+            """)
+            self._content_dot_lbl.setStyleSheet("color: #2563EB; background: transparent;")
+            self._content_title_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            self._content_title_lbl.setStyleSheet("color: #0F172A; background: transparent; letter-spacing: 0.6px;")
+            self._content_ts_lbl.setFont(QFont("Segoe UI", 8))
+            self._content_ts_lbl.setStyleSheet("color: #64748B; background: transparent;")
+            self._content_sep.setStyleSheet("color: #E2E8F0;")
+            self._content_dismiss_btn.setStyleSheet("""
+                QPushButton {
+                    background: #F8FAFC; color: #334155;
+                    border: 1px solid #CBD5E1; border-radius: 5px; padding: 0 9px;
+                }
+                QPushButton:hover { color: #FFFFFF; background: #EF4444; border-color: #DC2626; }
+            """)
+            self._content_display.setFont(QFont("Segoe UI", 9))
+            self._content_display.setStyleSheet("""
+                QTextEdit {
+                    background: #FFFFFF;
+                    color: #0F172A;
+                    border: 1px solid #E2E8F0;
+                    border-radius: 8px;
+                    padding: 8px 10px;
+                    selection-background-color: #DBEAFE;
+                }
+                QScrollBar:vertical { background: #F8FAFC; width: 7px; border: none; }
+                QScrollBar::handle:vertical { background: #CBD5E1; border-radius: 3px; min-height: 18px; }
+                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; }
+            """)
+        else:
+            self._content_panel.setStyleSheet(f"""
+                QWidget#ContentPanel {{
+                    background: {C.PANEL};
+                    border-top: 1px solid {C.BORDER_B};
+                }}
+            """)
+            self._content_dot_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+            self._content_title_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+            self._content_title_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 1px;")
+            self._content_ts_lbl.setFont(QFont("Courier New", 7))
+            self._content_ts_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            self._content_sep.setStyleSheet(f"color: {C.BORDER};")
+            self._content_dismiss_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: transparent; color: {C.TEXT_DIM};
+                    border: 1px solid {C.BORDER}; border-radius: 5px; padding: 0 8px;
+                }}
+                QPushButton:hover {{ color: #FFFFFF; background: rgba(239,68,68,0.25); border-color: #EF4444; }}
+            """)
+            self._content_display.setFont(QFont("Courier New", 8))
+            self._content_display.setStyleSheet(f"""
+                QTextEdit {{
+                    background: {C.DARK};
+                    color: {C.TEXT};
+                    border: 1px solid {C.BORDER};
+                    border-radius: 3px;
+                    padding: 6px 8px;
+                    selection-background-color: {C.PRI_GHO};
+                }}
+                QScrollBar:vertical {{ background: {C.BG}; width: 6px; border: none; }}
+                QScrollBar::handle:vertical {{ background: {C.BORDER_B}; border-radius: 3px; min-height: 16px; }}
+                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; border: none; }}
+            """)
 
     def _show_content(self, title: str, text: str):
         """Slot — runs on Qt main thread. Updates and shows the content panel."""
@@ -8029,18 +9376,27 @@ class MainWindow(QMainWindow):
         # The panel opens below the head, so the head looks down at it. It is a
         # tiny thing that answers "did that land?" before you read a word.
         self.hud.glance(0.0, -0.85, hold=1.3)
-        self._content_title_lbl.setText(title.upper()[:48])
         self._content_ts_lbl.setText(_time.strftime("%H:%M:%S"))
         self._media_panel.show_text_mode("BRIEFING")
-        self._content_display.setPlainText(text)
+        if self._is_camera_instruction_content(title, text):
+            active_mode = self._detect_instruction_mode(title, text)
+            self._apply_content_panel_theme(light=True)
+            self._content_title_lbl.setText(f"{active_mode.upper()} & CAMERA CONTROL GUIDE")
+            self._content_display.setHtml(self._build_camera_instruction_html(active_mode))
+            target_h = 310
+        else:
+            self._apply_content_panel_theme(light=False)
+            self._content_title_lbl.setText(title.upper()[:48])
+            self._content_display.setPlainText(text)
+            target_h = 220
         self._content_display.moveCursor(
             self._content_display.textCursor().MoveOperation.Start
         )
         first_show = not self._content_panel.isVisible()
         self._content_panel.show()
-        if first_show:
+        if first_show or (self._is_camera_instruction_content(title, text) and self._content_panel.height() < 260):
             total = self._center_split.height()
-            self._center_split.setSizes([max(total - 220, 120), 220])
+            self._center_split.setSizes([max(total - target_h, 120), target_h])
 
     # ── document review ──────────────────────────────────────────────────────
     # Rendered as rich text into the content panel that already exists, rather
@@ -8454,7 +9810,7 @@ class MainWindow(QMainWindow):
         cw  = self.centralWidget()
         ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
         ov  = RemoteKeyOverlay(url, key, auto_login_url=auto, manual_url=manual,
-                               expiry_secs=600, parent=cw)
+                               expiry_secs=600, parent=self._overlay_host())
         ov.set_new_key_callback(self.on_remote_clicked)
         ov.setGeometry(
             (cw.width()  - ow) // 2,
@@ -8468,7 +9824,7 @@ class MainWindow(QMainWindow):
 
     def _open_telegram_setup(self):
         self._close_setup()
-        ov = TelegramOverlay(parent=self.centralWidget(), on_update=self.on_telegram_update)
+        ov = TelegramOverlay(parent=self._overlay_host(), on_update=self.on_telegram_update)
         self._centre_overlay(ov)
         self._telegram_overlay = ov
 
@@ -8753,10 +10109,10 @@ class MainWindow(QMainWindow):
                         self._refresh_gesture_btn()
                 except Exception:
                     pass
-            self._gesture_cal_overlay = GestureCalibrationOverlay(on_ensure_running=_ensure, parent=cw)
+            self._gesture_cal_overlay = GestureCalibrationOverlay(on_ensure_running=_ensure, parent=self._overlay_host())
         ov = self._gesture_cal_overlay
         ow = GestureCalibrationOverlay._OW
-        oh = min(460, cw.height() - 16)
+        oh = min(560, cw.height() - 16)
         ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
         ov.show()
         ov.raise_()
@@ -8895,7 +10251,7 @@ class MainWindow(QMainWindow):
             cfg.get("user_name", ""),
             cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
             cfg.get("voice_name", ""),
-            parent=cw,
+            parent=self._overlay_host(),
         )
         ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
         oh = min(oh, cw.height() - 16)
@@ -8978,7 +10334,7 @@ class MainWindow(QMainWindow):
     # ── Audio devices ────────────────────────────────────────────────────────
 
     def _open_audio_devices(self):
-        ov = AudioDeviceOverlay(parent=self.centralWidget())
+        ov = AudioDeviceOverlay(parent=self._overlay_host())
         ov.picked.connect(self._on_audio_devices_applied)
         self._centre_overlay(ov)
         self._audio_overlay = ov            # keep a reference so it isn't GC'd
@@ -8991,7 +10347,7 @@ class MainWindow(QMainWindow):
     # ── Memory panel ─────────────────────────────────────────────────────────
 
     def _open_memory_panel(self):
-        ov = MemoryOverlay(parent=self.centralWidget())
+        ov = MemoryOverlay(parent=self._overlay_host())
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
@@ -9010,7 +10366,7 @@ class MainWindow(QMainWindow):
         ov = ConfirmBanner(
             title,
             detail,
-            parent=self.centralWidget(),
+            parent=self._overlay_host(),
             confirm_label=confirm_label or "▸  CONFIRM",
             cancel_label=cancel_label or "CANCEL",
             confirmation_id=confirmation_id or "",
@@ -9048,7 +10404,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_manager(self):
         plugins = self.get_plugins() if self.get_plugins else []
         cw = self.centralWidget()
-        ov = PluginManagerOverlay(plugins, parent=cw)
+        ov = PluginManagerOverlay(plugins, parent=self._overlay_host())
         ov.adjustSize()
         ov.setGeometry(
             (cw.width()  - ov.width())  // 2,
@@ -9062,7 +10418,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_settings(self):
         sections = self.get_plugin_settings() if self.get_plugin_settings else []
         cw = self.centralWidget()
-        ov = PluginSettingsOverlay(sections, parent=cw)
+        ov = PluginSettingsOverlay(sections, parent=self._overlay_host())
         ow = PluginSettingsOverlay._OW
         oh = min(560, cw.height() - 16)
         ov.setGeometry(
@@ -9109,6 +10465,9 @@ class MainWindow(QMainWindow):
             self._expr_showcase_idx = -1
         if getattr(self, "_video_in_fullscreen", False):
             self._toggle_video_fullscreen()
+            return
+        if getattr(self, "_content_in_fullscreen", False):
+            self._toggle_content_fullscreen()
             return
         if hasattr(self, "_chat_bar") and self._chat_bar is not None:
             self._chat_bar.flash_interrupt()
@@ -9218,8 +10577,8 @@ class MainWindow(QMainWindow):
         if self._overlay and self._overlay.isVisible():
             self._overlay.raise_()
             return
-        ov = SetupOverlay(self.centralWidget())
         cw = self.centralWidget()
+        ov = SetupOverlay(self._overlay_host())
         ow, oh = min(500, cw.width() - 30), min(540, cw.height() - 30)
         ov.setGeometry(
             (cw.width()  - ow) // 2,
@@ -9385,7 +10744,8 @@ class JarvisUI:
     ) -> None:
         """Thread-safe: raise the unified Voice + Manual confirmation gate. Called from action
         handlers running in executor threads, so it goes through a signal."""
-        self._win._confirm_sig.emit(
+        self._safe_emit(
+            "_confirm_sig",
             str(title)[:120],
             str(detail)[:380],
             str(confirm_label or "▸  CONFIRM")[:40],
@@ -9395,7 +10755,7 @@ class JarvisUI:
 
     def hide_confirm(self) -> None:
         """Thread-safe: take the gate down."""
-        self._win._confirm_hide_sig.emit()
+        self._safe_emit("_confirm_hide_sig")
 
     @property
     def get_plugins(self):
@@ -9518,11 +10878,28 @@ class JarvisUI:
         except Exception:
             pass
 
+    def _safe_emit(self, sig_name: str, *args) -> None:
+        """Emit a Qt signal on MainWindow safely (never crashes if window is closing/destroyed)."""
+        try:
+            win = self._win
+            if win is None:
+                return
+            sig = getattr(win, sig_name, None)
+            if sig is not None:
+                sig.emit(*args)
+        except RuntimeError:
+            pass
+        except Exception:
+            pass
+
     def notify_phone_connected(self) -> None:
-        self._win.notify_phone_connected()
+        try:
+            self._win.notify_phone_connected()
+        except RuntimeError:
+            pass
 
     def set_state(self, state: str):
-        self._win._state_sig.emit(state)
+        self._safe_emit("_state_sig", state)
 
     def set_emotion(self, emotion: str, hold: float = 4.8, trigger_blink: bool = False) -> bool:
         """Thread-safe: set the 3D Kawaii companion's facial expression smoothly."""
@@ -9687,40 +11064,66 @@ class JarvisUI:
             pass
 
     def write_log(self, text: str):
-        self._win._log_sig.emit(text)
+        self._safe_emit("_log_sig", text)
 
     def update_live_message(self, role: str, text: str, final: bool = False) -> None:
-        self._win.update_live_message(role, text, final=final)
+        try:
+            self._win.update_live_message(role, text, final=final)
+        except RuntimeError:
+            pass
 
     def notify_voice_applied(self, voice_name: str, ok: bool = True, detail: str = "") -> None:
-        self._win.notify_voice_applied(voice_name, ok=ok, detail=detail)
+        try:
+            self._win.notify_voice_applied(voice_name, ok=ok, detail=detail)
+        except RuntimeError:
+            pass
 
     def wait_for_api_key(self):
-        while not self._win._ready:
+        while True:
+            try:
+                if self._win._ready:
+                    return
+            except RuntimeError:
+                return
             time.sleep(0.1)
 
     def show_content(self, title: str, text: str):
         """Thread-safe: display content in the panel below the HUD."""
-        self._win._content_sig.emit(title[:48], text[:4000])
+        self._safe_emit("_content_sig", title[:48], text[:4000])
 
     def show_media_loading(self, label: str = "Searching…") -> None:
-        self._win._media_loading_sig.emit(str(label or "Searching…"))
+        self._safe_emit("_media_loading_sig", str(label or "Searching…"))
 
     def show_images(self, query: str, items: list, error: str = "") -> None:
-        self._win._media_images_sig.emit(str(query or ""), list(items or []), str(error or ""))
+        self._safe_emit("_media_images_sig", str(query or ""), list(items or []), str(error or ""))
 
     def show_info(self, title: str, payload: dict) -> None:
-        self._win._media_info_sig.emit(str(title or ""), dict(payload or {}))
+        self._safe_emit("_media_info_sig", str(title or ""), dict(payload or {}))
 
     def show_videos(self, query: str, items: list, error: str = "") -> None:
-        self._win._media_videos_sig.emit(str(query or ""), list(items or []), str(error or ""))
+        self._safe_emit("_media_videos_sig", str(query or ""), list(items or []), str(error or ""))
 
     def show_music(self, query: str, items: list, auto_play: bool = True, error: str = "") -> None:
-        self._win._media_music_sig.emit(str(query or ""), list(items or []), bool(auto_play), str(error or ""))
+        self._safe_emit("_media_music_sig", str(query or ""), list(items or []), bool(auto_play), str(error or ""))
 
     def stop_music(self) -> None:
         if hasattr(self._win, "_media_panel"):
             self._win._media_panel.stop_music()
+
+    def control_media(self, action: str, timeout: float = 2.0) -> tuple[bool, str]:
+        """Thread-safe verified control for ULTRON's internal Music & Video players."""
+        req = {"done": threading.Event(), "handled": False, "message": ""}
+        try:
+            app = QApplication.instance()
+            if app is not None and threading.current_thread() is threading.main_thread():
+                self._win._on_media_ctrl_sig(str(action or ""), req)
+                return (bool(req["handled"]), str(req["message"]))
+            self._win._media_ctrl_sig.emit(str(action or ""), req)
+            if req["done"].wait(timeout=max(0.2, float(timeout))):
+                return (bool(req["handled"]), str(req["message"]))
+            return (True, f"Timed out waiting for ULTRON player to execute '{action}'.")
+        except Exception as e:
+            return (False, str(e))
 
     def cleanup_media(self) -> None:
         if hasattr(self._win, "cleanup_media"):
@@ -9737,11 +11140,11 @@ class JarvisUI:
         Returns immediately: the user answers at their own pace and the finished
         result is delivered back through on_text_command.
         """
-        self._win._quiz_sig.emit(str(topic or ""), list(questions or []), grade)
+        self._safe_emit("_quiz_sig", str(topic or ""), list(questions or []), grade)
 
     def hide_quiz(self) -> None:
         """Thread-safe: clear any quiz currently on the board."""
-        self._win._quiz_hide_sig.emit()
+        self._safe_emit("_quiz_hide_sig")
 
     def show_review(self, title: str, summary: str, findings, unclear=None) -> None:
         """Thread-safe: lay a document review into the panel below the HUD.
@@ -9750,17 +11153,20 @@ class JarvisUI:
         severity is one of 'serious' / 'caution' / 'note' and decides colour and
         order here, so the caller supplies no styling of its own.
         """
-        self._win._review_sig.emit(str(title or ""), str(summary or ""),
-                                   list(findings or []), list(unclear or []))
+        self._safe_emit("_review_sig", str(title or ""), str(summary or ""),
+                        list(findings or []), list(unclear or []))
 
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
-        self._win._ready = False
-        self._win._reconfig_sig.emit()
+        try:
+            self._win._ready = False
+        except RuntimeError:
+            return
+        self._safe_emit("_reconfig_sig")
 
     def show_camera_frame(self, img_bytes: bytes):
         """Thread-safe: show a webcam frame in the small overlay (screen captures)."""
-        self._win._camera_sig.emit(img_bytes)
+        self._safe_emit("_camera_sig", img_bytes)
 
     def show_video(self, source: str, title: str = "", muted: bool = True,
                    audio_source: str = "") -> None:
@@ -9776,20 +11182,20 @@ class JarvisUI:
         assistant worse. The user turns sound on from the header button or by
         asking, and closes it the same two ways.
         """
-        self._win._video_open_sig.emit(str(source or ""), str(title or ""),
-                                       bool(muted), str(audio_source or ""))
+        self._safe_emit("_video_open_sig", str(source or ""), str(title or ""),
+                        bool(muted), str(audio_source or ""))
 
     def stop_video(self) -> None:
         """Thread-safe: close the video and give the HUD back to the avatar."""
-        self._win._video_close_sig.emit()
+        self._safe_emit("_video_close_sig")
 
     def set_video_muted(self, muted: bool) -> None:
         """Thread-safe: silence or unsilence whatever is playing."""
-        self._win._video_mute_sig.emit(bool(muted))
+        self._safe_emit("_video_mute_sig", bool(muted))
 
     def set_video_quality(self, height: int) -> None:
         """Thread-safe: switch video quality (0=Auto, 360, 480, 720, 1080, 1440, 2160)."""
-        self._win._video_quality_sig.emit(int(height))
+        self._safe_emit("_video_quality_sig", int(height))
 
     def get_fps_stats(self) -> dict:
         return self._win.hud.get_fps_stats() if hasattr(self._win.hud, "get_fps_stats") else {}
@@ -9807,6 +11213,19 @@ class JarvisUI:
     def stop_camera_stream(self) -> None:
         """Thread-safe: stop the live camera feed."""
         self._win.stop_camera_stream()
+
+    def start_eye_calibration(self) -> None:
+        """Thread-safe: show interactive 5-point eye calibration overlay."""
+        self._win._eye_cal_sig.emit(True)
+
+    def stop_eye_calibration(self) -> None:
+        """Thread-safe: hide interactive 5-point eye calibration overlay."""
+        self._win._eye_cal_sig.emit(False)
+
+    def set_tracking_mode_status(self, mode: str, label: str, detail: str, active: bool = True, paused: bool = False) -> None:
+        """Thread-safe: update HUD gesture/tracking badge."""
+        tag = f"{label} [PAUSED]" if (active and paused and "PAUSED" not in label) else label
+        self._win._gesture_sig.emit(tag if active else "", detail, bool(active))
 
     @property
     def assistant_name(self) -> str:

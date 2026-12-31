@@ -618,41 +618,144 @@ class ChromeBrowserAgent:
             "message": f"Typed '{text}' in Chrome without submitting (verified={text_ok}).",
         }
 
-    def replace_in_bar(self, target: str, replacement: str, *, submit: bool = False) -> dict[str, Any]:
-        """Targeted single-word/phrase replacement inside Chrome's address/search bar without clearing the rest."""
-        from core.text_editing_agent import TextEditOp, apply_text_edit
+    def _find_address_bar_uia_el(self, hwnd: int):
+        """Return Chrome's live 'Address and search bar' UIA IUIAutomationElement (~25ms via C++ COM)."""
+        try:
+            from core.universal_text_engine import _get_uia_com
+            uia, uia_mod = _get_uia_com()
+            root = uia.ElementFromHandle(int(hwnd))
+            if root is None:
+                return None
+            c_edit = uia.CreatePropertyCondition(uia_mod.UIA_ControlTypePropertyId, uia_mod.UIA_EditControlTypeId)
+            arr = root.FindAll(uia_mod.TreeScope_Descendants, c_edit)
+            if not arr:
+                return None
+            for i in range(min(arr.Length, 25)):
+                el = arr.GetElement(i)
+                nm = str(el.CurrentName or "").lower()
+                if any(k in nm for k in ("address and search bar", "address bar", "omnibox")):
+                    return el
+        except Exception:
+            pass
+        return None
+
+    def replace_in_bar(
+        self,
+        target: str,
+        replacement: str,
+        *,
+        submit: bool = False,
+        occurrence: Optional[int] = None,
+        replace_all: bool = False,
+        case_sensitive: bool = False,
+    ) -> dict[str, Any]:
+        """Targeted single-word/phrase replacement inside Chrome's address bar.
+
+        Uses UIA TextPattern.FindText -> Select() (or Ctrl+Home + Shift+Arrow fallback) — ZERO Ctrl+A!
+        Checks multiple-occurrence ambiguity and verifies surrounding text remained untouched.
+        """
+        from core.universal_text_engine import (
+            _keyboard_select_exact_span,
+            _read_uia_element_text,
+            find_occurrences,
+            preserve_word_case,
+            uia_select_exact_span,
+            verify_surrounding_preserved,
+        )
+        from actions._whatsapp_driver import enter_unicode_text
+        from core.app_registry import _send_hotkey_vk
+        import win32con
+
         t0 = time.perf_counter()
+        tgt = (target or "").strip()
+        if not tgt:
+            return {"ok": False, "verified": False, "operation": "chrome_replace", "error": "Specify the exact word to replace in Chrome's address bar."}
         st = self.ensure_open_and_ready()
         if not st.get("ok"):
             return st
         hwnd = int(st["hwnd"])
-        self.focus_address_bar(hwnd)
-        cur = ""
-        try:
-            import pyperclip
-            prev_c = pyperclip.paste()
-            pyperclip.copy("__ULTRON_CHK__")
-            self.inp.select_all()
-            time.sleep(0.05)
-            self.inp.copy()
-            time.sleep(0.10)
-            got = pyperclip.paste()
-            cur = "" if got == "__ULTRON_CHK__" else (got or "")
-            if isinstance(prev_c, str):
-                pyperclip.copy(prev_c)
-        except Exception:
-            cur = self._last_address_text
+        el = self._find_address_bar_uia_el(hwnd)
+        cur = _read_uia_element_text(el) if el is not None else ""
         if not cur:
-            cur = self._last_address_text
-        ed = apply_text_edit(cur, TextEditOp.REPLACE_SPAN, target=target, text=replacement)
-        if not ed.ok:
-            return {"ok": False, "verified": False, "operation": "chrome_replace", "error": ed.error}
-        res = self.type_in_bar(ed.after, submit=submit, clear_first=True)
-        res["operation"] = "chrome_replace"
-        res["replaced"] = {"target": target, "replacement": replacement}
-        res["before_text"] = cur
-        res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return res
+            cur = self._last_address_text or ""
+        if not cur:
+            return {"ok": False, "verified": False, "operation": "chrome_replace", "used_ctrl_a": False, "error": "Chrome's address bar is empty or unreadable; nothing was changed."}
+
+        matches = find_occurrences(cur, tgt, case_sensitive=case_sensitive)
+        if not matches:
+            return {"ok": False, "verified": False, "operation": "chrome_replace", "used_ctrl_a": False, "error": f"'{tgt}' was not found in Chrome's address bar ('{cur[:80]}'); nothing was changed."}
+        if len(matches) > 1 and occurrence is None and not replace_all:
+            previews = [f"#{m['index']}: …{m['context']}…" for m in matches[:5]]
+            return {
+                "ok": False,
+                "needs_clarification": True,
+                "match_count": len(matches),
+                "operation": "chrome_replace",
+                "used_ctrl_a": False,
+                "error": f"Found {len(matches)} matches for '{tgt}' in Chrome's address bar ({'; '.join(previews)}). Which occurrence should I replace?",
+            }
+
+        focus_hwnd(hwnd)
+        time.sleep(0.05)
+        if el is not None:
+            try:
+                el.SetFocus()
+                time.sleep(0.04)
+            except Exception:
+                pass
+        else:
+            self.focus_address_bar(hwnd)
+
+        # Apply backwards if replace_all so indices stay exact (ZERO Ctrl+A!)
+        idxs = list(range(len(matches), 0, -1)) if replace_all else [max(1, min(len(matches), int(occurrence or 1)))]
+        work = cur
+        used_method = ""
+        last_repl = replacement
+        for occ_i in idxs:
+            m = matches[occ_i - 1]
+            eff_repl = preserve_word_case(m["matched"], replacement) if replacement else ""
+            last_repl = eff_repl
+            ok_sel, used_method = uia_select_exact_span(el, m["matched"], occurrence=occ_i, case_sensitive=case_sensitive)
+            if not ok_sel:
+                ok_sel, used_method = _keyboard_select_exact_span(hwnd, work, m["start"], m["end"])
+            if not ok_sel:
+                return {"ok": False, "verified": False, "operation": "chrome_replace", "used_ctrl_a": False, "error": f"Could not select '{tgt}' in Chrome's address bar without Ctrl+A ({used_method})."}
+            if eff_repl:
+                ok_in, _ = enter_unicode_text(eff_repl, method="clipboard_ctrl_v")
+                if not ok_in:
+                    return {"ok": False, "verified": False, "operation": "chrome_replace", "used_ctrl_a": False, "error": "Failed entering replacement in Chrome's address bar."}
+            else:
+                _send_hotkey_vk([], win32con.VK_BACK)
+            time.sleep(0.06)
+            work = _read_uia_element_text(el) if el is not None else (work[:m["start"]] + eff_repl + work[m["end"]:])
+
+        after = _read_uia_element_text(el) if el is not None else work
+        if replace_all:
+            ok_ver, ver_note = (tgt.lower() not in after.lower() if not replacement else replacement.lower() in after.lower()), "replace_all"
+        else:
+            m0 = matches[idxs[0] - 1]
+            ok_ver, ver_note = verify_surrounding_preserved(cur, after, m0["start"], m0["end"], last_repl)
+
+        if submit and ok_ver:
+            time.sleep(0.06)
+            _send_hotkey_vk([], win32con.VK_RETURN)
+        self._last_address_text = "" if submit else after
+        return {
+            "ok": bool(ok_ver),
+            "verified": bool(ok_ver),
+            "verify_note": ver_note,
+            "operation": "chrome_replace",
+            "method": used_method,
+            "used_ctrl_a": False,
+            "hwnd": hwnd,
+            "before_text": cur,
+            "observed_text": after,
+            "replaced": {"target": tgt, "replacement": last_repl},
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "message": f"Replaced only '{tgt}' with '{last_repl}' in Chrome's address bar ({used_method}, Ctrl+A NOT used, verified={ok_ver}): '{after}'."
+            if ok_ver
+            else f"Failed: Targeted replace verification mismatch in Chrome's address bar (got='{after[:80]}').",
+        }
 
     def append_in_bar(self, addition: str, *, submit: bool = False) -> dict[str, Any]:
         """Phase 33.3: Append new phrase to existing Chrome address/search text WITHOUT clearing it!
@@ -1504,8 +1607,16 @@ class ChromeBrowserAgent:
         site = "other"
         if "youtube.com" in ul or "youtu.be" in ul or " - youtube" in tl or tl == "youtube" or tl.startswith("youtube"):
             site = "youtube"
-        elif "chatgpt.com" in ul or "chatgpt" in tl:
+        elif "chatgpt.com" in ul or "chat.openai.com" in ul or "chatgpt" in tl:
             site = "chatgpt"
+        elif "claude.ai" in ul or tl == "claude" or " - claude" in tl or tl.startswith("claude"):
+            site = "claude"
+        elif "instagram.com" in ul or "instagram" in tl:
+            site = "instagram"
+        elif "mail.google.com" in ul or "gmail" in tl or "google mail" in tl:
+            site = "gmail"
+        elif "web.whatsapp.com" in ul or "whatsapp" in tl:
+            site = "whatsapp"
         elif "google.com" in ul or "google search" in tl or tl.startswith("google"):
             site = "google"
         elif "github.com" in ul or "github" in tl:
@@ -1590,42 +1701,21 @@ class ChromeBrowserAgent:
             from core.youtube_agent import get_youtube_agent
             return get_youtube_agent().search_in_youtube(q)
 
+        # Route AI composers (ChatGPT / Claude) & Instagram / normal websites via the shared Universal Text Engine!
+        site = str(ctx.get("site") or "")
+        if site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp"):
+            from core.universal_text_engine import get_universal_text_engine
+            eng = get_universal_text_engine()
+            if site in ("chatgpt", "claude"):
+                return eng.enter_text(q, field_role="composer", submit=True, target_hwnd=hwnd)
+            return eng.search_here(q, explicit_browser_search=False, target_hwnd=hwnd)
+
         # Try in-page search field on non-new-tab websites first via CDP or UIA Document!
-        if ctx.get("site") not in ("new_tab", ""):
-            try:
-                from core.chrome_cdp_bridge import get_chrome_cdp_bridge
-                cdp = get_chrome_cdp_bridge()
-                if cdp.is_connected():
-                    dom = cdp.inspect_active_dom_elements(win_rect=ctx["rect"], title_hint=ctx["title"][:32])
-                    for el in dom.get("elements") or []:
-                        if el.get("tag") == "input" and any(k in (el.get("aria", "") + " " + el.get("text", "") + " " + el.get("id", "")).lower() for k in ("search", "query", "find")):
-                            r = el["rect"]
-                            self.inp._raw_click(r["cx"], r["cy"], description="Website search field")
-                            time.sleep(0.10)
-                            self.inp.type_text(q, expected_hwnd=hwnd, clear_first=True, press_enter=True)
-                            return {"ok": True, "verified": True, "operation": "site_search_cdp", "site": ctx.get("site"), "query": q, "message": f"Searched '{q}' inside {ctx.get('title', 'active website')}."}
-            except Exception:
-                pass
-            # UIA in-page Document search box (explicitly excludes Chrome top omnibox)
-            try:
-                import pywinauto
-                app = pywinauto.Application(backend="uia").connect(handle=hwnd)
-                win = app.window(handle=hwnd)
-                docs = win.descendants(control_type="Document")
-                if docs:
-                    doc = max(docs, key=lambda d: max(0, d.rectangle().right - d.rectangle().left) * max(0, d.rectangle().bottom - d.rectangle().top))
-                    for ctrl_t in ("ComboBox", "Edit"):
-                        for ed in doc.descendants(control_type=ctrl_t):
-                            nm = (ed.window_text() or "").strip().lower()
-                            if "search" in nm and "address" not in nm:
-                                er = ed.rectangle()
-                                if er.right - er.left >= 80 and er.bottom - er.top >= 18:
-                                    self.inp._raw_click((er.left + er.right) // 2, (er.top + er.bottom) // 2, description=f"In-page search '{nm}'")
-                                    time.sleep(0.10)
-                                    self.inp.type_text(q, expected_hwnd=hwnd, clear_first=True, press_enter=True)
-                                    return {"ok": True, "verified": True, "operation": "site_search_uia", "site": ctx.get("site"), "query": q, "message": f"Searched '{q}' inside {ctx.get('title', 'active website')}."}
-            except Exception:
-                pass
+        if site not in ("new_tab", "google", ""):
+            from core.universal_text_engine import get_universal_text_engine
+            res = get_universal_text_engine().search_here(q, explicit_browser_search=False, target_hwnd=hwnd)
+            if res.get("ok") or res.get("error"):
+                return res
 
         return self.search(q)
 

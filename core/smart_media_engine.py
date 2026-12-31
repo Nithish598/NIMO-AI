@@ -269,7 +269,7 @@ def download_image(url: str, title: str = "ultron_image") -> tuple[bool, str]:
         return False, f"Download failed: {e}"
 
 
-# ── 2. Smart Information & News Search (reuses core/web_intelligence.py) ──────
+# ── 2. Smart Information & News Search (powered by Google Search & Latest News engine) ──
 def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
     q = (query or "").strip()
     if not q:
@@ -281,10 +281,12 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
     if cached is not None:
         return cached
 
-    from core.web_intelligence import execute_verified_intelligence_query
+    from core.google_search_engine import execute_google_search
 
-    def _run_intel():
-        return execute_verified_intelligence_query(q, mode=intel_mode)
+    g_tab = "news" if intel_mode == "news" else "all"
+
+    def _run_google():
+        return execute_google_search(q, tab=g_tab, page=1)
 
     def _run_imgs():
         return search_images(q, max_results=6)
@@ -293,13 +295,13 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
         return search_videos(q, max_results=4)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        f_intel = pool.submit(_run_intel)
+        f_g = pool.submit(_run_google)
         f_imgs = pool.submit(_run_imgs)
         f_vids = pool.submit(_run_vids)
         try:
-            intel = f_intel.result(timeout=18.0)
+            gres = f_g.result(timeout=18.0)
         except Exception as e:
-            intel = {"formatted_report": f"Search error: {e}", "sources": [], "status": "ERROR", "verification": "Unverified", "answer": f"Could not retrieve verified results: {e}"}
+            gres = {"ok": False, "answer": f"Could not retrieve verified results: {e}", "items": [], "sources": [], "freshness_status": "ERROR"}
         try:
             img_res = f_imgs.result(timeout=12.0)
         except Exception:
@@ -310,48 +312,58 @@ def search_info_and_news(query: str, mode: str = "info") -> dict[str, Any]:
             vid_res = {"items": []}
 
     articles: list[dict[str, Any]] = []
-    raw_sources = intel.get("sources") or []
-    for s in raw_sources[:10]:
-        if isinstance(s, dict):
-            articles.append({
-                "title": str(s.get("title") or "").strip(),
-                "url": str(s.get("url") or "").strip(),
-                "source_name": str(s.get("source_name") or _domain_name(s.get("url", "")) or "Web").strip(),
-                "published_at": str(s.get("published_at") or "").strip(),
-                "snippet": str(s.get("snippet") or "").strip(),
-                "bucket": str(s.get("news_bucket") or "Web result").strip(),
-                "tier_label": str(s.get("tier_label") or "").strip(),
-            })
-        else:
-            articles.append({
-                "title": str(getattr(s, "title", "") or "").strip(),
-                "url": str(getattr(s, "url", "") or "").strip(),
-                "source_name": str(getattr(s, "source_name", "") or _domain_name(getattr(s, "url", "")) or "Web").strip(),
-                "published_at": str(getattr(s, "published_at", "") or "").strip(),
-                "snippet": str(getattr(s, "snippet", "") or "").strip(),
-                "bucket": str(getattr(s, "news_bucket", "") or "Web result").strip(),
-                "tier_label": str(getattr(s, "tier_label", "") or "").strip(),
-            })
+    raw_items = (gres.get("items") or []) if g_tab == "news" else (gres.get("products") or gres.get("sources") or gres.get("items") or [])
+    for s in raw_items[:12]:
+        if not isinstance(s, dict):
+            continue
+        url = str(s.get("url") or "").strip()
+        price_sfx = f" ({s['price']})" if s.get("price") else ""
+        snip = str(s.get("specs") or s.get("snippet") or "").strip()
+        articles.append({
+            "title": (str(s.get("title") or "").strip() + price_sfx).strip(),
+            "url": url,
+            "source_name": str(s.get("publisher") or s.get("merchant") or s.get("domain") or _domain_name(url) or "Google").strip(),
+            "published_at": str(s.get("published_at") or gres.get("checked_at_ist") or "").strip(),
+            "snippet": snip,
+            "bucket": "Latest News" if g_tab == "news" else str(s.get("provider") or "Google Search"),
+            "tier_label": str(s.get("provider") or "").strip(),
+        })
 
-    summary = str(intel.get("answer") or "").strip()
-    if not summary:
-        report = str(intel.get("formatted_report") or "")
-        # Extract ANSWER block cleanly when answer key absent
-        m = re.search(r"ANSWER:\s*(.+?)(?:\n\n[A-Z ]+:|$)", report, flags=re.S)
-        summary = m.group(1).strip() if m else report[:650].strip()
+    if g_tab == "news":
+        top_heads = [a["title"] for a in articles[:3] if a.get("title")]
+        summary = (
+            f"Latest verified news for '{q}' ({gres.get('checked_at_ist', '')}): " + " • ".join(top_heads)
+            if top_heads else f"No recent verified news found for '{q}'."
+        )
+    else:
+        ans = str(gres.get("answer") or "").strip()
+        exp = str(gres.get("explanation") or "").strip()
+        summary = f"{ans}\n\n{exp}".strip() if (ans and exp and exp != ans) else (ans or exp)
 
-    status = str(intel.get("status") or ("LIVE" if articles else "UNCONFIRMED"))
-    verification = _format_verification(intel.get("verification"))
+    status = str(gres.get("freshness_status") or ("LIVE_VERIFIED" if articles or summary else "UNCONFIRMED"))
+    prov = str(gres.get("provider_used") or "Google Search & Live News")
+    checked = str(gres.get("checked_at_ist") or "")
+    verification = f"{prov} • Checked {checked}".strip(" •")
+    imgs_out = (gres.get("images") or []) or (img_res.get("items") or [])
+
     out = {
         "query": q,
         "mode": intel_mode,
+        "intent": str(gres.get("intent") or ""),
         "summary": summary,
+        "answer": str(gres.get("answer") or "").strip(),
+        "explanation": str(gres.get("explanation") or "").strip(),
+        "live_card": gres.get("live_card"),
+        "products": list(gres.get("products") or []),
+        "related_queries": list(gres.get("related_queries") or []),
+        "checked_at_ist": checked,
+        "provider_used": prov,
         "status": status,
         "verification": verification,
         "articles": articles,
-        "images": img_res.get("items") or [],
+        "images": imgs_out,
         "videos": vid_res.get("items") or [],
-        "error": "" if (articles or summary or (vid_res.get("items") or [])) else "No verified results found.",
+        "error": "" if (articles or summary or (vid_res.get("items") or [])) else str(gres.get("error") or "No verified results found."),
     }
     if articles or out["images"] or out["videos"]:
         _cache_set(ck, out)

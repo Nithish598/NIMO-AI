@@ -1492,9 +1492,49 @@ def browser_control(
     _is_chrome_target = (not browser) or ("chrome" in browser)
     if _OS == "Windows" and _is_chrome_target:
         _explicit_search_target = str(params.get("search_target") or "").strip().lower()
+        # Context-aware helper: when active Chrome tab is an AI composer or web app (ChatGPT, Claude,
+        # Instagram, Gmail, WhatsApp Web) and the user did NOT explicitly ask for Chrome's address bar,
+        # ALWAYS route type_only / append / replace_text / submit / clear_bar to that website's actual field!
+        def _active_inpage_app() -> tuple[int, str]:
+            if _explicit_search_target in ("chrome", "omnibox", "chrome_omnibox", "address_bar", "address bar", "google"):
+                return 0, ""
+            try:
+                from core.chrome_browser_agent import get_chrome_browser_agent
+                c_ctx = get_chrome_browser_agent().get_active_page_context()
+                if c_ctx.get("ok"):
+                    sk = str(c_ctx.get("site") or "").lower()
+                    if sk in ("chatgpt", "claude", "instagram", "gmail", "whatsapp"):
+                        return int(c_ctx.get("hwnd") or 0), sk
+            except Exception:
+                pass
+            return 0, ""
+
+        def _focus_inpage_composer(app_hwnd: int, app_site: str) -> tuple[bool, str, Any, Any]:
+            from core.universal_text_engine import get_universal_text_engine, get_adapter
+            eng_u = get_universal_text_engine()
+            u_ctx = eng_u.detect_context(target_hwnd=app_hwnd)
+            role_want = "search" if app_site == "instagram" and action in ("focus_search", "focus_search_bar", "click_search_bar") else "composer"
+            fld, _ = get_adapter(u_ctx.app_key).match_field(u_ctx.visible_fields, role_want)
+            if fld is None:
+                fld, _ = get_adapter(u_ctx.app_key).match_field(u_ctx.visible_fields, "auto")
+            if fld is None:
+                return False, f"Could not find {app_site} input field in active tab ('{u_ctx.window_title}').", u_ctx, None
+            ok_f, f_info = eng_u._focus_field(u_ctx, fld)
+            return ok_f, f_info, u_ctx, fld
+
         if action in ("focus_search", "focus_search_bar", "click_search_bar", "search_ready", "prepare_search", "open_and_focus_search"):
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp") and action != "open_and_focus_search":
+                ok_f, f_info, u_ctx, fld = _focus_inpage_composer(_ip_hwnd, _ip_site)
+                res = (
+                    f"{_ip_site.title()} input box ('{fld.name}') is focused and ready. Tell me what to type."
+                    if ok_f and fld is not None
+                    else f"Failed: {f_info}"
+                )
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
-            t_app = str(params.get("target_app") or ("chrome" if "chrome" in browser else "auto")).strip().lower()
+            t_app = str(params.get("target_app") or ("chrome" if "chrome" in (browser or "") else "auto")).strip().lower()
             exp_t = _explicit_search_target or ("youtube" if action == "open_and_focus_search" else "")
             r = get_search_composition_manager().focus_search_bar(
                 explicit_target=exp_t,
@@ -1522,9 +1562,35 @@ def browser_control(
             return res
 
         if action in ("type_only", "chrome_type"):
+            txt_in = str(params.get("text") or params.get("query") or "")
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp"):
+                if not txt_in.strip():
+                    ok_f, f_info, _, fld = _focus_inpage_composer(_ip_hwnd, _ip_site)
+                    res = (
+                        f"{_ip_site.title()} input box ('{fld.name}') is ready. Tell me what to type."
+                        if ok_f and fld is not None
+                        else f"Failed: {f_info}"
+                    )
+                else:
+                    from core.universal_text_engine import get_universal_text_engine
+                    r_u = get_universal_text_engine().enter_text(
+                        txt_in,
+                        field_role="composer",
+                        submit=False,
+                        clear_first=bool(params.get("clear_first", False)),
+                        target_hwnd=_ip_hwnd,
+                    )
+                    res = str(r_u.get("message") or r_u.get("error") or r_u)
+                    if not r_u.get("ok") and not res.lower().startswith("failed"):
+                        res = f"Failed: {res}"
+                    if r_u.get("ok"):
+                        _sync_chrome_draft(txt_in, _ip_hwnd, _ip_site)
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
             r = get_search_composition_manager().compose_type(
-                str(params.get("text") or params.get("query") or ""),
+                txt_in,
                 explicit_target=_explicit_search_target,
                 clear_first=bool(params.get("clear_first", False)),
             )
@@ -1537,9 +1603,40 @@ def browser_control(
             return res
 
         if action in ("append", "chrome_append", "continue_typing", "continue_writing"):
+            txt_in = str(params.get("text") or params.get("query") or "")
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp"):
+                ok_f, f_info, u_ctx, fld = _focus_inpage_composer(_ip_hwnd, _ip_site)
+                if not ok_f or fld is None:
+                    res = f"Failed: {f_info}"
+                elif not txt_in.strip():
+                    res = f"{_ip_site.title()} input box ('{fld.name}') is ready. Tell me what to type."
+                else:
+                    from core.app_registry import _send_hotkey_vk
+                    from core.universal_text_engine import _read_uia_element_text
+                    from actions._whatsapp_driver import enter_unicode_text
+                    import win32con
+                    before_c = fld.value_preview if fld.source == "cdp_dom" else (_read_uia_element_text(fld.uia_el) if fld.uia_el is not None else "")
+                    _send_hotkey_vk([win32con.VK_CONTROL], win32con.VK_END)
+                    time.sleep(0.05)
+                    add_clean = txt_in.strip()
+                    sep = "" if (not before_c or before_c.endswith((" ", "\n")) or add_clean.startswith((" ", ".", ",", "!", "?"))) else " "
+                    ok_t, in_m = enter_unicode_text(sep + add_clean, method="clipboard_ctrl_v")
+                    if bool(params.get("submit", False)) and ok_t:
+                        time.sleep(0.08)
+                        _send_hotkey_vk([], win32con.VK_RETURN)
+                    time.sleep(0.08)
+                    after_c = _read_uia_element_text(fld.uia_el) if fld.uia_el is not None else ""
+                    if ok_t:
+                        _sync_chrome_draft(after_c or (before_c + sep + add_clean), _ip_hwnd, _ip_site)
+                        res = f"Typed in {_ip_site.title()}'s input box ('{fld.name}'): '{after_c or (before_c + sep + add_clean)}' (input={in_m})."
+                    else:
+                        res = f"Failed: Could not type into {_ip_site.title()}'s input box ({in_m})."
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
             r = get_search_composition_manager().compose_append(
-                str(params.get("text") or params.get("query") or ""),
+                txt_in,
                 explicit_target=_explicit_search_target,
                 submit=bool(params.get("submit", False)),
             )
@@ -1552,6 +1649,18 @@ def browser_control(
             return res
 
         if action in ("submit", "chrome_submit", "submit_search"):
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude"):
+                ok_f, f_info, _, fld = _focus_inpage_composer(_ip_hwnd, _ip_site)
+                if ok_f and fld is not None:
+                    from core.app_registry import _send_hotkey_vk
+                    import win32con
+                    _send_hotkey_vk([], win32con.VK_RETURN)
+                    res = f"Submitted current prompt in {_ip_site.title()}."
+                else:
+                    res = f"Failed: {f_info}"
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
             r = get_search_composition_manager().compose_submit(explicit_target=_explicit_search_target)
             res = r.get("message") or r.get("error") or str(r)
@@ -1561,6 +1670,21 @@ def browser_control(
             return res
 
         if action in ("clear_bar", "chrome_clear", "clear_search"):
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude"):
+                ok_f, f_info, _, fld = _focus_inpage_composer(_ip_hwnd, _ip_site)
+                if ok_f and fld is not None:
+                    from core.app_registry import _send_hotkey_vk
+                    import win32con
+                    _send_hotkey_vk([win32con.VK_CONTROL], ord("A"))
+                    time.sleep(0.05)
+                    _send_hotkey_vk([], win32con.VK_BACK)
+                    _sync_chrome_draft("", _ip_hwnd, _ip_site)
+                    res = f"Cleared {_ip_site.title()}'s input box. Ready for your text."
+                else:
+                    res = f"Failed: {f_info}"
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
             r = get_search_composition_manager().compose_clear(explicit_target=_explicit_search_target)
             res = r.get("message") or r.get("error") or str(r)
@@ -1577,14 +1701,48 @@ def browser_control(
             return res
 
         if action in ("replace_text", "chrome_replace", "replace_search"):
+            _ip_hwnd, _ip_site = _active_inpage_app()
+            old_t = str(params.get("target") or params.get("old_text") or "")
+            new_t = str(params.get("text") or params.get("replacement") or params.get("query") or "")
+            occ_raw = params.get("occurrence")
+            occ = int(occ_raw) if occ_raw is not None and str(occ_raw).strip() != "" else None
+            rep_all = bool(params.get("replace_all", False))
+            if _ip_hwnd and _ip_site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp"):
+                from core.universal_text_engine import get_universal_text_engine
+                r_u = get_universal_text_engine().edit_text(
+                    "replace",
+                    target=old_t,
+                    replacement=new_t,
+                    occurrence=occ,
+                    replace_all=rep_all,
+                    field_role="composer",
+                    target_hwnd=_ip_hwnd,
+                )
+                res = str(r_u.get("message") or r_u.get("error") or r_u)
+                if r_u.get("needs_clarification"):
+                    res = f"[NEEDS_CLARIFICATION] {res}"
+                elif not r_u.get("ok") and not res.lower().startswith("failed"):
+                    res = f"Failed: {res}"
+                elif r_u.get("ok") and bool(params.get("submit", False)):
+                    from core.app_registry import _send_hotkey_vk
+                    import win32con
+                    _send_hotkey_vk([], win32con.VK_RETURN)
+                _log(player, res)
+                return res
             from core.search_composition import get_search_composition_manager
             r = get_search_composition_manager().compose_replace(
-                str(params.get("text") or params.get("query") or ""),
-                old_text=str(params.get("target") or ""),
+                new_t,
+                old_text=old_t,
                 explicit_target=_explicit_search_target,
                 submit=bool(params.get("submit", False)),
+                occurrence=occ,
+                replace_all=rep_all,
             )
             res = r.get("message") or r.get("error") or str(r)
+            if isinstance(r, dict) and r.get("needs_clarification"):
+                res = f"[NEEDS_CLARIFICATION] {res}"
+            elif isinstance(r, dict) and not r.get("ok") and not res.lower().startswith("failed"):
+                res = f"Failed: {res}"
             _log(player, res)
             return res
 
@@ -1634,6 +1792,20 @@ def browser_control(
                 str(params.get("text") or params.get("query") or ""),
                 submit=do_submit,
             )
+            _log(player, res)
+            return res
+
+        if action in ("type_in_active_site", "type_here", "search_in_active_site", "search_here", "claude_type", "claude_search"):
+            from core.universal_text_engine import get_universal_text_engine
+            eng = get_universal_text_engine()
+            txt_arg = str(params.get("text") or params.get("query") or "")
+            if action in ("search_in_active_site", "search_here"):
+                r = eng.search_here(txt_arg, explicit_browser_search=False)
+            elif action == "claude_search":
+                r = eng.enter_text(txt_arg, field_role="composer", submit=True)
+            else:
+                r = eng.enter_text(txt_arg, field_role="composer" if "claude" in action else "auto", submit=bool(params.get("submit", False)))
+            res = str(r.get("message") or r.get("error") or r)
             _log(player, res)
             return res
 
@@ -2114,7 +2286,7 @@ TOOL = {
         "(4) Continuing / appending text to what is ALREADY typed in Chrome (e.g. 'continue writing and what is python', 'add ...', 'and ...'): ALWAYS call action='append', browser='chrome', text='<X>' (optional submit=true if user also says search!). "
         "(5) Submitting / searching whatever is ALREADY typed in Chrome ('search pannu', 'search it', 'submit', 'press enter'): call action='submit', browser='chrome'. "
         "(6) Explicitly clearing/erasing Chrome's search bar ONLY when user asks to delete/erase: call action='clear_bar', browser='chrome'. "
-        "(7) Targeted single-word replacement in Chrome's search bar: action='replace_text', browser='chrome', target='<old>', text='<new>'. "
+        "(7) Targeted single-word replacement (NO Ctrl+A, preserves surrounding text, asks on duplicate matches!) across ChatGPT, Claude, YouTube, Google, Instagram, Gmail, WhatsApp Web, AND Chrome's address bar: action='replace_text', browser='chrome', target='<old>', text='<new>' (optional occurrence, replace_all, search_target='address_bar'|'youtube'|'website'). "
         "(8) Full new search in Chrome: action='search', browser='chrome', query='<X>'. "
         "(9) ChatGPT in Chrome: action='open_chatgpt', 'chatgpt_type', or 'chatgpt_search'."
     ),
@@ -2141,6 +2313,18 @@ TOOL = {
             "title": {
                 "type": "STRING",
                 "description": "Exact or partial video title for action='click_video_title'."
+            },
+            "search_target": {
+                "type": "STRING",
+                "description": "Optional explicit target field for type_only/append/replace_text: address_bar | youtube | website"
+            },
+            "occurrence": {
+                "type": "INTEGER",
+                "description": "1-based match index when replacing a word that occurs multiple times"
+            },
+            "replace_all": {
+                "type": "BOOLEAN",
+                "description": "Only true when user explicitly asks to replace all occurrences"
             },
             "browser": {
                 "type": "STRING",

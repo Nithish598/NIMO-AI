@@ -333,6 +333,7 @@ class GmailBrowserAgent:
             "to_field_value": "",
             "recipients_btn": None,
             "to_chips": [],
+            "to_chip_items": [],
             "collapsed_recipients": [],
             "subject_field": None,
             "subject_value": "",
@@ -468,6 +469,7 @@ class GmailBrowserAgent:
                     if ctype == uia_mod.UIA_ListItemControlTypeId:
                         if "@" in name or "remove" in low:
                             found["to_chips"].append(name)
+                            found["to_chip_items"].append({"name": name, "rect": rc, "el": el})
                         continue
 
                     if ctype == uia_mod.UIA_ButtonControlTypeId:
@@ -814,7 +816,7 @@ class GmailBrowserAgent:
             if click_right and r["width"] >= 48:
                 tx = int(r["right"] - min(22, max(8, r["width"] // 6)))
             else:
-                tx = int(r["left"] + min(24, max(8, r["width"] // 4)))
+                tx = int(r["left"] + min(64, max(28, r["width"] // 6)))
             self.inp.click(tx, int(r["cy"]))
             time.sleep(0.08)
             return to_f
@@ -939,10 +941,15 @@ class GmailBrowserAgent:
                 finally:
                     _set_clipboard_text(prev_clip)
         if live_text:
-            cur_norm = re.sub(r"\s+", " ", (self.session.body_text or "").strip())
-            live_norm = re.sub(r"\s+", " ", live_text)
+            def _norm_cmp(s: str) -> str:
+                s = re.sub(r"[\u200b-\u200f\ufeff]", "", s or "")
+                s = s.replace("\u00a0", " ").replace("•", " ")
+                return re.sub(r"\s+", " ", s).strip()
+
+            cur_norm = _norm_cmp(self.session.body_text)
+            live_norm = _norm_cmp(live_text)
             if live_norm != cur_norm:
-                # User manually edited the body in Gmail -> adopt LIVE text as authoritative truth!
+                # User genuinely changed the text in Gmail -> adopt LIVE text as authoritative truth!
                 self.session.body_html = plain_text_to_gmail_html(live_text)
         return live_text or self.session.body_text
 
@@ -956,83 +963,175 @@ class GmailBrowserAgent:
             pass
 
         _force_foreground(hwnd)
-        # First scan to see if chips already exist so we click to the RIGHT of existing chips!
+        # 3-Tier deterministic Gmail PeopleKit chip remover (works on ANY email length, DPI & Chrome zoom!):
+        # Tier 1: child Button inside chip ListItem -> Tier 2: direct right-edge 'x' click -> Tier 3: click chip + Delete!
         ctrl_cur = self._scan_gmail_controls(hwnd)
         existing_chips = ctrl_cur.get("to_chips") or []
+        chip_items = ctrl_cur.get("to_chip_items") or []
+        if chip_items:
+            try:
+                uia, uia_mod, _ = self._get_chrome_document_el(hwnd)
+                c_btn = uia.CreatePropertyCondition(uia_mod.UIA_ControlTypePropertyId, uia_mod.UIA_ButtonControlTypeId)
+            except Exception:
+                uia = uia_mod = c_btn = None
+            for pass_idx in range(2):
+                if not chip_items:
+                    break
+                for item in reversed(chip_items):
+                    cr = item.get("rect")
+                    cel = item.get("el")
+                    clicked_x = False
+                    # Tier 1: child 'x' Button inside ListItem (even if unnamed!)
+                    if cel is not None and c_btn is not None:
+                        try:
+                            btns = cel.FindAll(uia_mod.TreeScope_Descendants, c_btn)
+                            if btns and btns.Length > 0:
+                                b_el = btns.GetElement(btns.Length - 1)
+                                br = _rect_from_uia(b_el)
+                                if br:
+                                    self._click_real_control(br)
+                                    clicked_x = True
+                        except Exception:
+                            pass
+                    # Tier 2: geometric right-edge 'x' icon inside the pill chip itself (height-relative!)
+                    if not clicked_x and cr and cr.get("width", 0) >= 40 and cr.get("height", 0) >= 16:
+                        x_mult = 0.48 if pass_idx == 0 else 0.56
+                        x_close = cr["right"] - max(10, int(cr["height"] * x_mult))
+                        y_close = cr["cy"]
+                        self.inp.click(x_close, y_close, description=f"Gmail chip remove x ({item.get('name','')[:24]})")
+                        clicked_x = True
+                    time.sleep(0.10)
+                    # Tier 3: click chip body + Delete/Backspace on second pass if chip survived
+                    if pass_idx == 1 and cr and cr.get("width", 0) >= 24:
+                        self.inp.click(cr["cx"], cr["cy"], description="Gmail chip select")
+                        time.sleep(0.05)
+                        self.inp.press_key("delete")
+                        time.sleep(0.08)
+                        self.inp.press_key("backspace")
+                        time.sleep(0.08)
+                ctrl_cur = self._scan_gmail_controls(hwnd)
+                existing_chips = ctrl_cur.get("to_chips") or []
+                chip_items = ctrl_cur.get("to_chip_items") or []
+
         tf = self._focus_to_field(hwnd, ctrl_cur if ctrl_cur.get("to_field") or ctrl_cur.get("recipients_btn") else ctrl, click_right=bool(existing_chips))
         if not tf:
             return False, "Could not locate or expand Gmail's To/Recipients input field."
 
-        # Clear any existing recipient chips & partial text cleanly, verifying removal!
-        for clear_attempt in range(2):
-            self.inp.hotkey(["ctrl", "a"])
-            time.sleep(0.03)
-            self.inp.press_key("backspace")
-            time.sleep(0.04)
-            # Each Gmail chip takes 1 Backspace to select + 1 Backspace to delete (so 2x + 2 buffer)
-            for _ in range(max(2, len(existing_chips) * 2 + 2)):
+        # Clear any remaining partial text or leftover chip with Backspace fallback
+        # (Gmail PeopleKit chips with zero UIA child buttons select on 1st Backspace, delete on 2nd!)
+        if existing_chips:
+            for _ in range(3):
+                for _ in range(max(2, len(existing_chips) * 2 + 2)):
+                    self.inp.press_key("backspace")
+                    time.sleep(0.03)
+                self.inp.hotkey(["ctrl", "a"])
+                time.sleep(0.03)
                 self.inp.press_key("backspace")
-                time.sleep(0.025)
-            if not existing_chips:
-                break
-            chk_clr = self._scan_gmail_controls(hwnd)
-            existing_chips = chk_clr.get("to_chips") or []
-            if not existing_chips:
-                break
-            # Re-focus right edge of To field on retry if a chip remained
-            if clear_attempt == 0:
+                time.sleep(0.05)
+                chk_clr = self._scan_gmail_controls(hwnd)
+                existing_chips = chk_clr.get("to_chips") or []
+                if not existing_chips:
+                    break
                 self._focus_to_field(hwnd, chk_clr, click_right=True)
+        else:
+            if (ctrl_cur.get("to_field_value") or "").strip():
+                self.inp.hotkey(["ctrl", "a"])
+                time.sleep(0.03)
+                self.inp.press_key("backspace")
+                time.sleep(0.03)
 
-        # Type each recipient directly via InputControlAgent.type_text (proven 100% reliable on Gmail PeopleKit ComboBox!)
-        for addr in recipients:
-            self.inp.type_text(addr)
-            time.sleep(0.12)
-            # Commit exact typed email as a real Gmail ListItem chip
+        def _paste_and_commit(addr: str) -> None:
+            prev_clip = _get_clipboard_text()
+            try:
+                _set_clipboard_text(addr)
+                time.sleep(0.04)
+                r_p = self.inp.hotkey(["ctrl", "v"])
+                if not getattr(r_p, "ok", True):
+                    self.inp.type_text(addr)
+            finally:
+                time.sleep(0.06)
+                _set_clipboard_text(prev_clip)
+            time.sleep(0.20)
             self.inp.press_key("enter")
-            time.sleep(0.18)
+            time.sleep(0.22)
 
         def _chip_matches(addr: str, chips_low_str: str) -> bool:
             a_low = addr.lower()
             local_at = a_low.split("@")[0] + "@"
             return (a_low in chips_low_str) or (local_at in chips_low_str)
 
-        # Dynamically poll up to 1.6s for Gmail PeopleKit to render the real ListItem chip(s) in UIA
+        # Enter each recipient via clipboard Ctrl+V (matches Subject/Body reliability — avoids dropped KEYEVENTF_UNICODE chars!)
+        for addr in recipients:
+            _paste_and_commit(addr)
+
+        # Dynamically poll up to 1.8s for Gmail PeopleKit to render the real ListItem chip(s) in UIA
         chips: list[str] = []
         ctrl_after = self._scan_gmail_controls(hwnd)
-        deadline_c = time.monotonic() + 1.6
+        deadline_c = time.monotonic() + 1.8
         while True:
-            chips = ctrl_after.get("to_chips") or []
-            chips_low = " ".join(chips).lower()
+            chips = list(ctrl_after.get("to_chips") or [])
+            verify_pool = chips + list(ctrl_after.get("collapsed_recipients") or [])
+            chips_low = " ".join(verify_pool).lower()
             if not recipients:
                 if not chips:
                     return True, "Recipient field cleared."
             else:
                 missing = [r for r in recipients if not _chip_matches(r, chips_low)]
                 if not missing:
-                    return True, f"Verified recipient chip(s) in Gmail: {', '.join(recipients)} ({chips})"
+                    return True, f"Verified recipient chip(s) in Gmail: {', '.join(recipients)} ({verify_pool})"
+                # If text is sitting uncommitted inside the To box, commit it cleanly with Enter/Tab
+                tv_now = (ctrl_after.get("to_field_value") or "").strip().lower()
+                if tv_now and any(m.lower() in tv_now for m in missing):
+                    self.inp.press_key("enter")
+                    time.sleep(0.18)
+                    self.inp.press_key("tab")
+                    time.sleep(0.15)
             if time.monotonic() >= deadline_c:
                 break
-            time.sleep(0.14)
+            time.sleep(0.15)
             ctrl_after = self._scan_gmail_controls(hwnd)
 
         if not recipients:
             return False, f"Recipient field still contains chip(s): {chips}"
 
-        missing = [r for r in recipients if not _chip_matches(r, " ".join(chips).lower())]
-        # One clean retry: click expanded To recipients fresh and type directly
-        tf2 = self._focus_to_field(hwnd, ctrl_after, click_right=bool(chips))
+        missing = [r for r in recipients if not _chip_matches(r, " ".join(chips + list(ctrl_after.get("collapsed_recipients") or [])).lower())]
+        # One clean retry: refocus To cleanly (center if empty, right edge if chips exist), clear partial text, and type_text fallback
+        _force_foreground(hwnd)
+        tf_retry_el = ctrl_after.get("to_field") or ctrl.get("to_field")
+        if tf_retry_el and not chips:
+            rr = tf_retry_el["rect"]
+            self.inp.click(int(rr["cx"]), int(rr["cy"]))
+            time.sleep(0.10)
+            tf2 = tf_retry_el
+        else:
+            tf2 = self._focus_to_field(hwnd, ctrl_after, click_right=bool(chips))
         if tf2:
+            if not chips and (ctrl_after.get("to_field_value") or "").strip():
+                self.inp.hotkey(["ctrl", "a"])
+                time.sleep(0.03)
+                self.inp.press_key("backspace")
+                time.sleep(0.04)
             for addr in missing:
-                self.inp.type_text(addr)
-                time.sleep(0.12)
+                r_t = self.inp.type_text(addr)
+                if not getattr(r_t, "ok", True):
+                    print(f"[GmailBrowser] FAIL type_text addr={addr!r} msg={getattr(r_t, 'message', '')!r}")
+                time.sleep(0.22)
                 self.inp.press_key("enter")
                 time.sleep(0.28)
             ctrl_retry = self._scan_gmail_controls(hwnd)
-            chips2 = ctrl_retry.get("to_chips") or []
+            chips2 = list(ctrl_retry.get("to_chips") or []) + list(ctrl_retry.get("collapsed_recipients") or [])
             chips2_low = " ".join(chips2).lower()
+            tv2 = (ctrl_retry.get("to_field_value") or "").strip().lower()
+            if tv2 and any(m.lower() in tv2 for m in missing):
+                self.inp.press_key("tab")
+                time.sleep(0.25)
+                ctrl_retry = self._scan_gmail_controls(hwnd)
+                chips2 = list(ctrl_retry.get("to_chips") or []) + list(ctrl_retry.get("collapsed_recipients") or [])
+                chips2_low = " ".join(chips2).lower()
             still_missing = [r for r in recipients if not _chip_matches(r, chips2_low)]
             if not still_missing:
                 return True, f"Verified recipient chip(s) in Gmail: {', '.join(recipients)} ({chips2})"
+            print(f"[GmailBrowser] FAIL set_recipient missing={still_missing!r} to_val={ctrl_retry.get('to_field_value')!r} to_field={ctrl_retry.get('to_field')!r} chips={chips2!r}")
 
         return False, f"Typed recipient(s) {', '.join(recipients)}, but could not verify the recipient chip in Chrome Gmail's To field (observed chips: {chips})."
 
@@ -1233,7 +1332,30 @@ class GmailBrowserAgent:
                 self.session.recipients = list(live_rec["emails"])
                 ctrl = ctrl_live
 
+            # If caller named a specific full email (e.g. target='mishranithish06@gmail.com'), target that chip directly!
+            if old_text and "@" in old_text and self.session.recipients:
+                for _ri, _addr in enumerate(self.session.recipients):
+                    if _addr.lower() == old_text.strip().lower():
+                        idx = _ri
+                        break
+
             cur = self.session.recipients[idx] if idx < len(self.session.recipients) else ""
+            # If user explicitly asked to remove a chip that is present in UIA (`to_chips`) even without '@' parsed,
+            # allow clearing all chips directly instead of failing with "No existing recipient".
+            if op in ("clear", "clear_all", "remove_all") and not cur and not self.session.recipients and ctrl_live.get("to_chips"):
+                ok_clr, msg_clr = self._sync_recipients_to_gmail(hwnd, ctrl_live, [])
+                if not ok_clr:
+                    return {"ok": False, "error": msg_clr}
+                self.session.state = GmailComposeState.RECIPIENT_INPUT
+                return {
+                    "ok": True,
+                    "verified": True,
+                    "before": ", ".join(ctrl_live.get("to_chips") or []),
+                    "after": "",
+                    "recipients": [],
+                    "message": "Cleared recipient field.",
+                    "session": self.session.snapshot(),
+                }
             res = edit_recipient(
                 cur,
                 op=op,
@@ -1246,6 +1368,7 @@ class GmailBrowserAgent:
                 new_text=new_text,
             )
             if not res.get("ok"):
+                print(f"[GmailBrowser] FAIL edit_recipient_field cur={cur!r} op={op!r} err={res.get('error')!r}")
                 return {
                     "ok": False,
                     "error": res.get("error") or "Recipient edit failed.",
@@ -1267,6 +1390,7 @@ class GmailBrowserAgent:
 
             ok_s, msg_s = self._sync_recipients_to_gmail(hwnd, ctrl, updated_list)
             if not ok_s:
+                print(f"[GmailBrowser] FAIL _sync_recipients_to_gmail target={updated_list!r} err={msg_s!r}")
                 return {"ok": False, "error": msg_s}
             self.session.recipients = updated_list
             self.session.state = GmailComposeState.RECIPIENT_VERIFIED if updated_list else GmailComposeState.RECIPIENT_INPUT
@@ -1294,6 +1418,8 @@ class GmailBrowserAgent:
         target: str = "",
         replacement: str = "",
         position: Any = None,
+        occurrence: Optional[int] = None,
+        replace_all: bool = False,
     ) -> dict[str, Any]:
         """Phase 3: Enter or perform targeted edits on Gmail's actual Subject field.
         Hydrates LIVE Subject from Chrome Gmail before targeted edits so manual user edits are NEVER lost."""
@@ -1314,9 +1440,17 @@ class GmailBrowserAgent:
                 target=target,
                 replacement=replacement,
                 position=position,
+                occurrence=occurrence,
+                replace_all=replace_all,
             )
             if not res.get("ok"):
-                return {"ok": False, "error": res.get("error"), "before": self.session.subject}
+                return {
+                    "ok": False,
+                    "needs_clarification": bool(res.get("needs_clarification")),
+                    "match_count": res.get("match_count", 0),
+                    "error": res.get("error"),
+                    "before": self.session.subject,
+                }
 
             self.session.push_undo()
             after_subj = res["after"]
@@ -1371,6 +1505,10 @@ class GmailBrowserAgent:
         char_position: Any = None,
         old_char: str = "",
         new_char: str = "",
+        occurrence: Any = None,
+        replace_all: bool = False,
+        instruction: str = "",
+        anchor: str = "",
     ) -> dict[str, Any]:
         """Phase 4 & 6: Exact word, sentence, paragraph, or character edit inside Gmail's body.
         Hydrates LIVE Body from Chrome Gmail before targeted edits so manual user typo fixes are NEVER overwritten!"""
@@ -1395,9 +1533,19 @@ class GmailBrowserAgent:
                 char_position=char_position,
                 old_char=old_char,
                 new_char=new_char,
+                occurrence=occurrence,
+                replace_all=replace_all,
+                instruction=instruction,
+                anchor=anchor,
             )
             if not res.get("ok"):
-                return {"ok": False, "error": res.get("error")}
+                print(f"[GmailBrowser] FAIL edit_body_field op={op!r} target={target!r} err={res.get('error')!r}")
+                return {
+                    "ok": False,
+                    "needs_clarification": bool(res.get("needs_clarification")),
+                    "match_count": res.get("match_count", 0),
+                    "error": res.get("error"),
+                }
 
             self.session.push_undo()
             ok_s, observed, err_s = self._sync_body_to_gmail(hwnd, ctrl, res["html"], res["text"])
@@ -1461,6 +1609,7 @@ class GmailBrowserAgent:
         sign_off: str = "",
         include_subject: bool = True,
         extra_details: str = "",
+        research: bool = False,
     ) -> dict[str, Any]:
         """Phase 4 Mode B & Phase 5: Generate a complete professional subject + multi-paragraph body & type into Gmail."""
         with self._lock:
@@ -1474,6 +1623,7 @@ class GmailBrowserAgent:
                 sign_off=sign_off,
                 include_subject=include_subject,
                 extra_details=extra_details,
+                research=research,
             )
             if not gen.get("ok"):
                 return gen
@@ -1547,6 +1697,7 @@ class GmailBrowserAgent:
                 scope=scope,
             )
             if not res.get("ok"):
+                print(f"[GmailBrowser] FAIL format_body fmt={format_type!r} val={value!r} target={target!r} err={res.get('error')!r}")
                 return res
 
             self.session.push_undo()
@@ -1791,7 +1942,11 @@ class GmailBrowserAgent:
                 "ok": True,
                 "cancelled": True,
                 "sent": False,
-                "message": "Cancelled sending. Your composed email is still open in Chrome Gmail.",
+                "chip_removed": False,
+                "message": (
+                    "Cancelled pending send only — did NOT remove any recipient email chip and did NOT close the Compose window. "
+                    "To remove a recipient email chip by clicking its 'x' icon, call action='clear_recipient'."
+                ),
                 "session": self.session.snapshot(),
             }
 
@@ -1806,28 +1961,98 @@ class GmailBrowserAgent:
                     return v
             return ""
 
+        _FORMAT_TOKENS = {
+            "bold", "italic", "italics", "underline", "underlined", "strikethrough", "strike",
+            "font_family", "font_style", "font_name", "font", "typeface", "font_size", "text_size", "size",
+            "text_color", "font_color", "color", "colour", "font_colour", "text_colour",
+            "highlight", "highlight_color", "background_color", "bg_color",
+            "align", "align_left", "align_center", "align_right",
+            "bullet_list", "bulleted_list", "numbered_list", "ordered_list",
+            "indent", "outdent", "uppercase", "lowercase", "sentence_case", "clear_formatting",
+        }
         raw_act = args.get("action") or args.get("operation")
         if not raw_act:
+            _eo_hint = str(args.get("edit_op") or args.get("op") or "").strip().lower().replace("-", "_").replace(" ", "_")
             txt_arg = str(args.get("text") or "").strip()
-            has_to = bool(args.get("to") or args.get("email") or args.get("email_address") or ("@" in str(args.get("recipient_name") or "")))
+            has_to = bool(
+                args.get("to")
+                or args.get("email")
+                or args.get("email_address")
+                or args.get("recipient")
+                or args.get("address")
+                or any("@" in str(args.get(k) or "") for k in ("recipient_name", "value", "replacement", "text"))
+            )
             has_sub = bool(args.get("subject"))
             has_bod = bool(args.get("body"))
             has_edit = bool(args.get("target") or args.get("old_text") or args.get("old_char") or args.get("position") is not None)
 
-            if args.get("purpose") and not has_bod:
+            if _eo_hint in (
+                "remove_recipient", "remove_recipients",
+                "clear_recipient", "clear_recipients",
+                "delete_recipient", "delete_recipients",
+                "replace_recipient", "replace_recipients",
+                "edit_recipient", "fix_recipient", "correct_recipient",
+                "clear_bar", "clear_to", "clear_to_field",
+                "remove_email", "delete_email", "clear_email",
+                "set_subject", "replace_subject", "update_subject",
+                "change_subject", "edit_subject", "rewrite_subject",
+                "clear_subject", "remove_subject", "delete_subject",
+            ):
+                raw_act = _eo_hint
+            elif _eo_hint in ("clear", "clear_all", "remove", "remove_all", "delete") and (
+                "recipient_index" in args or self.session.state in (GmailComposeState.RECIPIENT_INPUT, GmailComposeState.RECIPIENT_VERIFIED)
+            ):
+                raw_act = "remove_recipient"
+            elif _eo_hint in _FORMAT_TOKENS or _eo_hint in ("format_text", "style_text", "format_body"):
+                raw_act = "format_body"
+            elif _eo_hint in ("send", "send_email", "send_mail", "send_now"):
+                raw_act = "send"
+            elif args.get("purpose") and not has_bod:
                 raw_act = "generate_email"
-            elif args.get("format_type") or args.get("format"):
+            elif args.get("format_type") or args.get("format") or args.get("color") or args.get("font"):
                 raw_act = "format_body"
             elif has_edit:
-                # Route omitted-action edits to the active field
+                # Route omitted-action edits to the active field (fall through to body if target is in body/multiline!)
                 t_val = str(args.get("target") or args.get("old_text") or "")
                 r_val = str(args.get("replacement") or args.get("value") or "")
-                if "@" in t_val or "@" in r_val or self.session.state in (GmailComposeState.RECIPIENT_INPUT, GmailComposeState.RECIPIENT_VERIFIED):
+                t_low = t_val.strip().lower()
+                in_subj = bool(t_low and t_low in (self.session.subject or "").lower())
+                in_body = bool(t_low and t_low in (self.session.body_text or "").lower())
+                if "@" in t_val or "@" in r_val or (
+                    self.session.state in (GmailComposeState.RECIPIENT_INPUT, GmailComposeState.RECIPIENT_VERIFIED)
+                    and not in_body
+                    and not in_subj
+                ):
                     raw_act = "edit_recipient"
-                elif self.session.state in (GmailComposeState.SUBJECT_INPUT, GmailComposeState.SUBJECT_VERIFIED):
+                elif (
+                    (in_subj and not in_body and "\\n" not in txt_arg and "\n" not in txt_arg)
+                    or (
+                        self.session.state in (GmailComposeState.SUBJECT_INPUT, GmailComposeState.SUBJECT_VERIFIED)
+                        and (in_subj or (not in_body and "\\n" not in txt_arg and "\n" not in txt_arg))
+                    )
+                ):
                     raw_act = "edit_subject"
                 else:
                     raw_act = "edit_body"
+            elif _eo_hint in ("replace_word", "replace_text", "replace_substring", "replace", "change", "correct_spelling", "fix_spelling"):
+                # Never fall through to 'status' (which returns ok=True and makes ULTRON lie!)
+                return {
+                    "ok": False,
+                    "needs_clarification": True,
+                    "error": f"Cannot perform '{_eo_hint}' without target text or replacement value.",
+                }
+            elif ("recipient_index" in args) and not (has_to or has_sub or has_bod or txt_arg or args.get("instruction") or _eo_hint):
+                return {
+                    "ok": False,
+                    "needs_clarification": True,
+                    "error": "Missing action/edit_op for recipient_index — specify action='clear_recipient' to remove or action='edit_recipient' with target/replacement to edit.",
+                }
+            elif _eo_hint and not (has_to or has_sub or has_bod or txt_arg or args.get("instruction")):
+                return {
+                    "ok": False,
+                    "needs_clarification": True,
+                    "error": f"Cannot perform edit_op='{_eo_hint}' without action, target, or replacement.",
+                }
             elif has_to and not has_sub and not has_bod:
                 raw_act = "set_recipient"
             elif has_sub and not has_to and not has_bod:
@@ -1844,16 +2069,33 @@ class GmailBrowserAgent:
                     raw_act = "set_subject"
                 else:
                     raw_act = "append_body" if self.session.body_text else "set_body"
-            elif any(args.get(k) for k in ("app", "to", "subject", "body")):
+            elif any(args.get(k) for k in ("to", "subject", "body")):
                 raw_act = "open_and_compose"
             else:
-                raw_act = "status"
+                # Never silently return ok=True on empty args (e.g. {} or {'app': 'chrome'}) — Gemini Live
+                # misreads that as a completed chip removal! Explicit action='status'|'review' still returns ok=True.
+                return {
+                    "ok": False,
+                    "status_only": True,
+                    "changed": False,
+                    "needs_clarification": True,
+                    "session": self.session.snapshot(),
+                    "error": (
+                        "No action specified — NO change or recipient removal was performed. "
+                        "Pass action='clear_recipient' to click the recipient chip's 'x' icon and remove it, "
+                        "'open_and_compose' to open Gmail Compose, 'send' to click Send, or 'status' to inspect."
+                    ),
+                }
         action = str(raw_act).strip().lower().replace("-", "_").replace(" ", "_")
 
         if action in ("open", "open_gmail", "compose", "open_and_compose", "new_email"):
             to_init = str(args.get("to") or args.get("email") or args.get("email_address") or "")
-            if not to_init and "@" in str(args.get("recipient_name") or ""):
-                to_init = str(args.get("recipient_name") or "")
+            if not to_init:
+                for _tk in ("recipient_name", "value", "replacement"):
+                    _tv = str(args.get(_tk) or "").strip()
+                    if "@" in _tv:
+                        to_init = _tv
+                        break
             return self.open_and_compose(
                 to=to_init,
                 subject=str(args.get("subject") or ""),
@@ -1861,10 +2103,45 @@ class GmailBrowserAgent:
             )
         if action in ("set_recipient", "add_recipient"):
             return self.set_recipient(_resolve_recipient_arg(), add=(action == "add_recipient"))
-        if action in ("edit_recipient", "clear_recipient", "delete_recipient", "remove_recipient", "fix_recipient", "correct_recipient", "clear_bar", "clear_to"):
-            is_clr = action in ("clear_recipient", "delete_recipient", "remove_recipient", "clear_bar", "clear_to") and not any(
-                args.get(k) for k in ("target", "old_text", "old_char", "position", "instruction")
+        # Handle Gemini Live emitting operation='delete_text'|'remove_text'|'clear_text'|'erase_text'
+        if action in ("delete_text", "remove_text", "clear_text", "erase_text"):
+            _dt_val = str(args.get("target") or args.get("old_text") or args.get("text") or "").strip()
+            _is_rec_del = (
+                "@" in _dt_val
+                or "recipient_index" in args
+                or self.session.state in (GmailComposeState.RECIPIENT_INPUT, GmailComposeState.RECIPIENT_VERIFIED)
+                or not self.session.body_text
             )
+            if _is_rec_del:
+                return self.edit_recipient_field(
+                    op="clear",
+                    old_text=_dt_val if "@" in _dt_val else "",
+                    instruction=str(args.get("instruction") or ""),
+                    recipient_index=int(args.get("recipient_index") or 1),
+                )
+            return self.edit_body_field(op="delete_word", target=_dt_val, instruction=str(args.get("instruction") or ""))
+        if action in (
+            "edit_recipient", "replace_recipient", "replace_recipients",
+            "clear_recipient", "clear_recipients",
+            "delete_recipient", "delete_recipients",
+            "remove_recipient", "remove_recipients",
+            "fix_recipient", "correct_recipient",
+            "clear_bar", "clear_to", "clear_to_field",
+            "remove_email", "delete_email", "clear_email",
+            "remove_chip", "delete_chip", "clear_chip",
+            "click_cross", "click_remove", "remove_to", "delete_to",
+        ):
+            req_rec_op = str(args.get("edit_op") or args.get("op") or "").strip().lower()
+            _is_clr_act = action in (
+                "clear_recipient", "clear_recipients",
+                "delete_recipient", "delete_recipients",
+                "remove_recipient", "remove_recipients",
+                "clear_bar", "clear_to", "clear_to_field",
+                "remove_email", "delete_email", "clear_email",
+                "remove_chip", "delete_chip", "clear_chip",
+                "click_cross", "click_remove", "remove_to", "delete_to",
+            )
+            tgt_rec = str(args.get("target") or args.get("old_text") or (args.get("text") if _is_clr_act else "") or "").strip()
             new_val = str(
                 args.get("to")
                 or args.get("replacement")
@@ -1872,56 +2149,123 @@ class GmailBrowserAgent:
                 or args.get("email")
                 or (args.get("recipient_name") if "@" in str(args.get("recipient_name") or "") else "")
                 or ""
+            ).strip()
+            no_partial_edit = not (args.get("old_char") or args.get("position") is not None)
+            no_rec_target = not any(args.get(k) for k in ("target", "old_text", "old_char", "position", "instruction"))
+            _generic_rec_tgt = tgt_rec.lower() in ("", "to", "recipient", "recipients", "to field", "email", "mail", "all", "chip", "cross")
+            _is_full_rec_tgt = _generic_rec_tgt or ("@" in tgt_rec)
+            # Full clear when user invokes remove/clear/delete/replace_recipient with NO replacement and generic/full-email target!
+            is_clr = (
+                (action in (
+                    "clear_recipient", "clear_recipients",
+                    "delete_recipient", "delete_recipients",
+                    "remove_recipient", "remove_recipients",
+                    "replace_recipient", "replace_recipients",
+                    "clear_bar", "clear_to", "clear_to_field",
+                    "remove_email", "delete_email", "clear_email",
+                    "remove_chip", "delete_chip", "clear_chip",
+                    "click_cross", "click_remove", "remove_to", "delete_to",
+                ) and no_partial_edit and (not new_val) and _is_full_rec_tgt)
+                or (req_rec_op in (
+                    "clear", "clear_all", "remove", "delete", "remove_all",
+                    "clear_recipients", "remove_recipients", "delete_recipients",
+                    "replace_recipient", "replace_recipients",
+                ) and no_partial_edit and (not new_val) and _is_full_rec_tgt)
+                or (req_rec_op == "replace_all" and not new_val and no_rec_target)
             )
             return self.edit_recipient_field(
-                op="clear" if is_clr else str(args.get("edit_op") or args.get("op") or "auto"),
+                op="clear" if is_clr else (
+                    "set" if (action in ("replace_recipient", "replace_recipients") and new_val and _is_full_rec_tgt) else (req_rec_op or "auto")
+                ),
                 instruction=str(args.get("instruction") or ""),
                 new_value=new_val,
                 position=args.get("position"),
                 old_char=str(args.get("old_char") or ""),
                 new_char=str(args.get("new_char") or ""),
-                old_text=str(args.get("target") or args.get("old_text") or ""),
+                old_text="" if _generic_rec_tgt else tgt_rec,
                 new_text=str(args.get("text") or args.get("new_text") or ""),
                 recipient_index=int(args.get("recipient_index") or 1),
             )
-        if action in ("set_subject", "edit_subject", "clear_subject"):
+        if action in (
+            "set_subject", "replace_subject", "update_subject",
+            "change_subject", "edit_subject", "rewrite_subject",
+            "clear_subject", "remove_subject", "delete_subject",
+        ):
+            if action in ("clear_subject", "remove_subject", "delete_subject"):
+                _subj_op = "clear"
+            elif action in ("set_subject", "replace_subject", "update_subject", "change_subject", "rewrite_subject"):
+                _subj_op = "set"
+            else:
+                _subj_op = str(args.get("edit_op") or args.get("op") or "replace_word")
             return self.edit_subject_field(
-                op="clear" if action == "clear_subject" else ("set" if action == "set_subject" else str(args.get("edit_op") or args.get("op") or "replace_word")),
+                op=_subj_op,
                 text=str(args.get("subject") or args.get("text") or ""),
                 target=str(args.get("target") or ""),
                 replacement=str(args.get("replacement") or args.get("value") or ""),
                 position=args.get("position"),
+                occurrence=args.get("occurrence"),
+                replace_all=bool(args.get("replace_all", False)),
             )
         if action == "focus_body":
             return self.focus_body()
         if action in ("set_body", "append_body", "edit_body", "clear_body", "replace_text", "correct_text", "fix_text"):
-            req_op = str(args.get("edit_op") or args.get("op") or "").strip().lower()
+            # Accept edit_op, op, OR operation (Gemini Live frequently sends action='edit_body', operation='append'|'replace_all')
+            req_op = str(args.get("edit_op") or args.get("op") or (args.get("operation") if args.get("action") else "") or "").strip().lower().replace("-", "_").replace(" ", "_")
+            # Graceful rescue if LLM passed old_char/new_char as whole-word target/replacement (e.g. 'Das' -> 'Hari')
+            tgt_arg = str(args.get("target") or args.get("old_text") or "")
+            repl_arg = str(args.get("replacement") or args.get("value") or "")
+            oc_arg = str(args.get("old_char") or "")
+            nc_arg = str(args.get("new_char") or "")
+            if not tgt_arg and len(oc_arg) > 1:
+                tgt_arg = oc_arg
+                oc_arg = ""
+            if not repl_arg and len(nc_arg) > 1 and not oc_arg:
+                repl_arg = nc_arg
+                nc_arg = ""
+            # Clean literal escaped '\\n' sequences occasionally emitted by Gemini Live
+            body_txt = str(args.get("body") or args.get("text") or "")
+            if "\\n" in body_txt and "\n" not in body_txt:
+                body_txt = body_txt.replace("\\n", "\n")
             # Graceful rescue if LLM passed action='edit_body' with edit_op='edit_recipient' or '@' in target/replacement
             if req_op in ("edit_recipient", "correct_recipient", "fix_recipient") or (
                 action in ("replace_text", "correct_text", "fix_text")
-                and ("@" in str(args.get("target") or "") or "@" in str(args.get("replacement") or ""))
+                and ("@" in tgt_arg or "@" in repl_arg)
             ):
                 return self.edit_recipient_field(
                     op="auto",
                     instruction=str(args.get("instruction") or ""),
-                    new_value=str(args.get("to") or args.get("replacement") or args.get("value") or ""),
+                    new_value=str(args.get("to") or repl_arg or ""),
                     position=args.get("position"),
-                    old_char=str(args.get("old_char") or ""),
-                    new_char=str(args.get("new_char") or ""),
-                    old_text=str(args.get("target") or args.get("old_text") or ""),
-                    new_text=str(args.get("text") or args.get("new_text") or ""),
+                    old_char=oc_arg,
+                    new_char=nc_arg,
+                    old_text=tgt_arg,
+                    new_text=body_txt,
+                )
+            # Redirect formatting ops if Gemini Live passed action='edit_body' with edit_op='bold'|'text_color'|'font_family'...
+            if req_op in _FORMAT_TOKENS:
+                return self.format_body(
+                    format_type=str(args.get("format_type") or args.get("format") or req_op),
+                    value=str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or repl_arg or ""),
+                    target=tgt_arg,
+                    paragraph_index=args.get("paragraph_index"),
+                    url=str(args.get("url") or ""),
+                    scope=str(args.get("scope") or ""),
                 )
             op_map = {"set_body": "set", "append_body": "append", "clear_body": "clear_all"}
             return self.edit_body_field(
                 op=op_map.get(action, req_op or "replace_word"),
-                text=str(args.get("body") or args.get("text") or ""),
-                target=str(args.get("target") or ""),
-                replacement=str(args.get("replacement") or args.get("value") or ""),
+                text=body_txt,
+                target=tgt_arg,
+                replacement=repl_arg,
                 paragraph_index=args.get("paragraph_index"),
                 sentence_index=args.get("sentence_index"),
                 char_position=args.get("position") if args.get("position") is not None else args.get("char_position"),
-                old_char=str(args.get("old_char") or ""),
-                new_char=str(args.get("new_char") or ""),
+                old_char=oc_arg,
+                new_char=nc_arg,
+                occurrence=args.get("occurrence"),
+                replace_all=bool(args.get("replace_all", False)),
+                instruction=str(args.get("instruction") or ""),
+                anchor=str(args.get("anchor") or args.get("context") or ""),
             )
         if action in ("set_signature", "remove_signature"):
             return self.set_signature(
@@ -1940,10 +2284,24 @@ class GmailBrowserAgent:
                 sign_off=str(args.get("sign_off") or ""),
                 include_subject=bool(args.get("include_subject", True)),
                 extra_details=str(args.get("extra_details") or ""),
+                research=bool(args.get("research", False)),
             )
-        if action in ("format", "format_body"):
+        if action in (
+            "format", "format_body", "format_text", "style_text", "apply_format",
+            "set_font", "change_font", "set_color", "change_color", "set_size",
+        ) or action in _FORMAT_TOKENS:
+            _fmt_type = str(
+                args.get("format_type")
+                or args.get("format")
+                or (args.get("edit_op") if str(args.get("edit_op") or "").strip().lower().replace("-", "_").replace(" ", "_") in _FORMAT_TOKENS else "")
+                or (action if action in _FORMAT_TOKENS else "")
+                or ("font_family" if action in ("set_font", "change_font") or args.get("font") else "")
+                or ("text_color" if action in ("set_color", "change_color") or args.get("color") else "")
+                or ("font_size" if action == "set_size" or args.get("size") else "")
+                or ""
+            ).strip()
             return self.format_body(
-                format_type=str(args.get("format_type") or args.get("format") or ""),
+                format_type=_fmt_type,
                 value=str(args.get("value") or args.get("color") or args.get("font") or args.get("size") or ""),
                 target=str(args.get("target") or ""),
                 paragraph_index=args.get("paragraph_index"),
@@ -1956,7 +2314,7 @@ class GmailBrowserAgent:
             return self.undo_or_redo(redo=True)
         if action in ("save_draft", "draft"):
             return self.save_draft()
-        if action in ("send", "send_email", "send_as_is"):
+        if action in ("send", "send_email", "send_mail", "send_now", "send_message", "send_this_email", "send_the_email", "click_send", "send_as_is"):
             return self.send_email(
                 confirmed=True,
                 send_action_id=str(args.get("send_action_id") or ""),
@@ -1972,6 +2330,17 @@ class GmailBrowserAgent:
                 "ok": True,
                 "session": self.session.snapshot(),
                 "full_body": self.session.body_text,
+            }
+        if "," in action or "_or_" in action:
+            return {
+                "ok": False,
+                "needs_clarification": True,
+                "error": (
+                    f"Invalid composite action '{action}'. Retry with ONE exact action: "
+                    "'send' (to click Gmail's Send button), 'open_and_compose', 'set_recipient', 'edit_recipient', "
+                    "'clear_recipient', 'set_subject', 'edit_subject', 'set_body', 'append_body', 'edit_body', "
+                    "'generate_email', 'format_body', 'save_draft', or 'cancel'."
+                ),
             }
         return {"ok": False, "error": f"Unsupported gmail_browser_control action '{action}'."}
 

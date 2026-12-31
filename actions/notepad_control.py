@@ -422,9 +422,15 @@ def notepad_read() -> str:
     return f"Notepad content ({len(txt)} chars): {txt}"
 
 
-def notepad_replace_text(target: str, new_text: str, *, case_sensitive: bool = False) -> str:
-    """Replace ONLY the specified word/sentence in Notepad while preserving all surrounding text."""
-    from core.text_editing_agent import TextEditOp, apply_text_edit
+def notepad_replace_text(
+    target: str,
+    new_text: str,
+    *,
+    case_sensitive: bool = False,
+    occurrence: int | None = None,
+    replace_all: bool = False,
+) -> str:
+    """Replace ONLY the specified word/phrase in Notepad via strict targeted selection (NO Ctrl+A!)."""
     tgt = str(target or "").strip()
     repl = str(new_text or "")
     if not tgt:
@@ -432,66 +438,95 @@ def notepad_replace_text(target: str, new_text: str, *, case_sensitive: bool = F
     win = _ensure_notepad(timeout_s=8.0)
     if win is None:
         return "Failed to open Notepad."
-    ok_focus, focus_method = _focus_notepad_editor(win.hwnd)
-    if not ok_focus:
-        return f"Could not verify focus on Notepad editing area ({focus_method})."
-    before = _read_notepad_buffer_text(win.hwnd)
-    ed = apply_text_edit(before, TextEditOp.REPLACE_SPAN, target=tgt, text=repl, case_sensitive=case_sensitive)
-    if not ed.ok:
-        return ed.error or f"Could not find '{tgt}' in Notepad."
-    ok, method, readback = _apply_verified_notepad_buffer(win.hwnd, ed.after)
-    if not ok:
-        return f"Attempted targeted replace in Notepad, but readback mismatch (got={readback[:80]!r})."
+    from core.universal_text_engine import get_universal_text_engine
+    res = get_universal_text_engine().edit_text(
+        "replace",
+        target=tgt,
+        replacement=repl,
+        occurrence=occurrence,
+        replace_all=replace_all,
+        case_sensitive=case_sensitive,
+        field_role="document",
+        target_hwnd=win.hwnd,
+    )
+    if not res.get("ok"):
+        return str(res.get("error") or f"Could not replace '{tgt}' in Notepad without Ctrl+A.")
     _ACTIVE_NOTEPAD_FILE["dirty"] = "yes"
-    return f"Replaced only '{tgt}' with '{repl}' in Notepad and verified content (focus={focus_method}, input={method}): {readback.strip()}"
+    return str(res.get("message") or f"Replaced only '{tgt}' with '{repl}' in Notepad (Ctrl+A NOT used).")
 
 
-def notepad_delete_text(target: str, *, case_sensitive: bool = False) -> str:
-    """Delete ONLY the specified word/sentence in Notepad; refuses to clear unrelated text."""
-    from core.text_editing_agent import TextEditOp, apply_text_edit
+def notepad_delete_text(
+    target: str,
+    *,
+    case_sensitive: bool = False,
+    occurrence: int | None = None,
+    replace_all: bool = False,
+) -> str:
+    """Delete ONLY the specified word/phrase in Notepad via strict targeted selection (NO Ctrl+A!)."""
     tgt = str(target or "").strip()
     if not tgt:
         return "Specify the exact word or sentence to delete from Notepad."
     win = _get_notepad_window()
     if win is None:
         return "Notepad is not open — nothing to delete."
-    ok_focus, focus_method = _focus_notepad_editor(win.hwnd)
-    if not ok_focus:
-        return f"Could not verify focus on Notepad editing area ({focus_method})."
-    before = _read_notepad_buffer_text(win.hwnd)
-    ed = apply_text_edit(before, TextEditOp.DELETE_SPAN, target=tgt, case_sensitive=case_sensitive)
-    if not ed.ok:
-        return ed.error or f"Could not find '{tgt}' in Notepad; nothing was deleted."
-    ok, method, readback = _apply_verified_notepad_buffer(win.hwnd, ed.after)
-    if not ok:
-        return f"Attempted targeted delete in Notepad, but readback mismatch (got={readback[:80]!r})."
+    from core.universal_text_engine import get_universal_text_engine
+    res = get_universal_text_engine().edit_text(
+        "delete",
+        target=tgt,
+        replacement="",
+        occurrence=occurrence,
+        replace_all=replace_all,
+        case_sensitive=case_sensitive,
+        field_role="document",
+        target_hwnd=win.hwnd,
+    )
+    if not res.get("ok"):
+        return str(res.get("error") or f"Could not find '{tgt}' in Notepad; nothing was deleted.")
     _ACTIVE_NOTEPAD_FILE["dirty"] = "yes"
-    return f"Deleted only '{tgt}' from Notepad and verified remaining content (focus={focus_method}): {readback.strip()}"
+    return str(res.get("message") or f"Deleted only '{tgt}' from Notepad (Ctrl+A NOT used).")
 
 
 def notepad_insert_at(text: str, position: str = "end") -> str:
-    """Insert text at start, end, before:<anchor>, or after:<anchor> in Notepad preserving surrounding text."""
-    from core.text_editing_agent import TextEditOp, apply_text_edit
+    """Insert text at start, end, before:<anchor>, or after:<anchor> in Notepad using targeted placement (NO Ctrl+A!)."""
     clean = strip_notepad_command_wrapper(str(text or ""))
     if not clean:
         return "No text provided to insert into Notepad."
     win = _ensure_notepad(timeout_s=8.0)
     if win is None:
         return "Failed to open Notepad."
-    ok_focus, focus_method = _focus_notepad_editor(win.hwnd)
-    if not ok_focus:
-        return f"Could not verify focus on Notepad editing area ({focus_method})."
-    before = _read_notepad_buffer_text(win.hwnd)
-    ed = apply_text_edit(before, TextEditOp.INSERT_AT, text=clean, position=position)
-    if not ed.ok:
-        return ed.error or f"Could not insert at '{position}' in Notepad."
-    if ed.duplicate_prevented:
-        return ed.note
-    ok, method, readback = _apply_verified_notepad_buffer(win.hwnd, ed.after)
-    if not ok:
-        return f"Insert readback mismatch in Notepad (got={readback[:80]!r})."
-    _ACTIVE_NOTEPAD_FILE["dirty"] = "yes"
-    return f"Inserted '{clean}' at '{position}' in Notepad and verified content: {readback.strip()}"
+    pos = (position or "end").strip()
+    pos_l = pos.lower()
+    if pos_l in ("end", "bottom"):
+        return notepad_continue_write(clean, newline=False)
+    if pos_l in ("start", "beginning", "top"):
+        ok_focus, focus_method = _focus_notepad_editor(win.hwnd)
+        if not ok_focus:
+            return f"Could not verify focus on Notepad editing area ({focus_method})."
+        from core.app_registry import _send_hotkey_vk
+        from actions._whatsapp_driver import enter_unicode_text
+        _send_hotkey_vk([win32con.VK_CONTROL], win32con.VK_HOME)
+        time.sleep(0.05)
+        ok_in, method = enter_unicode_text(clean + ("" if clean.endswith((" ", "\n")) else " "), method="clipboard_ctrl_v")
+        if not ok_in:
+            return f"Failed to insert at start of Notepad ({method})."
+        _ACTIVE_NOTEPAD_FILE["dirty"] = "yes"
+        return f"Inserted '{clean}' at the start of Notepad (no Ctrl+A, focus={focus_method})."
+    if pos_l.startswith("before:") or pos_l.startswith("after:"):
+        op_n = "insert_before" if pos_l.startswith("before:") else "insert_after"
+        anchor = pos.split(":", 1)[1].strip()
+        from core.universal_text_engine import get_universal_text_engine
+        res = get_universal_text_engine().edit_text(
+            op_n,
+            target=anchor,
+            replacement=clean,
+            field_role="document",
+            target_hwnd=win.hwnd,
+        )
+        if not res.get("ok"):
+            return str(res.get("error") or f"Could not insert at '{position}' in Notepad.")
+        _ACTIVE_NOTEPAD_FILE["dirty"] = "yes"
+        return str(res.get("message") or f"Inserted '{clean}' {pos} in Notepad (no Ctrl+A).")
+    return notepad_continue_write(clean, newline=False)
 
 
 def notepad_continue_write(text: str, newline: bool = False) -> str:
@@ -780,11 +815,17 @@ def notepad_control(parameters: dict = None, player=None, **kwargs) -> str:
     if action in ("delete_selected", "delete_selection"):
         return notepad_delete_selected()
     if action in ("delete_text", "delete_word", "delete_span", "remove_text"):
-        return notepad_delete_text(params.get("target", "") or params.get("text", "") or params.get("old_text", ""))
+        return notepad_delete_text(
+            params.get("target", "") or params.get("text", "") or params.get("old_text", ""),
+            occurrence=int(params["occurrence"]) if params.get("occurrence") is not None else None,
+            replace_all=bool(params.get("replace_all", False)),
+        )
     if action in ("replace_text", "replace_word", "replace_span"):
         return notepad_replace_text(
             params.get("target", "") or params.get("old_text", ""),
             params.get("text", "") or params.get("new_text", "") or params.get("content", ""),
+            occurrence=int(params["occurrence"]) if params.get("occurrence") is not None else None,
+            replace_all=bool(params.get("replace_all", False)),
         )
     if action in ("insert_at",):
         return notepad_insert_at(
@@ -853,17 +894,34 @@ def notepad_control(parameters: dict = None, player=None, **kwargs) -> str:
 TOOL = {
     "name": "notepad_control",
     "description": (
-        "Complete Windows Notepad document manager: open, new_document, clear/erase (deletes all existing text cleanly), "
-        "delete_selected, insert, write/type, replace/clear_and_write (Ctrl+A + replace), "
-        "continue_write/append (preserves existing text), correct_last, select_all, copy, cut, paste, undo, redo, "
-        "save, save_as, save_and_close (verifies file before closing), close_without_saving (discards changes cleanly), cancel_close, rename, close, status."
+        "Complete Windows Notepad document manager (plain-text editor — NO rich formatting): open, read, new_document, "
+        "clear/erase (deletes all existing text cleanly), delete_selected, insert, insert_at (start/end/before:/after:), "
+        "write/type, replace_word/replace_text (strict targeted selection — NEVER Ctrl+A!), delete_word/delete_text, "
+        "replace_all (ONLY when explicitly requested), continue_write/append (preserves existing text), correct_last, "
+        "select_all, copy, cut, paste, undo, redo, save, save_as, save_and_close, close_without_saving, cancel_close, rename, close, status."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "open | new_document | clear | erase | delete_selected | insert | write | replace | continue_write | append | correct_last | select_all | copy | cut | paste | undo | redo | save | save_as | save_and_close | close_without_saving | cancel_close | rename | close | status"
+                "description": "open | read | new_document | clear | erase | delete_selected | delete_word | delete_text | insert | insert_at | write | replace_word | replace_text | replace_all | continue_write | append | correct_last | format | select_all | copy | cut | paste | undo | redo | save | save_as | save_and_close | close_without_saving | cancel_close | rename | close | status"
+            },
+            "target": {
+                "type": "STRING",
+                "description": "Exact target word/phrase for replace_word or delete_word"
+            },
+            "occurrence": {
+                "type": "INTEGER",
+                "description": "1-based occurrence index when a target word appears multiple times"
+            },
+            "replace_all": {
+                "type": "BOOLEAN",
+                "description": "Only true when user explicitly requests replacing all occurrences"
+            },
+            "position": {
+                "type": "STRING",
+                "description": "Position for insert_at: start | end | before:<anchor> | after:<anchor>"
             },
             "text": {
                 "type": "STRING",

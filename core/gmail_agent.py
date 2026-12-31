@@ -1169,14 +1169,72 @@ def _send_fingerprint(to: str, cc: str, bcc: str, subject: str, body: str) -> st
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24]
 
 
-def gmail_create_draft(to: str, subject: str, body: str, *, cc: str = "", bcc: str = "") -> dict[str, Any]:
+def _maybe_upgrade_email_content(
+    subject: str,
+    body: str,
+    *,
+    purpose: str = "",
+    recipient_name: str = "",
+    tone: str = "auto",
+    language: str = "English",
+    signature_name: str = "",
+    professional: bool = False,
+    research: bool = False,
+) -> tuple[str, str, str]:
+    """Share the exact ChatGPT-grade generator from `gmail_compose_editor` with Mode A Gmail API!
+    Preserves verbatim body when neither `purpose` nor `professional=True` is requested."""
+    from core.gmail_compose_editor import _polish_full_body_ai, generate_professional_email, plain_text_to_gmail_html
+
+    subj_out = (subject or "").strip()
+    body_out = (body or "").strip()
+    if purpose.strip():
+        gen = generate_professional_email(
+            purpose.strip(),
+            recipient_name=recipient_name,
+            tone=tone,
+            language=language,
+            signature_name=signature_name,
+            include_subject=True,
+            research=research,
+        )
+        if gen.get("ok"):
+            subj_out = subj_out or str(gen.get("subject") or "").strip()
+            body_out = str(gen.get("body") or body_out).strip()
+            html_out = str(gen.get("body_html") or plain_text_to_gmail_html(body_out))
+            return subj_out, body_out, html_out
+    elif professional and body_out:
+        style_m = "informal" if tone.lower() in ("informal", "warm", "friendly", "casual") else ("formal" if tone.lower() == "formal" else "professional")
+        body_out = _polish_full_body_ai(body_out, style=style_m)
+    return subj_out, body_out, (plain_text_to_gmail_html(body_out) if body_out else "")
+
+
+def gmail_create_draft(
+    to: str,
+    subject: str,
+    body: str,
+    *,
+    cc: str = "",
+    bcc: str = "",
+    purpose: str = "",
+    recipient_name: str = "",
+    tone: str = "auto",
+    language: str = "English",
+    signature_name: str = "",
+    professional: bool = False,
+    research: bool = False,
+) -> dict[str, Any]:
     """Create a Gmail draft (requires user-approved `gmail.compose` or `gmail.modify` scope).
-    Preserves exact UTF-8 language and script of subject & body without translation."""
+    Shares the exact ChatGPT-grade generator when `purpose`/`professional=True`; otherwise preserves verbatim UTF-8."""
     svc, meta = _get_gmail_service(required_capability="draft", interactive_auth=False)
     if svc is None:
         return meta
+    subject, body, body_html = _maybe_upgrade_email_content(
+        subject, body, purpose=purpose, recipient_name=recipient_name,
+        tone=tone, language=language, signature_name=signature_name,
+        professional=professional, research=research,
+    )
     if not to or not subject:
-        return {"ok": False, "error": "Provide 'to' and 'subject' to create a draft."}
+        return {"ok": False, "error": "Provide 'to' and 'subject' (or 'purpose') to create a draft."}
 
     msg = EmailMessage()
     msg["To"] = to
@@ -1186,6 +1244,8 @@ def gmail_create_draft(to: str, subject: str, body: str, *, cc: str = "", bcc: s
         msg["Bcc"] = bcc
     msg["Subject"] = subject
     msg.set_content(body or "", charset="utf-8")
+    if body_html:
+        msg.add_alternative(f"<html><body>{body_html}</body></html>", subtype="html", charset="utf-8")
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
     try:
         draft = svc.users().drafts().create(userId="me", body={"message": {"raw": raw}}).execute()
@@ -1220,6 +1280,13 @@ def gmail_send(
     cc: str = "",
     bcc: str = "",
     confirmed: bool = False,
+    purpose: str = "",
+    recipient_name: str = "",
+    tone: str = "auto",
+    language: str = "English",
+    signature_name: str = "",
+    professional: bool = False,
+    research: bool = False,
 ) -> dict[str, Any]:
     """Send an email ONLY after:
       1. User has explicitly approved `gmail.compose` / `gmail.send` / `gmail.modify` scope.
@@ -1229,8 +1296,13 @@ def gmail_send(
     svc, meta = _get_gmail_service(required_capability="send", interactive_auth=False)
     if svc is None:
         return meta
+    subject, body, body_html = _maybe_upgrade_email_content(
+        subject, body, purpose=purpose, recipient_name=recipient_name,
+        tone=tone, language=language, signature_name=signature_name,
+        professional=professional, research=research,
+    )
     if not to or not subject:
-        return {"ok": False, "error": "Provide 'to' and 'subject'."}
+        return {"ok": False, "error": "Provide 'to' and 'subject' (or 'purpose')."}
 
     # Resolve real authenticated sender account for transparent confirmation preview
     from_account = _CACHED_ACCOUNT_EMAIL
@@ -1290,6 +1362,8 @@ def gmail_send(
         msg["Bcc"] = bcc
     msg["Subject"] = subject
     msg.set_content(body or "", charset="utf-8")
+    if body_html:
+        msg.add_alternative(f"<html><body>{body_html}</body></html>", subtype="html", charset="utf-8")
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
 
     try:

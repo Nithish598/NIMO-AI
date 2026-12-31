@@ -781,6 +781,14 @@ class JarvisLive:
             self._turn_buffer = NaturalExplanationTurnBuffer()
         except Exception:
             self._turn_buffer = None
+        try:
+            from core.hybrid_voice_engine import get_hybrid_voice_engine
+            from memory.config_manager import get_adaptive_agc_enabled
+            self._voice_engine = get_hybrid_voice_engine()
+            self._agc_enabled = get_adaptive_agc_enabled()
+        except Exception:
+            self._voice_engine = None
+            self._agc_enabled = False
         # `stream.write()` returns when the buffer accepts the audio, not when the
         # speaker has finished with it, so sound is still in the room after the
         # speaking flag drops. Streaming the microphone during that gap is how an
@@ -1859,6 +1867,11 @@ class JarvisLive:
         except Exception:
             pass
         try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            get_camera_tracking_manager().stop_all("Goodbye ULTRON")
+        except Exception:
+            pass
+        try:
             from actions.gesture_control import stop_gesture_engine
             stop_gesture_engine()
         except Exception:
@@ -2011,6 +2024,20 @@ class JarvisLive:
             await self._execute_controlled_goodbye_ultron(trigger_text=text)
             return
 
+        # Deterministic Independent Camera Tracking fast-path (Hand / Face / Eye strictly isolated)
+        try:
+            from actions.camera_tracking import parse_camera_tracking_command, camera_tracking as _cam_track_exec
+            _cam_cmd = parse_camera_tracking_command(text)
+            if _cam_cmd is not None:
+                _cam_reply = _cam_track_exec(_cam_cmd, player=self.ui)
+                self.ui.clear_active_task(success=True)
+                self.ui.write_log(f"{self._asst_name}: {_cam_reply}")
+                await self._speak_via_single_voice(_cam_reply)
+                self.ui.set_state("ONLINE")
+                return
+        except Exception as _ce:
+            print(f"[CameraTracking] Fast-path error: {_ce}")
+
         # Phase 1 / 2 / 5: Unified confirmation interception (voice/text while popup active)
         if confirm_gate.is_pending():
             _handled_c, _ = self._try_handle_voice_confirmation(text, turn_id=command_id or "", source=source)
@@ -2156,11 +2183,11 @@ class JarvisLive:
         print(f"[Ultron] Query classification: category='{q_cls.category}' mode='{q_cls.recommended_mode}' live={q_cls.needs_live_search} timeline={q_cls.needs_event_timeline}")
 
         try:
-            # Deterministic fast-route for Date/Time queries so clock answers are never hallucinated
+            # Deterministic fast-route for Date/Time queries so clock answers are never hallucinated.
+            # Never open a black box for simple date/time queries (voice + Activity Log only).
             if q_cls.recommended_mode == "datetime":
                 target_arg = q_cls.mentioned_dates[0] if q_cls.mentioned_dates else ""
                 clock_report = await loop.run_in_executor(None, lambda: format_datetime_report(target_date=target_arg, verify_network=True))
-                self.ui.show_content("REAL-TIME IST CLOCK", clock_report)
                 synth = await loop.run_in_executor(
                     None,
                     lambda: llm_client.call_unified(
@@ -2201,12 +2228,16 @@ class JarvisLive:
                         if get_speak_pre_action_announcements():
                             await self._speak_via_single_voice(ack, lang_key=get_response_language(), keep_task=True)
 
-                    intel = await loop.run_in_executor(
+                    from core.google_search_engine import execute_google_search as _exec_gsearch
+                    from actions.web_search import _format_voice_and_log_summary as _fmt_gsummary, _to_info_panel_payload as _to_info_pl
+                    g_tab = "news" if q_cls.recommended_mode == "news" else "all"
+                    g_res = await loop.run_in_executor(
                         None,
-                        lambda: execute_verified_intelligence_query(text, mode=q_cls.recommended_mode)
+                        lambda: _exec_gsearch(text, tab=g_tab, page=1)
                     )
-                    dossier = intel["formatted_report"]
-                    self.ui.show_content(f"INTELLIGENCE — {q_cls.category.upper()}", dossier)
+                    dossier = _fmt_gsummary(g_res)
+                    if hasattr(self.ui, "show_info"):
+                        self.ui.show_info(f"SEARCH RESULTS — {text}", _to_info_pl(g_res))
                     synth = await loop.run_in_executor(
                         None,
                         lambda: llm_client.call_unified(
@@ -2644,6 +2675,12 @@ class JarvisLive:
             "spatial": "gesture_control",
             "touchless": "gesture_control",
             "hand_control": "gesture_control",
+            "camera_tracking": "camera_tracking",
+            "hand_tracking": "camera_tracking",
+            "face_tracking": "camera_tracking",
+            "eye_tracking": "camera_tracking",
+            "gaze_tracking": "camera_tracking",
+            "head_tracking": "camera_tracking",
             "cerebro": "cerebro_memory",
             "cerebro_memory": "cerebro_memory",
             "neural_graph": "cerebro_memory",
@@ -2713,8 +2750,13 @@ class JarvisLive:
             return get_goodbye_farewell(get_response_language(), get_user_name())
 
         if target_name == "close_camera":
+            try:
+                from core.camera_tracking_manager import get_camera_tracking_manager
+                get_camera_tracking_manager().stop_all("close_camera tool")
+            except Exception:
+                pass
             self.ui.stop_camera_stream()
-            return "Live camera stream closed."
+            return "Live camera stream closed and tracking hardware released."
 
         if target_name == "screen_process":
             angle = args.get("angle", "screen").lower()
@@ -2733,13 +2775,6 @@ class JarvisLive:
                 args["file_path"] = self.ui.current_file
             _ctx = {"player": self.ui, "speak": self.speak, "response": None, "session_memory": None}
             res = self._action_registry.run(target_name, args, _ctx)
-            if (target_name == "web_search" and res
-                    and not res.startswith("No results")
-                    and not res.startswith("Search failed")):
-                _mode  = args.get("mode", "search")
-                _query = args.get("query") or ", ".join(args.get("items", []))
-                _label = f"{_mode.upper()} — {_query[:38]}" if _query else _mode.upper()
-                self.ui.show_content(_label, res)
             return res or "Done."
 
         if hasattr(self, "_plugin_registry") and self._plugin_registry.has(target_name):
@@ -2942,6 +2977,13 @@ class JarvisLive:
             get_emergency_stop().trigger_stop(reason)
         except Exception:
             pass
+        try:
+            from core.autonomous_browser_engine import get_autonomous_browser_engine
+            eng = get_autonomous_browser_engine()
+            if eng.is_active():
+                eng.stop_current_task(reason)
+        except Exception:
+            pass
         self._tool_busy = False
         try:
             self.ui.clear_active_task(success=False)
@@ -2978,6 +3020,28 @@ class JarvisLive:
         self._tts_fft_tail = np.zeros(_VIS_WIN - _VIS_HOP, dtype=np.int16)
         try:
             get_voice_manager().interrupt()
+        except Exception:
+            pass
+        try:
+            from core.story_engine import get_story_manager
+            get_story_manager().interrupt("User interrupt")
+        except Exception:
+            pass
+        try:
+            from core.singing_engine import get_singing_engine
+            get_singing_engine().stop()
+        except Exception:
+            pass
+        try:
+            from core.melody_engine import get_melody_engine
+            get_melody_engine().cancel()
+        except Exception:
+            pass
+        try:
+            from core.autonomous_browser_engine import get_autonomous_browser_engine
+            eng = get_autonomous_browser_engine()
+            if eng.is_active():
+                eng.stop_current_task("User interrupt")
         except Exception:
             pass
         self.ui.clear_visemes()
@@ -3576,16 +3640,70 @@ class JarvisLive:
                     _ctx = {"player": self.ui, "speak": self.speak,
                             "response": None, "session_memory": None}
                     _t_lim = get_tool_timeout(name)
-                    r = await asyncio.wait_for(
-                        loop.run_in_executor(None, lambda: self._action_registry.run(name, args, _ctx)),
-                        timeout=_t_lim,
+                    _act_low = str(args.get("action") or "").strip().lower()
+                    # Phase 5: Single-owner browser orchestration & live UI activity sink
+                    if name == "autonomous_browser":
+                        try:
+                            from core.autonomous_browser_engine import get_autonomous_browser_engine
+                            get_autonomous_browser_engine().attach_ui_sink(self.ui)
+                        except Exception:
+                            pass
+                    elif name in ("browser_control", "web_autopilot", "autonomous_computer_use", "universal_text_control"):
+                        try:
+                            from core.autonomous_browser_engine import get_autonomous_browser_engine
+                            _blocked, _block_msg = get_autonomous_browser_engine().check_single_owner_conflict(name, args)
+                            if _blocked:
+                                result = json.dumps({
+                                    "ok": False,
+                                    "verification_status": "FAILED",
+                                    "single_owner_blocked": True,
+                                    "error": _block_msg,
+                                }, ensure_ascii=False)
+                        except Exception:
+                            pass
+                    _needs_browser_lock = (
+                        name in ("browser_control", "web_autopilot")
+                        or (name == "autonomous_browser" and _act_low not in ("stop", "cancel", "pause", "status", "cleanup", "close_browser"))
                     )
-                    result = r or "Done."
-                # Mirror intelligence results to the on-screen content panel
-                if (name in ("web_search", "verify_event_timeline", "get_realtime_datetime", "web_autopilot", "drone_swarm", "omni_telepathy", "screen_mind_read", "sentry_protocol", "self_evolution", "chronos_predictive", "cerebro_memory", "gesture_control", "voice_matrix", "iot_overlord")
+                    if result != "Done." and '"single_owner_blocked": true' in result.lower():
+                        r = result
+                    else:
+                        def _run_guarded_tool():
+                            if not _needs_browser_lock:
+                                return self._action_registry.run(name, args, _ctx)
+                            from core.agent_browser_client import BROWSER_INTERACTION_LOCK
+                            acquired = BROWSER_INTERACTION_LOCK.acquire(timeout=3.0)
+                            if not acquired:
+                                return json.dumps({
+                                    "ok": False,
+                                    "verification_status": "FAILED",
+                                    "error": "Another browser operation is currently active. Say 'stop' to cancel it or wait a moment.",
+                                })
+                            try:
+                                return self._action_registry.run(name, args, _ctx)
+                            finally:
+                                BROWSER_INTERACTION_LOCK.release()
+                        r = await asyncio.wait_for(
+                            loop.run_in_executor(None, _run_guarded_tool),
+                            timeout=_t_lim,
+                        )
+                        result = r or "Done."
+                # Mirror specialized intelligence tools to the on-screen content panel
+                # (Never open the dark text box for 'web_search' — it renders in bright-white ChatGPT view —
+                #  and never open any box for simple 'get_realtime_datetime' queries!)
+                _cam_act_lbl = str(args.get("action") or "open").strip().lower()
+                _show_cam_guide = (
+                    name == "camera_tracking"
+                    and r
+                    and _cam_act_lbl in ("open", "start", "enable", "on", "activate", "launch", "recalibrate", "calibrate")
+                    and not str(r).lower().startswith("unable to")
+                    and not str(r).lower().startswith("no tracking")
+                )
+                if ((name in ("verify_event_timeline", "web_autopilot", "drone_swarm", "omni_telepathy", "screen_mind_read", "sentry_protocol", "self_evolution", "chronos_predictive", "cerebro_memory", "gesture_control", "voice_matrix", "iot_overlord")
                         and r
                         and not str(r).startswith("No results")
-                        and not str(r).startswith("Search failed")):
+                        and not str(r).startswith("Search failed"))
+                        or _show_cam_guide):
                     _label = f"{name.upper().replace('_', ' ')}"
                     self.ui.show_content(_label, str(r))
 
@@ -3601,6 +3719,12 @@ class JarvisLive:
 
         except asyncio.TimeoutError:
             _perf_err = "TimeoutError"
+            if name == "autonomous_browser":
+                try:
+                    from core.autonomous_browser_engine import get_autonomous_browser_engine
+                    get_autonomous_browser_engine().stop_current_task(f"Tool timeout ({get_tool_timeout(name):.0f}s)")
+                except Exception:
+                    pass
             result = f"Tool '{name}' timed out after {get_tool_timeout(name):.0f}s and released execution safely."
             print(f"[JARVIS] ⏱️ {result}")
         except Exception as e:
@@ -3637,7 +3761,15 @@ class JarvisLive:
             _v_reason = _v_rec.reason
             _v_action_id = _v_rec.action_id
             _v_status_str = _v_status.value
-            _prefix = ActionVerificationEngine.format_live_tool_prefix(_v_status, _v_reason)
+            if name in ("singing_control", "story_control") and _v_status in (
+                VerificationStatus.COMPLETED_AND_VERIFIED,
+                VerificationStatus.COMPLETED_BUT_VERIFICATION_UNAVAILABLE,
+            ):
+                # Skip "CONFIRM SUCCESS BRIEFLY" so Gemini Live doesn't stop after a Tamil intro
+                # instead of continuously singing the full song / telling the full story.
+                _prefix = ""
+            else:
+                _prefix = ActionVerificationEngine.format_live_tool_prefix(_v_status, _v_reason)
             if _prefix:
                 result = f"{_prefix}{result}"
             if not _v_ok and not _perf_err:
@@ -3779,7 +3911,14 @@ class JarvisLive:
         mic_gain = get_mic_gain()
 
         def callback(indata, frames, time_info, status):
-            proc = _prepare_mic_block(indata, mic_gain)
+            ve = self._voice_engine
+            if ve is not None:
+                try:
+                    proc = ve.process_mic_block(indata, mic_gain, agc_enabled=self._agc_enabled)
+                except Exception:
+                    proc = _prepare_mic_block(indata, mic_gain)
+            else:
+                proc = _prepare_mic_block(indata, mic_gain)
 
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
@@ -4126,6 +4265,13 @@ class JarvisLive:
                                 self._last_finalized_user_id = self._current_turn_id or f"wa-{uuid.uuid4().hex[:10]}"
                                 self._last_finalized_user_at = time.monotonic()
                                 _turn_uid = self._last_finalized_user_id
+                                if self._voice_engine is not None:
+                                    try:
+                                        _vg = self._voice_engine.note_live_transcript(full_in)
+                                        if _vg.get("suspect_hindi_drift"):
+                                            print(f"[VoiceIntel] Tamil-vs-Hindi drift detected on turn: {full_in[:60]!r}")
+                                    except Exception:
+                                        pass
 
                                 # Phase 4: Exact "Goodbye ULTRON" controlled assistant shutdown
                                 from core.goodbye_controller import is_exact_goodbye_ultron
@@ -4140,6 +4286,23 @@ class JarvisLive:
                                     self._current_turn_id = ""
                                     turn_tool_calls = 0
                                     continue
+
+                                # Independent Camera Tracking Mode deterministic voice control (Hand / Face / Eye)
+                                try:
+                                    from actions.camera_tracking import parse_camera_tracking_command, camera_tracking as _cam_live_exec
+                                    _cam_vcmd = parse_camera_tracking_command(full_in)
+                                    if _cam_vcmd is not None and turn_tool_calls == 0:
+                                        _cam_vmsg = _cam_live_exec(_cam_vcmd, player=self.ui)
+                                        self.ui.write_log(f"SYS: [CameraTracking] {_cam_vmsg}")
+                                        if (
+                                            _cam_vcmd.get("action") in ("open", "start", "recalibrate")
+                                            and _cam_vmsg
+                                            and not str(_cam_vmsg).lower().startswith("unable to")
+                                            and not str(_cam_vmsg).lower().startswith("no tracking")
+                                        ):
+                                            self.ui.show_content("CAMERA TRACKING", str(_cam_vmsg))
+                                except Exception:
+                                    pass
 
                                 # Phase 1 / 2 / 5: Unified Voice Confirmation interception while popup is active
                                 # CRITICAL: NEVER evaluate on the SAME turn that just opened the popup (`turn_tool_calls > 0` or `_turn_uid == created_turn_id`)!
@@ -5602,6 +5765,21 @@ def main():
         try:
             from core.multilingual_stt import shutdown_stt_pool
             shutdown_stt_pool()
+        except Exception:
+            pass
+        try:
+            from core.hybrid_voice_engine import get_hybrid_voice_engine
+            get_hybrid_voice_engine().shutdown()
+        except Exception:
+            pass
+        try:
+            from core.autonomous_browser_engine import get_autonomous_browser_engine
+            get_autonomous_browser_engine().shutdown()
+        except Exception:
+            pass
+        try:
+            from core.camera_tracking_manager import get_camera_tracking_manager
+            get_camera_tracking_manager().stop_all("Goodbye ULTRON")
         except Exception:
             pass
         try:

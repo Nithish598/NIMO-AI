@@ -2020,6 +2020,32 @@ class WhatsAppAutomation:
             reason=f"Message sent to {chosen.name} via WhatsApp.",
         )
 
+    def draft_text_message(self, message: str, *, clear_first: bool = False) -> dict[str, Any]:
+        """Type an exact Unicode draft into the currently active WhatsApp chat composer WITHOUT sending."""
+        from core.universal_text_engine import get_universal_text_engine
+        return get_universal_text_engine()._whatsapp_draft_enter(message, clear_first=clear_first)
+
+    def edit_draft_word(
+        self,
+        target: str,
+        replacement: str = "",
+        *,
+        op: str = "replace",
+        occurrence: Optional[int] = None,
+        replace_all: bool = False,
+        message_already_sent: bool = False,
+    ) -> dict[str, Any]:
+        """Replace/delete/insert ONLY the targeted word in the unsent WhatsApp composer draft (never sends, never Ctrl+A)."""
+        from core.universal_text_engine import get_universal_text_engine
+        return get_universal_text_engine().edit_whatsapp_draft(
+            op=op,
+            target=target,
+            replacement=replacement,
+            occurrence=occurrence,
+            replace_all=replace_all,
+            message_already_sent=message_already_sent,
+        )
+
     def end_call(self) -> str:
         """Detect an active WhatsApp call, click the verified red end-call button, and confirm hangup."""
         state = self.detect_active_call()

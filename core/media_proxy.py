@@ -28,16 +28,28 @@ from typing import Optional
 import uuid
 
 import requests
+from requests.adapters import HTTPAdapter
 
 _LOCK = threading.Lock()
+# Shared keep-alive connection pool so Range seeks & quality switches reuse warm TLS sockets
+# (eliminates ~350-600ms DNS+TCP+TLS handshake overhead on EVERY seek/quality switch!)
+_UPSTREAM_SESSION = requests.Session()
+_UPSTREAM_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=0)
+_UPSTREAM_SESSION.mount("https://", _UPSTREAM_ADAPTER)
+_UPSTREAM_SESSION.mount("http://", _UPSTREAM_ADAPTER)
+
 # token -> [upstream_url, base_hdrs, refresh_fn, cache_audio]
 _STREAMS: dict[str, list] = {}
 # token -> (raw_bytes, content_type) bounded LRU for small audio soundtracks (<=12 MB)
 _AUDIO_MEM_CACHE: dict[str, tuple[bytes, str]] = {}
 _AUDIO_INFLIGHT: dict[str, threading.Event] = {}
+# token -> (prefix_bytes, total_size, content_type) fast 512 KB header/moov cache for instant video probe/re-seek!
+_PREFIX_CACHE: dict[str, tuple[bytes, Optional[int], str]] = {}
 _MAX_STREAMS = 32
 _MAX_AUDIO_CACHE_TRACKS = 3
 _MAX_AUDIO_CACHE_BYTES = 12 * 1024 * 1024  # 12 MB cap per audio track
+_MAX_PREFIX_TRACKS = 4
+_PREFIX_CACHE_BYTES = 512 * 1024  # 512 KB initial video header/keyframe cache
 
 _SERVER: Optional[ThreadingHTTPServer] = None
 _PORT: int = 0
@@ -259,7 +271,31 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 return
 
         start_byte, end_byte = _parse_range_header(self.headers.get("Range"))
-        sess = requests.Session()
+
+        # Instant RAM serve for small prefix/header probes (bytes=0-N within cached 512 KB prefix!)
+        if end_byte is not None and start_byte == 0 and end_byte < _PREFIX_CACHE_BYTES:
+            with _LOCK:
+                pc = _PREFIX_CACHE.get(token)
+            if pc is not None:
+                p_bytes, p_total, p_ctype = pc
+                if len(p_bytes) > end_byte:
+                    seg = p_bytes[: end_byte + 1]
+                    tot_s = str(p_total) if p_total is not None else "*"
+                    self.send_response(206)
+                    self.send_header("Content-Type", p_ctype)
+                    self.send_header("Content-Length", str(len(seg)))
+                    self.send_header("Content-Range", f"bytes 0-{end_byte}/{tot_s}")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    if send_body:
+                        try:
+                            self.wfile.write(seg)
+                        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                            pass
+                    self.close_connection = True
+                    return
+
         resp = None
         headers_sent = False
         try:
@@ -268,11 +304,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             def _open_upstream(byte_pos: int, byte_end: Optional[int]):
                 nonlocal upstream_url, base_hdrs, refreshed
                 req_hdrs = _build_req_headers(base_hdrs, byte_pos, byte_end)
-                r = sess.get(
+                r = _UPSTREAM_SESSION.get(
                     upstream_url,
                     headers=req_hdrs,
                     stream=True,
-                    timeout=(8.0, 45.0),
+                    timeout=(6.0, 35.0),
                     allow_redirects=True,
                 )
                 if r.status_code == 403 and callable(refresh_fn) and not refreshed:
@@ -290,11 +326,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                 _STREAMS[token][0] = upstream_url
                                 _STREAMS[token][1] = base_hdrs
                         req_hdrs = _build_req_headers(base_hdrs, byte_pos, byte_end)
-                        r = sess.get(
+                        r = _UPSTREAM_SESSION.get(
                             upstream_url,
                             headers=req_hdrs,
                             stream=True,
-                            timeout=(8.0, 45.0),
+                            timeout=(6.0, 35.0),
                             allow_redirects=True,
                         )
                 return r
@@ -302,9 +338,17 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             resp = _open_upstream(start_byte, end_byte)
             status = resp.status_code
             expected_len: Optional[int] = None
+            total_size: Optional[int] = None
             cl_str = resp.headers.get("Content-Length")
             if cl_str and cl_str.isdigit():
                 expected_len = int(cl_str)
+            cr_hdr = resp.headers.get("Content-Range") or ""
+            m_tot = _CRANGE_RE.search(cr_hdr)
+            if m_tot and m_tot.group(3).isdigit():
+                total_size = int(m_tot.group(3))
+            elif status == 200 and expected_len is not None:
+                total_size = expected_len
+            ctype_hdr = resp.headers.get("Content-Type") or "video/mp4"
 
             self.send_response(status)
             for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
@@ -320,19 +364,31 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             if not (send_body and status in (200, 206)):
                 return
 
-            # Stream with transparent mid-stream Range resume so YouTube CDN drops
-            # NEVER cause FFmpeg "Stream ends prematurely / Demuxing failed"!
+            # Stream with fast 64 KB initial flush chunks (instant first frame after seek/quality switch!)
+            # and transparent mid-stream Range resume so YouTube CDN drops NEVER stall FFmpeg!
             sent = 0
             resumes = 0
             max_resumes = 5
+            prefix_buf = bytearray() if (start_byte == 0 and token not in _PREFIX_CACHE) else None
             while True:
                 client_gone = False
                 try:
-                    for chunk in resp.iter_content(chunk_size=262144):
+                    # 64 KB chunks for the first 256 KB (ultra-fast first-frame flush), 256 KB steady state
+                    csize = 65536 if sent < 262144 else 262144
+                    for chunk in resp.iter_content(chunk_size=csize):
                         if not chunk:
                             break
                         if expected_len is not None and sent + len(chunk) > expected_len:
                             chunk = chunk[: expected_len - sent]
+                        if prefix_buf is not None and len(prefix_buf) < _PREFIX_CACHE_BYTES:
+                            need = _PREFIX_CACHE_BYTES - len(prefix_buf)
+                            prefix_buf.extend(chunk[:need])
+                            if len(prefix_buf) >= _PREFIX_CACHE_BYTES:
+                                with _LOCK:
+                                    _PREFIX_CACHE[token] = (bytes(prefix_buf), total_size, ctype_hdr)
+                                    while len(_PREFIX_CACHE) > _MAX_PREFIX_TRACKS:
+                                        _PREFIX_CACHE.pop(next(iter(_PREFIX_CACHE)), None)
+                                prefix_buf = None
                         try:
                             self.wfile.write(chunk)
                         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
@@ -378,10 +434,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     resp.close()
                 except Exception:
                     pass
-            try:
-                sess.close()
-            except Exception:
-                pass
 
     def do_HEAD(self) -> None:
         self._serve(send_body=False)
@@ -448,6 +500,7 @@ def clear_streams() -> None:
     with _LOCK:
         _STREAMS.clear()
         _AUDIO_MEM_CACHE.clear()
+        _PREFIX_CACHE.clear()
 
 
 def shutdown_server() -> None:
@@ -456,6 +509,7 @@ def shutdown_server() -> None:
     with _LOCK:
         _STREAMS.clear()
         _AUDIO_MEM_CACHE.clear()
+        _PREFIX_CACHE.clear()
         srv = _SERVER
         _SERVER = None
         _PORT = 0

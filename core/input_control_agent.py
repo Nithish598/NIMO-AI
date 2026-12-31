@@ -563,6 +563,104 @@ class MouseKeyboardControlAgent:
         res.operation = "move"
         return res
 
+    # ── Continuous Camera-Tracking Fast Path (Hand / Face / Eye Modes) ───────
+
+    def move_tracking_cursor(
+        self,
+        x: float,
+        y: float,
+        *,
+        task_id: Optional[str] = None,
+    ) -> tuple[bool, tuple[int, int]]:
+        """Ultra-low-latency (<0.3 ms) physical cursor update for 30-60 FPS camera tracking.
+
+        Uses the single centralized Win32 SendInput executor with DPI-aware virtual
+        desktop clamping, OUR_TAG tagging, and Emergency Stop gating — zero sleep stalls.
+        """
+        if self.is_cancelled(task_id):
+            return False, _get_cursor_pos()
+        ix, iy, _ = self.clamp_to_virtual_desktop(x, y)
+        try:
+            with self._op_lock:
+                self.executor.move(ix, iy)
+            return True, (ix, iy)
+        except Exception:
+            if sys.platform == "win32":
+                try:
+                    ctypes.windll.user32.SetCursorPos(int(ix), int(iy))
+                    return True, (ix, iy)
+                except Exception:
+                    pass
+            return False, _get_cursor_pos()
+
+    def tracking_click(
+        self,
+        button: str = "left",
+        *,
+        double: bool = False,
+        x: Optional[float] = None,
+        y: Optional[float] = None,
+        task_id: Optional[str] = None,
+    ) -> bool:
+        """Execute a verified single or double click through the centralized Win32 executor.
+
+        Tracks held button state and guarantees button release even on interruption.
+        """
+        if self.is_cancelled(task_id):
+            return False
+        btn = str(button or "left").strip().lower()
+        if btn not in BUTTON_DOWN or btn not in BUTTON_UP:
+            btn = "left"
+        clicks = 2 if double else 1
+        with self._op_lock:
+            if x is not None and y is not None:
+                ix, iy, _ = self.clamp_to_virtual_desktop(x, y)
+                try:
+                    self.executor.move(ix, iy)
+                except Exception:
+                    pass
+            for idx in range(clicks):
+                if self.is_cancelled(task_id):
+                    self.release_all_inputs()
+                    return False
+                if idx > 0:
+                    time.sleep(0.045)
+                with self._state_lock:
+                    self._held_buttons.add(btn)
+                try:
+                    self.executor._dispatch([
+                        self.executor._mouse(BUTTON_DOWN[btn]),
+                        self.executor._mouse(BUTTON_UP[btn]),
+                    ])
+                except Exception:
+                    try:
+                        self.executor._dispatch([self.executor._mouse(BUTTON_UP[btn])])
+                    except Exception:
+                        pass
+                    return False
+                finally:
+                    with self._state_lock:
+                        self._held_buttons.discard(btn)
+        return True
+
+    def tracking_scroll(
+        self,
+        delta_steps: int,
+        *,
+        task_id: Optional[str] = None,
+    ) -> bool:
+        """Smooth vertical wheel scroll for camera-tracking gestures via centralized executor."""
+        if delta_steps == 0 or self.is_cancelled(task_id):
+            return False
+        try:
+            with self._op_lock:
+                self.executor._dispatch([
+                    self.executor._mouse(0x0800, 0, 0, int(delta_steps) * 40)
+                ])
+            return True
+        except Exception:
+            return False
+
     def smooth_move(self, x: float, y: float, *, duration_s: float = 0.026, steps: int = 4, task_id: Optional[str] = None) -> InputOperationResult:
         """Ultra-responsive, silky-smooth visible physical cursor glide (~22-35ms) with exact 1px landing verification."""
         t0 = time.perf_counter()

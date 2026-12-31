@@ -65,6 +65,24 @@ def load_api_keys() -> dict:
 def get_gemini_key() -> str | None:
     return load_api_keys().get("gemini_api_key")
 
+def get_serper_api_key() -> str:
+    """Return configured Serper.dev Google SERP API key (config/api_keys.json or SERPER_API_KEY env)."""
+    _load_env_once()
+    cfg = load_api_keys()
+    return str(cfg.get("serper_api_key") or os.environ.get("SERPER_API_KEY") or "").strip()
+
+def save_serper_api_key(serper_api_key: str) -> None:
+    """Persist Serper.dev Google SERP API key cleanly alongside existing keys without touching other config."""
+    ensure_config_dir()
+    data: dict = {}
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    data["serper_api_key"] = (serper_api_key or "").strip()
+    CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
 def get_ai_provider() -> str:
     """Return configured AI provider ('gemini', 'ollama', 'gpt', 'nvidia_nim', 'opencode_zen', 'claude', 'deepseek', etc.)"""
     return load_api_keys().get("ai_provider", "").strip().lower()
@@ -764,8 +782,19 @@ def save_mic_gain(gain: float) -> None:
     _save_flag("mic_gain", clamped)
 
 
+def get_adaptive_agc_enabled() -> bool:
+    """Return whether gentle Adaptive Soft-AGC + soft limiter is enabled (default True)."""
+    return bool(load_api_keys().get("adaptive_agc", True))
+
+
+def get_whisper_model_preference() -> str:
+    """Return local on-demand Faster-Whisper preference: 'auto', 'small', 'base', or 'tiny'."""
+    val = str(load_api_keys().get("whisper_model", "auto") or "auto").strip().lower()
+    return val if val in ("auto", "small", "base", "tiny") else "auto"
+
+
 def get_gesture_config() -> dict:
-    """Return tunable settings for Project Minority MediaPipe hand/cursor control."""
+    """Return tunable settings for ULTRON's Independent Hand Tracking Mode."""
     cfg = load_api_keys().get("gesture_config")
     cfg = cfg if isinstance(cfg, dict) else {}
 
@@ -775,34 +804,50 @@ def get_gesture_config() -> dict:
         except (TypeError, ValueError):
             return default
 
+    primary = str(cfg.get("primary_hand", "auto")).strip().lower()
+    if primary not in ("auto", "left", "right"):
+        primary = "auto"
+
     return {
-        "cursor_speed":       _flt("cursor_speed", 1.15, 0.3, 2.5),
-        "smoothing_strength": _flt("smoothing_strength", 0.25, 0.0, 1.0),
-        "min_cutoff":         _flt("min_cutoff", 0.85, 0.1, 5.0),
-        "beta":               _flt("beta", 20.0, 0.0, 40.0),
-        "d_cutoff":           _flt("d_cutoff", 0.7, 0.1, 10.0),
-        "deadzone_enter_px":  _flt("deadzone_enter_px", 3.0, 0.5, 20.0),
-        "deadzone_exit_px":   _flt("deadzone_exit_px", 6.0, 1.0, 35.0),
-        "outlier_jump_norm":  _flt("outlier_jump_norm", 0.065, 0.02, 0.40),
-        "max_jump_norm":      _flt("max_jump_norm", 0.35, 0.05, 1.0),
-        "roi_x_min":          _flt("roi_x_min", 0.16, 0.02, 0.45),
-        "roi_x_max":          _flt("roi_x_max", 0.84, 0.55, 0.98),
-        "roi_y_min":          _flt("roi_y_min", 0.16, 0.02, 0.45),
-        "roi_y_max":          _flt("roi_y_max", 0.80, 0.50, 0.98),
-        "dwell_time_s":       _flt("dwell_time_s", 1.0, 0.4, 5.0),
-        "dwell_settle_s":     _flt("dwell_settle_s", 0.10, 0.0, 0.5),
-        "dwell_radius_px":    _flt("dwell_radius_px", 26.0, 8.0, 80.0),
-        "dwell_rearm_px":     _flt("dwell_rearm_px", 42.0, 15.0, 140.0),
-        "dwell_cooldown_s":   _flt("dwell_cooldown_s", 0.55, 0.1, 3.0),
-        "scroll_speed":       _flt("scroll_speed", 42.0, 5.0, 120.0),
-        "gesture_cooldown":   _flt("gesture_cooldown", 1.2, 0.3, 5.0),
-        "debug_overlay":      bool(cfg.get("debug_overlay", True)),
-        "camera_index":       int(load_api_keys().get("camera_index", 0) or 0),
+        "cursor_speed":          _flt("cursor_speed", 1.15, 0.3, 2.5),
+        "precision_sensitivity": _flt("precision_sensitivity", 1.00, 0.30, 1.00),
+        "smoothing_strength":    _flt("smoothing_strength", 0.44, 0.0, 0.95),
+        "min_cutoff":            _flt("min_cutoff", 0.30, 0.1, 5.0),
+        "beta":                  _flt("beta", 1.8, 0.0, 20.0),
+        "d_cutoff":              _flt("d_cutoff", 1.0, 0.1, 10.0),
+        "deadzone_enter_px":     _flt("deadzone_enter_px", 5.0, 0.5, 20.0),
+        "deadzone_exit_px":      _flt("deadzone_exit_px", 9.5, 1.0, 35.0),
+        "outlier_jump_norm":     _flt("outlier_jump_norm", 0.14, 0.02, 0.40),
+        "max_jump_norm":         _flt("max_jump_norm", 0.35, 0.05, 1.0),
+        "tracking_loss_grace_s": _flt("tracking_loss_grace_s", 0.35, 0.20, 1.50),
+        "mirror_horizontal":     bool(cfg.get("mirror_horizontal", True)),
+        "primary_hand":          primary,
+        "ws_calibrated":         bool(cfg.get("ws_calibrated", False)),
+        "ws_anchor_x":           _flt("ws_anchor_x", 0.50, 0.15, 0.85),
+        "ws_anchor_y":           _flt("ws_anchor_y", 0.50, 0.15, 0.85),
+        "ws_ref_palm":           _flt("ws_ref_palm", 0.20, 0.06, 0.50),
+        "ws_span_x":             _flt("ws_span_x", 0.34, 0.10, 0.44),
+        "ws_span_y":             _flt("ws_span_y", 0.32, 0.08, 0.40),
+        "hand_span_x":           _flt("hand_span_x", 0.34, 0.10, 0.44),
+        "hand_span_y":           _flt("hand_span_y", 0.32, 0.08, 0.40),
+        "roi_x_min":             _flt("roi_x_min", 0.19, 0.02, 0.45),
+        "roi_x_max":             _flt("roi_x_max", 0.78, 0.55, 0.98),
+        "roi_y_min":             _flt("roi_y_min", 0.24, 0.02, 0.45),
+        "roi_y_max":             _flt("roi_y_max", 0.78, 0.50, 0.98),
+        "dwell_time_s":          _flt("dwell_time_s", 0.50, 0.25, 5.0),
+        "dwell_settle_s":        _flt("dwell_settle_s", 0.08, 0.0, 0.5),
+        "dwell_radius_px":       _flt("dwell_radius_px", 26.0, 8.0, 80.0),
+        "dwell_rearm_px":        _flt("dwell_rearm_px", 42.0, 15.0, 140.0),
+        "dwell_cooldown_s":      _flt("dwell_cooldown_s", 0.55, 0.15, 3.0),
+        "scroll_speed":          _flt("scroll_speed", 42.0, 5.0, 120.0),
+        "gesture_cooldown":      _flt("gesture_cooldown", 1.2, 0.3, 5.0),
+        "debug_overlay":         bool(cfg.get("debug_overlay", True)),
+        "camera_index":          int(load_api_keys().get("camera_index", 0) or 0),
     }
 
 
 def save_gesture_config(values: dict) -> None:
-    """Merge gesture/cursor settings into api_keys.json['gesture_config']."""
+    """Merge hand tracking/cursor settings into api_keys.json['gesture_config']."""
     ensure_config_dir()
     data: dict = {}
     if CONFIG_FILE.exists():
@@ -814,6 +859,135 @@ def save_gesture_config(values: dict) -> None:
     cur = dict(cur) if isinstance(cur, dict) else {}
     cur.update(values or {})
     data["gesture_config"] = cur
+    CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+def reset_gesture_calibration() -> dict:
+    """Reset persisted Hand Gesture workspace calibration back to adaptive defaults."""
+    defaults = {
+        "ws_calibrated": False,
+        "cursor_speed": 1.15,
+        "precision_sensitivity": 1.00,
+        "smoothing_strength": 0.44,
+        "min_cutoff": 0.30,
+        "beta": 1.8,
+        "d_cutoff": 1.0,
+        "deadzone_enter_px": 5.0,
+        "deadzone_exit_px": 9.5,
+        "outlier_jump_norm": 0.14,
+        "max_jump_norm": 0.35,
+        "roi_x_min": 0.19,
+        "roi_x_max": 0.78,
+        "roi_y_min": 0.24,
+        "roi_y_max": 0.78,
+        "dwell_time_s": 0.50,
+        "dwell_settle_s": 0.08,
+        "dwell_radius_px": 26.0,
+        "dwell_rearm_px": 42.0,
+        "dwell_cooldown_s": 0.55,
+        "mirror_horizontal": True,
+        "primary_hand": "auto",
+        "tracking_loss_grace_s": 0.35,
+    }
+    save_gesture_config(defaults)
+    return defaults
+
+
+def get_face_tracking_config() -> dict:
+    """Return tunable settings for Independent Face Tracking Mode."""
+    cfg = load_api_keys().get("face_tracking_config")
+    cfg = cfg if isinstance(cfg, dict) else {}
+
+    def _flt(key: str, default: float, lo: float, hi: float) -> float:
+        try:
+            return max(lo, min(hi, float(cfg.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "sensitivity_x":          _flt("sensitivity_x", 1.35, 0.4, 3.5),
+        "sensitivity_y":          _flt("sensitivity_y", 1.55, 0.4, 3.5),
+        "min_cutoff":             _flt("min_cutoff", 0.20, 0.1, 3.0),
+        "beta":                   _flt("beta", 0.80, 0.0, 10.0),
+        "d_cutoff":               _flt("d_cutoff", 1.0, 0.1, 5.0),
+        "smoothing_strength":     _flt("smoothing_strength", 0.55, 0.0, 0.95),
+        "deadzone_enter_px":      _flt("deadzone_enter_px", 7.0, 0.5, 25.0),
+        "deadzone_exit_px":       _flt("deadzone_exit_px", 13.0, 1.0, 40.0),
+        "dwell_enabled":          bool(cfg.get("dwell_enabled", True)),
+        "dwell_time_s":           _flt("dwell_time_s", 0.60, 0.30, 4.0),
+        "dwell_radius_px":        _flt("dwell_radius_px", 36.0, 10.0, 80.0),
+        "dwell_rearm_px":         _flt("dwell_rearm_px", 48.0, 18.0, 140.0),
+        "dwell_cooldown_s":       _flt("dwell_cooldown_s", 0.50, 0.20, 3.0),
+        "mouth_click_enabled":    bool(cfg.get("mouth_click_enabled", False)),
+        "mouth_open_threshold":   _flt("mouth_open_threshold", 0.58, 0.35, 0.90),
+        "mouth_release_threshold": _flt("mouth_release_threshold", 0.25, 0.05, 0.50),
+        "mouth_hold_s":           _flt("mouth_hold_s", 0.50, 0.25, 2.0),
+        "neutral_samples":        int(cfg.get("neutral_samples", 14)),
+    }
+
+
+def save_face_tracking_config(values: dict) -> None:
+    ensure_config_dir()
+    data: dict = {}
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    cur = data.get("face_tracking_config")
+    cur = dict(cur) if isinstance(cur, dict) else {}
+    cur.update(values or {})
+    data["face_tracking_config"] = cur
+    CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+def get_eye_tracking_config() -> dict:
+    """Return tunable settings for Independent Eye Tracking Mode."""
+    cfg = load_api_keys().get("eye_tracking_config")
+    cfg = cfg if isinstance(cfg, dict) else {}
+
+    def _flt(key: str, default: float, lo: float, hi: float) -> float:
+        try:
+            return max(lo, min(hi, float(cfg.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        "min_cutoff":                 _flt("min_cutoff", 0.25, 0.08, 2.5),
+        "beta":                       _flt("beta", 1.80, 0.0, 8.0),
+        "d_cutoff":                   _flt("d_cutoff", 1.0, 0.1, 5.0),
+        "smoothing_strength":         _flt("smoothing_strength", 0.24, 0.0, 0.95),
+        "deadzone_enter_px":          _flt("deadzone_enter_px", 4.8, 1.0, 30.0),
+        "deadzone_exit_px":           _flt("deadzone_exit_px", 9.5, 2.0, 50.0),
+        "dwell_time_s":               _flt("dwell_time_s", 0.75, 0.35, 4.0),
+        "dwell_radius_px":            _flt("dwell_radius_px", 34.0, 16.0, 110.0),
+        "dwell_rearm_px":             _flt("dwell_rearm_px", 50.0, 24.0, 180.0),
+        "dwell_cooldown_s":           _flt("dwell_cooldown_s", 0.65, 0.25, 3.0),
+        "ear_blink_threshold":        _flt("ear_blink_threshold", 0.16, 0.10, 0.30),
+        "blendshape_blink_threshold": _flt("blendshape_blink_threshold", 0.56, 0.25, 0.85),
+        "blink_freeze_s":             _flt("blink_freeze_s", 0.14, 0.08, 0.60),
+        "calibration_points":         int(cfg.get("calibration_points", 16)),
+        "calibration_samples":        int(cfg.get("calibration_samples", 14)),
+        "multi_monitor":              bool(cfg.get("multi_monitor", False)),
+        "auto_calibrate_if_missing":  bool(cfg.get("auto_calibrate_if_missing", True)),
+        "gaze_gain_x":                _flt("gaze_gain_x", 1.0, 0.5, 2.5),
+        "gaze_gain_y":                _flt("gaze_gain_y", 1.0, 0.5, 2.5),
+        "neutral_samples":            int(cfg.get("neutral_samples", 12)),
+    }
+
+
+def save_eye_tracking_config(values: dict) -> None:
+    ensure_config_dir()
+    data: dict = {}
+    if CONFIG_FILE.exists():
+        try:
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    cur = data.get("eye_tracking_config")
+    cur = dict(cur) if isinstance(cur, dict) else {}
+    cur.update(values or {})
+    data["eye_tracking_config"] = cur
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 

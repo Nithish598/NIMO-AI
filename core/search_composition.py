@@ -417,6 +417,11 @@ class SearchCompositionManager:
             target_kind = "chrome_omnibox"
         elif exp == "youtube" or (not exp and site == "youtube"):
             target_kind = "youtube"
+        elif not exp and site in ("chatgpt", "claude", "instagram", "gmail", "whatsapp", "google"):
+            # NEVER route AI composers, Google search page, or active web apps to Chrome's address bar!
+            target_kind = "website"
+            if self._state.active and self._state.site_key != site:
+                self._state = SearchCompositionState()
         elif exp in ("website", "site", "page", "this_website"):
             target_kind = "youtube" if site == "youtube" else "website"
         elif self._state.active and not self._state.is_expired() and self._state.window_hwnd == hwnd:
@@ -425,6 +430,7 @@ class SearchCompositionManager:
             elif self._state.target_kind == "website" and self._state.site_key == site:
                 target_kind = "website"
             else:
+                self._state = SearchCompositionState()
                 target_kind = "chrome_omnibox"
         else:
             target_kind = "chrome_omnibox"
@@ -474,7 +480,7 @@ class SearchCompositionManager:
             if best_doc is None or best_dr is None:
                 return None, None, ""
 
-            header_limit_y = int(best_dr.top + (130 if target_kind == "youtube" else 280) * scale)
+            header_limit_y = int(best_dr.top + (130 if target_kind == "youtube" else 520) * scale)
             min_w = int(140 * scale)
 
             c_cb = iuia.CreatePropertyCondition(30003, 50003)   # ComboBox
@@ -549,6 +555,8 @@ class SearchCompositionManager:
         old_text: str = "",
         clear_first: bool = False,
         submit: bool = False,
+        occurrence: Optional[int] = None,
+        replace_all: bool = False,
     ) -> dict[str, Any]:
         """Type/append/clear/replace/submit inside YouTube's or active website's actual in-page search box."""
         from actions._whatsapp_driver import enter_unicode_text
@@ -602,10 +610,97 @@ class SearchCompositionManager:
             time.sleep(0.06)
             final_text = ""
         elif mode == "replace":
-            if old_text and live_existing and old_text.lower() in live_existing.lower():
-                final_text = re.sub(re.escape(old_text), clean, live_existing, count=1, flags=re.I)
-            else:
-                final_text = clean
+            # Strict targeted single-word/phrase replacement (NEVER Ctrl+A!)
+            if old_text:
+                from core.universal_text_engine import (
+                    _keyboard_select_exact_span,
+                    find_occurrences,
+                    preserve_word_case,
+                    uia_select_exact_span,
+                    verify_surrounding_preserved,
+                )
+                if not live_existing:
+                    return {
+                        "ok": False,
+                        "verified": False,
+                        "used_ctrl_a": False,
+                        "error": f"{target_kind}'s search box is empty; '{old_text}' was not found and nothing was changed.",
+                    }
+                matches = find_occurrences(live_existing, old_text)
+                if not matches:
+                    return {
+                        "ok": False,
+                        "verified": False,
+                        "used_ctrl_a": False,
+                        "error": f"'{old_text}' was not found in {target_kind}'s search box ('{live_existing[:80]}'); nothing was changed.",
+                    }
+                if len(matches) > 1 and occurrence is None and not replace_all:
+                    previews = [f"#{m['index']}: …{m['context']}…" for m in matches[:5]]
+                    return {
+                        "ok": False,
+                        "needs_clarification": True,
+                        "match_count": len(matches),
+                        "used_ctrl_a": False,
+                        "error": f"Found {len(matches)} matches for '{old_text}' in {target_kind}'s search box ({'; '.join(previews)}). Which occurrence should I change?",
+                    }
+                idxs = list(range(len(matches), 0, -1)) if replace_all else [max(1, min(len(matches), int(occurrence or 1)))]
+                work = live_existing
+                sel_m = ""
+                last_repl = clean
+                for occ_i in idxs:
+                    m = matches[occ_i - 1]
+                    eff_repl = preserve_word_case(m["matched"], clean) if clean else ""
+                    last_repl = eff_repl
+                    ok_sel, sel_m = uia_select_exact_span(el, m["matched"], occurrence=occ_i)
+                    if not ok_sel:
+                        ok_sel, sel_m = _keyboard_select_exact_span(hwnd, work, m["start"], m["end"])
+                    if not ok_sel:
+                        return {
+                            "ok": False,
+                            "verified": False,
+                            "used_ctrl_a": False,
+                            "error": f"Could not precisely select '{old_text}' in {target_kind}'s search box without Ctrl+A ({sel_m}).",
+                        }
+                    if eff_repl:
+                        enter_unicode_text(eff_repl, method="clipboard_ctrl_v")
+                    else:
+                        _send_hotkey_vk([], win32con.VK_BACK)
+                    time.sleep(0.08)
+                    xy2, el2, _ = self._locate_inpage_search_box(hwnd, target_kind)
+                    work = self._read_uia_element_value(el2 or el).strip() or (work[:m["start"]] + eff_repl + work[m["end"]:])
+                obs_rep = work
+                if obs_rep.lower() in ("search", "\ufffc"):
+                    obs_rep = ""
+                if replace_all:
+                    ok_ver, ver_note = ((last_repl.lower() in obs_rep.lower()) if last_repl else (old_text.lower() not in obs_rep.lower())), "replace_all"
+                else:
+                    m0 = matches[idxs[0] - 1]
+                    ok_ver, ver_note = verify_surrounding_preserved(live_existing, obs_rep, m0["start"], m0["end"], last_repl)
+                if submit and ok_ver:
+                    _send_hotkey_vk([], win32con.VK_RETURN)
+                with self._lock:
+                    self._state.accumulated_text = "" if submit else obs_rep
+                    self._state.active = not submit
+                    self._state.last_updated = time.time()
+                return {
+                    "ok": bool(ok_ver),
+                    "verified": bool(ok_ver),
+                    "verify_note": ver_note,
+                    "method": sel_m,
+                    "used_ctrl_a": False,
+                    "target_kind": target_kind,
+                    "used_youtube_search_bar": target_kind == "youtube",
+                    "used_chrome_omnibox": False,
+                    "accumulated_text": obs_rep,
+                    "submitted": submit,
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                    "message": (
+                        f"Replaced only '{old_text}' with '{last_repl}' in {target_kind}'s search bar "
+                        f"({sel_m}, Ctrl+A NOT used, verified={ok_ver}): '{obs_rep}'."
+                    ) if ok_ver else f"Failed: Targeted replace mismatch in {target_kind}'s search bar (got='{obs_rep[:80]}').",
+                }
+            # Explicit full replacement only when no `old_text` target word was supplied
+            final_text = clean
             _send_hotkey_vk([win32con.VK_CONTROL], ord("A"))
             time.sleep(0.04)
             _send_hotkey_vk([], win32con.VK_BACK)
@@ -921,7 +1016,16 @@ class SearchCompositionManager:
             self._state.last_updated = time.time()
         return r
 
-    def compose_replace(self, new_text: str, *, old_text: str = "", explicit_target: str = "", submit: bool = False) -> dict[str, Any]:
+    def compose_replace(
+        self,
+        new_text: str,
+        *,
+        old_text: str = "",
+        explicit_target: str = "",
+        submit: bool = False,
+        occurrence: Optional[int] = None,
+        replace_all: bool = False,
+    ) -> dict[str, Any]:
         tgt = self._resolve_target(explicit_target)
         if not tgt.get("ok"):
             return tgt
@@ -933,10 +1037,18 @@ class SearchCompositionManager:
                 text=new_text,
                 old_text=old_text,
                 submit=submit,
+                occurrence=occurrence,
+                replace_all=replace_all,
             )
         cba = get_chrome_browser_agent()
         if old_text:
-            r = cba.replace_in_bar(old_text, strip_search_command_wrappers(new_text), submit=submit)
+            r = cba.replace_in_bar(
+                old_text,
+                strip_search_command_wrappers(new_text),
+                submit=submit,
+                occurrence=occurrence,
+                replace_all=replace_all,
+            )
         else:
             r = cba.type_in_bar(strip_search_command_wrappers(new_text), submit=submit, clear_first=True)
         obs = str(r.get("observed_text") or new_text)

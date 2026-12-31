@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import string
 import subprocess
 import sys
@@ -248,10 +249,17 @@ def tool_win_settings_open(args: dict[str, Any]) -> dict[str, Any]:
 
 def tool_win_quick_system_control(args: dict[str, Any]) -> dict[str, Any]:
     """Phases 26-29: Verified Wi-Fi, Bluetooth, Airplane Mode, Volume/Mute/Audio Devices,
-    Brightness, Dark/Light Mode, Night Light, and Windows 11 Quick Settings control."""
-    op = str(args.get("operation") or "").strip().lower()
+    Brightness, Dark/Light Mode, Night Light, Battery Saver, and Windows 11 Quick Settings control."""
+    op = str(args.get("operation") or args.get("action") or args.get("setting") or "").strip().lower().replace(" ", "_").replace("-", "_")
     val = args.get("value")
     flow = str(args.get("flow") or "output").strip().lower()
+    desired_on = args.get("desired_on")
+    if op in ("night_light", "nightlight") and desired_on is not None:
+        op = "night_light_on" if bool(desired_on) else "night_light_off"
+    elif op in ("battery_saver", "energy_saver") and desired_on is not None:
+        op = "battery_saver_on" if bool(desired_on) else "battery_saver_off"
+    elif not op and args.get("tile"):
+        op = "quick_settings_toggle"
 
     from core.windows_audio_control import (
         change_volume_relative,
@@ -600,6 +608,71 @@ def tool_win_store_manage_package(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _summarize_dir_entries(path: Path, limit: int) -> dict[str, Any]:
+    """Count all top-level visible/hidden items accurately and return top `limit` entries."""
+    hidden_mask = getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 0x2) | getattr(stat, "FILE_ATTRIBUTE_SYSTEM", 0x4)
+    total_files = 0
+    total_folders = 0
+    hidden_count = 0
+    candidates: list[tuple[bool, float, str, int]] = []
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                    attrs = getattr(st, "st_file_attributes", 0)
+                    is_hidden = bool(attrs & hidden_mask) if sys.platform == "win32" else entry.name.startswith(".")
+                    if is_hidden:
+                        hidden_count += 1
+                        continue
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                    if is_dir:
+                        total_folders += 1
+                    else:
+                        total_files += 1
+                    candidates.append((not is_dir, -st.st_mtime, entry.name, 0 if is_dir else st.st_size))
+                except OSError:
+                    continue
+    except OSError:
+        return {
+            "count": 0,
+            "total_count": 0,
+            "total_files": 0,
+            "total_folders": 0,
+            "hidden_count": 0,
+            "total_including_hidden": 0,
+            "returned_count": 0,
+            "truncated": False,
+            "entries": [],
+            "summary": "Unable to read directory entries.",
+        }
+
+    candidates.sort(key=lambda row: (row[0], row[1], row[2].lower()))
+    entries = [
+        {"name": name, "type": "dir" if not not_dir else "file", "size_bytes": size_bytes}
+        for not_dir, _, name, size_bytes in candidates[:limit]
+    ]
+    total_visible = total_files + total_folders
+    truncated = len(entries) < total_visible
+    summary = f"{total_visible} items ({total_files} files, {total_folders} folders)"
+    if hidden_count:
+        summary += f"; {hidden_count} hidden/system excluded"
+    if truncated:
+        summary += f"; showing first {len(entries)} entries"
+    return {
+        "count": total_visible,
+        "total_count": total_visible,
+        "total_files": total_files,
+        "total_folders": total_folders,
+        "hidden_count": hidden_count,
+        "total_including_hidden": total_visible + hidden_count,
+        "returned_count": len(entries),
+        "truncated": truncated,
+        "entries": entries,
+        "summary": summary,
+    }
+
+
 def tool_win_open_folder_and_list(args: dict[str, Any]) -> dict[str, Any]:
     target = str(args.get("folder") or "downloads").strip()
     open_ui = bool(args.get("open_explorer", True))
@@ -620,20 +693,27 @@ def tool_win_open_folder_and_list(args: dict[str, Any]) -> dict[str, Any]:
                 clicked = fe.open_folder(target)
                 if clicked.get("ok") and clicked.get("method", "").startswith("explorer_"):
                     res_p = Path(resolve_folder_target(target))
-                    entries = []
-                    if res_p.is_dir():
-                        limit = max(1, min(100, int(args.get("limit") or 40)))
-                        for item in sorted(res_p.iterdir(), key=lambda p: (not p.is_dir(), -p.stat().st_mtime if p.exists() else 0))[:limit]:
-                            try:
-                                st = item.stat()
-                                entries.append({"name": item.name, "type": "dir" if item.is_dir() else "file", "size_bytes": st.st_size if item.is_file() else 0})
-                            except OSError:
-                                continue
+                    limit = max(1, min(100, int(args.get("limit") or 40)))
+                    listing = (
+                        _summarize_dir_entries(res_p, limit)
+                        if res_p.is_dir()
+                        else {
+                            "count": 0,
+                            "total_count": 0,
+                            "total_files": 0,
+                            "total_folders": 0,
+                            "hidden_count": 0,
+                            "total_including_hidden": 0,
+                            "returned_count": 0,
+                            "truncated": False,
+                            "entries": [],
+                            "summary": f"Folder not found: {res_p}",
+                        }
+                    )
                     clicked["path"] = str(res_p) if res_p.is_dir() else target
                     clicked["explorer_opened"] = True
                     clicked["explorer_verified"] = True
-                    clicked["count"] = len(entries)
-                    clicked["entries"] = entries
+                    clicked.update(listing)
                     return clicked
             except Exception:
                 pass
@@ -658,20 +738,13 @@ def tool_win_open_folder_and_list(args: dict[str, Any]) -> dict[str, Any]:
         verified_win = rep.ready
 
     limit = max(1, min(100, int(args.get("limit") or 40)))
-    entries = []
-    for item in sorted(path.iterdir(), key=lambda p: (not p.is_dir(), -p.stat().st_mtime if p.exists() else 0))[:limit]:
-        try:
-            st = item.stat()
-            entries.append({"name": item.name, "type": "dir" if item.is_dir() else "file", "size_bytes": st.st_size if item.is_file() else 0})
-        except OSError:
-            continue
+    listing = _summarize_dir_entries(path, limit)
     return {
         "ok": True,
         "path": str(path),
         "explorer_opened": open_ui,
         "explorer_verified": verified_win,
-        "count": len(entries),
-        "entries": entries,
+        **listing,
     }
 
 
@@ -905,7 +978,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str,
         tool_win_store_manage_package,
     ),
     "win_open_folder_and_list": (
-        "Open Windows File Explorer to Downloads, Documents, Desktop, Pictures, Videos, Music, Recycle Bin, or a drive/path, verify it opened, and return actual files.",
+        "Open Windows File Explorer to Downloads, Documents, Desktop, Pictures, Videos, Music, Recycle Bin, or a drive/path, verify it opened, and return accurate total item/file/folder counts (top-level visible, plus hidden_count) along with up to limit sample entries.",
         {"type": "object", "properties": {"folder": {"type": "string"}, "open_explorer": {"type": "boolean"}, "limit": {"type": "integer"}}, "required": ["folder"]},
         tool_win_open_folder_and_list,
     ),
@@ -930,7 +1003,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str,
         tool_win_registry_control,
     ),
     "win_quick_system_control": (
-        "Verified Windows 11 system controls: Wi-Fi ON/OFF/status, Bluetooth ON/OFF/status/devices, Airplane Mode ON/OFF/status, exact Volume 0-100/mute/unmute/devices, Brightness 0-100, Dark/Light Mode, Night Light ON/OFF, and Quick Settings.",
+        "Verified Windows 11 system controls: Wi-Fi ON/OFF/status, Bluetooth ON/OFF/status/devices, Airplane Mode ON/OFF/status, exact Volume 0-100/mute/unmute/devices, Brightness 0-100, Dark/Light Mode, Night Light (night_light_on/night_light_off/night_light_get), Battery Saver (battery_saver_on/battery_saver_off/battery_saver_status), and Quick Settings.",
         {"type": "object", "properties": {"operation": {"type": "string"}, "value": {}, "flow": {"type": "string"}, "tile": {"type": "string"}, "desired_on": {"type": "boolean"}}, "required": ["operation"]},
         tool_win_quick_system_control,
     ),

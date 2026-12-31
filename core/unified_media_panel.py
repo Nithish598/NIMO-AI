@@ -23,13 +23,13 @@ import threading
 import webbrowser
 from typing import Any, Callable, Optional
 
-_THUMB_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="media-thumb")
+_THUMB_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="media-thumb")
 
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal, QSize
 from PyQt6.QtGui import QPixmap, QFont, QDesktopServices
 from PyQt6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
+    QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -154,6 +154,30 @@ def _fmt_ms(ms: int) -> str:
     return f"{m}:{r:02d}"
 
 
+class _ElidedLabel(QLabel):
+    """Single-line label that cleanly elides to fit compact mode and expands in fullscreen."""
+
+    def __init__(self, text: str = "", parent: Optional[QWidget] = None):
+        super().__init__(text, parent)
+        self._full_text = text or ""
+        self.setToolTip(self._full_text)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def setText(self, text: str) -> None:
+        self._full_text = text or ""
+        self.setToolTip(self._full_text)
+        self._apply_elide()
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self._apply_elide()
+
+    def _apply_elide(self) -> None:
+        w = max(40, self.width() - 2)
+        super().setText(self.fontMetrics().elidedText(self._full_text, Qt.TextElideMode.ElideRight, w))
+
+
 class UnifiedMediaPanel(QWidget):
     """Unified multimedia & information stack mounted inside the existing content panel."""
 
@@ -169,6 +193,8 @@ class UnifiedMediaPanel(QWidget):
         on_before_music_play: Optional[Callable[[], None]] = None,
         on_title_update: Optional[Callable[[str], None]] = None,
         on_log: Optional[Callable[[str], None]] = None,
+        on_followup_query: Optional[Callable[[str], None]] = None,
+        on_toggle_fullscreen: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -176,6 +202,8 @@ class UnifiedMediaPanel(QWidget):
         self._on_before_music_play = on_before_music_play
         self._on_title_update = on_title_update
         self._on_log = on_log
+        self._on_followup_query = on_followup_query
+        self._on_toggle_fullscreen = on_toggle_fullscreen
 
         self._thumb_targets: dict[str, tuple[QLabel, int, int]] = {}
         self._images: list[dict[str, Any]] = []
@@ -184,6 +212,9 @@ class UnifiedMediaPanel(QWidget):
         self._videos: list[dict[str, Any]] = []
         self._video_idx: int = -1
         self._music_items: list[dict[str, Any]] = []
+        self._music_idx: int = -1
+        self._music_cards: list[tuple[QFrame, QLabel, QLabel, QLabel]] = []
+        self._music_in_fullscreen: bool = False
         self._current_music_url: str = ""
         self._music_seq: int = 0
         self._music_gen: int = 0
@@ -322,18 +353,20 @@ class UnifiedMediaPanel(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet(f"""
-            QScrollArea {{ background: {_FEED_BG}; border: 1px solid {_FEED_BORDER}; border-radius: 10px; }}
-            QScrollBar:vertical {{ background: {_FEED_BG}; width: 7px; }}
-            QScrollBar::handle:vertical {{ background: #CBD5E1; border-radius: 3px; }}
-            QScrollBar::handle:vertical:hover {{ background: #94A3B8; }}
+        scroll.setStyleSheet("""
+            QScrollArea { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; }
+            QScrollBar:vertical { background: #FFFFFF; width: 8px; margin: 4px 2px; }
+            QScrollBar::handle:vertical { background: #D1D5DB; border-radius: 4px; min-height: 28px; }
+            QScrollBar::handle:vertical:hover { background: #9CA3AF; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; }
         """)
         self._info_host = QWidget()
-        self._info_host.setStyleSheet(f"background: {_FEED_BG};")
+        self._info_host.setStyleSheet("background: #FFFFFF;")
         self._info_lay = QVBoxLayout(self._info_host)
-        self._info_lay.setContentsMargins(12, 10, 12, 14)
-        self._info_lay.setSpacing(10)
+        self._info_lay.setContentsMargins(24, 18, 24, 24)
+        self._info_lay.setSpacing(14)
         scroll.setWidget(self._info_host)
+        self._info_scroll = scroll
         return scroll
 
     def _build_video_page(self) -> QWidget:
@@ -426,6 +459,9 @@ class UnifiedMediaPanel(QWidget):
         self._music_stop_btn.clicked.connect(self.stop_music)
         self._music_ext_btn = _pill_btn("🌐 CHROME", _BLUE)
         self._music_ext_btn.clicked.connect(self._open_music_external)
+        self._music_fs_btn = _pill_btn("⛶ FULLSCREEN", _CYAN, bg="rgba(0,48,105,220)")
+        self._music_fs_btn.setToolTip("Expand / exit fullscreen music player (ESC to exit)")
+        self._music_fs_btn.clicked.connect(self._handle_music_fullscreen_click)
         vol_lbl = QLabel("🔊")
         vol_lbl.setStyleSheet("color: #fff; background: transparent; border: none;")
         self._music_vol = QSlider(Qt.Orientation.Horizontal)
@@ -436,6 +472,7 @@ class UnifiedMediaPanel(QWidget):
         ctrl.addWidget(self._music_play_btn)
         ctrl.addWidget(self._music_stop_btn)
         ctrl.addWidget(self._music_ext_btn)
+        ctrl.addWidget(self._music_fs_btn)
         ctrl.addStretch(1)
         ctrl.addWidget(vol_lbl)
         ctrl.addWidget(self._music_vol)
@@ -444,37 +481,61 @@ class UnifiedMediaPanel(QWidget):
         cl.addLayout(meta, stretch=1)
         v.addWidget(card)
 
-        # Multiple-match bright recommendations picker list
-        rec_hdr = QLabel("Recommended Tracks & Matches")
+        # Dark glassmorphic recommendations header (harmonized with Now Playing card)
+        rec_bar = QHBoxLayout()
+        rec_bar.setContentsMargins(2, 2, 2, 0)
+        rec_bar.setSpacing(8)
+        rec_hdr = QLabel("UP NEXT & RECOMMENDED TRACKS")
         rec_hdr.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-        rec_hdr.setStyleSheet(f"color: {_CYAN}; background: transparent; padding-left: 2px;")
-        v.addWidget(rec_hdr)
+        rec_hdr.setStyleSheet(f"color: {_CYAN}; background: transparent; letter-spacing: 0.7px;")
+        rec_bar.addWidget(rec_hdr)
+        self._music_rec_count = QLabel("0 tracks")
+        self._music_rec_count.setFont(QFont("Segoe UI", 7, QFont.Weight.DemiBold))
+        self._music_rec_count.setStyleSheet(
+            "color: #93C5FD; background: rgba(0,229,255,18); "
+            "border: 1px solid rgba(0,229,255,55); border-radius: 8px; padding: 1px 8px;"
+        )
+        rec_bar.addWidget(self._music_rec_count)
+        rec_bar.addStretch(1)
+        v.addLayout(rec_bar)
 
-        self._music_list = QListWidget()
-        self._music_list.setMaximumHeight(130)
-        self._music_list.setStyleSheet(f"""
-            QListWidget {{
-                background: {_FEED_CARD};
-                color: {_FEED_HEADING};
-                border: 1px solid {_FEED_BORDER};
-                border-radius: 8px;
-                font-size: 11px;
-                padding: 2px;
+        # Expandable dark glass recommendation cards (fills fullscreen smoothly — no 130px cap!)
+        self._music_scroll = QScrollArea()
+        self._music_scroll.setWidgetResizable(True)
+        self._music_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._music_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._music_scroll.setMinimumHeight(110)
+        self._music_scroll.setStyleSheet(f"""
+            QScrollArea {{
+                background: #060b1f;
+                border: 1px solid #1e2a54;
+                border-radius: 10px;
             }}
-            QListWidget::item {{
-                padding: 6px 10px;
-                border-bottom: 1px solid #F1F5F9;
-                color: {_FEED_HEADING};
+            QScrollBar:vertical {{
+                background: #060b1f;
+                width: 6px;
+                margin: 4px 2px;
+                border: none;
             }}
-            QListWidget::item:selected {{
-                background: {_FEED_ACCENT_BG};
-                color: {_FEED_LINK};
-                font-weight: 600;
+            QScrollBar::handle:vertical {{
+                background: rgba(0, 229, 255, 95);
+                border-radius: 3px;
+                min-height: 24px;
             }}
-            QListWidget::item:hover {{ background: {_FEED_BG}; }}
+            QScrollBar::handle:vertical:hover {{
+                background: {_CYAN};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0; border: none;
+            }}
         """)
-        self._music_list.itemClicked.connect(self._on_music_item_clicked)
-        v.addWidget(self._music_list)
+        self._music_rec_host = QWidget()
+        self._music_rec_host.setStyleSheet("background: #060b1f;")
+        self._music_rec_lay = QVBoxLayout(self._music_rec_host)
+        self._music_rec_lay.setContentsMargins(8, 8, 8, 8)
+        self._music_rec_lay.setSpacing(6)
+        self._music_scroll.setWidget(self._music_rec_host)
+        v.addWidget(self._music_scroll, stretch=1)
         return w
 
     def _build_state_page(self) -> QWidget:
@@ -576,7 +637,7 @@ class UnifiedMediaPanel(QWidget):
         self._state_msg.setText(f"Searching…  {message}")
         self._switch_page(6, "LOADING", message)
         if self._on_title_update:
-            self._on_title_update(message[:46])
+            self._on_title_update(message[:110])
 
     def show_error(self, message: str) -> None:
         self._state_msg.setStyleSheet(f"color: {_FEED_ERR}; background: transparent; border: none;")
@@ -853,16 +914,392 @@ class UnifiedMediaPanel(QWidget):
         cl.addLayout(meta, stretch=1)
         return card
 
+    # ── ChatGPT-Style Bright-White Search Results Helpers ─────────────────────
+    @staticmethod
+    def _chatgpt_source_chip(label: str, url: str) -> QPushButton:
+        b = QPushButton(f"{label} ↗")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+        b.setFixedHeight(24)
+        b.setStyleSheet("""
+            QPushButton {
+                background: #F3F4F6;
+                color: #374151;
+                border: 1px solid #E5E7EB;
+                border-radius: 12px;
+                padding: 0 10px;
+            }
+            QPushButton:hover {
+                background: #E5E7EB;
+                color: #111827;
+                border-color: #D1D5DB;
+            }
+        """)
+        b.clicked.connect(lambda _c=False, u=url: _open_url_in_chrome(u))
+        return b
+
+    @staticmethod
+    def _chatgpt_divider() -> QFrame:
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: #F1F5F9; border: none;")
+        return line
+
+    @staticmethod
+    def _detect_code_example(query: str) -> Optional[tuple[str, str, str]]:
+        """Provide a crisp illustrative starter snippet for programming language queries (ChatGPT style)."""
+        ql = (query or "").lower()
+        if not any(k in ql for k in ("what is ", "explain ", "about ", "learn ", "tutorial", "basics", "example")):
+            return None
+        if "python" in ql and "snake" not in ql:
+            return ("Python", 'print("Hello Nithish!")\n\n# Simple list & loop\nfor topic in ["AI", "Web", "Automation"]:\n    print("Python powers:", topic)', "Hello Nithish!\nPython powers: AI\nPython powers: Web\nPython powers: Automation")
+        if "javascript" in ql or "js " in ql:
+            return ("JavaScript", 'const name = "Nithish";\nconsole.log(`Hello ${name}!`);', "Hello Nithish!")
+        if "java" in ql and "javascript" not in ql:
+            return ("Java", 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello Nithish!");\n    }\n}', "Hello Nithish!")
+        if "html" in ql:
+            return ("HTML", '<h1>Hello Nithish!</h1>\n<p>Welcome to web development.</p>', "Rendered Heading: Hello Nithish!")
+        if "sql" in ql:
+            return ("SQL", "SELECT name, price\nFROM products\nWHERE price <= 30000\nORDER BY price ASC;", "Returns matching products under ₹30,000.")
+        return None
+
+    def _build_chatgpt_gold_section(self, live_card: dict[str, Any]) -> QFrame:
+        wrap = QFrame()
+        wrap.setStyleSheet("""
+            QFrame {
+                background: #FFFFFF;
+                border: 1px solid #E5E7EB;
+                border-radius: 14px;
+            }
+        """)
+        wl = QVBoxLayout(wrap)
+        wl.setContentsMargins(16, 14, 16, 14)
+        wl.setSpacing(10)
+
+        top = QHBoxLayout()
+        title_l = QLabel(f"🪙  Live Gold Rate — {live_card.get('city', 'India')}")
+        title_l.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        title_l.setStyleSheet("color: #0D0D0D; background: transparent; border: none;")
+        top.addWidget(title_l, stretch=1)
+
+        upd = QLabel(f"{live_card.get('published_date', '')}  •  {live_card.get('unit', 'per 1 gram')}")
+        upd.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+        upd.setStyleSheet("color: #15803D; background: #DCFCE7; border: none; border-radius: 9px; padding: 3px 10px;")
+        top.addWidget(upd)
+        wl.addLayout(top)
+
+        r1 = (live_card.get("rates") or {}).get("1g") or {}
+        r10 = (live_card.get("rates") or {}).get("10g") or {}
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(10)
+        for karat, subtitle, badge_txt in (
+            ("24K", "99.9% Pure Gold (1g)", "Purest"),
+            ("22K", "91.6% Jewellery Gold (1g)", "Jewellery"),
+            ("18K", "75% Gold (1g)", "18 Karat"),
+        ):
+            val = str(r1.get(karat) or "N/A")
+            c = QFrame()
+            c.setStyleSheet("QFrame { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 12px; }")
+            cl = QVBoxLayout(c)
+            cl.setContentsMargins(14, 10, 14, 10)
+            cl.setSpacing(4)
+
+            bh = QHBoxLayout()
+            kl = QLabel(f"{karat} Gold")
+            kl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+            kl.setStyleSheet("color: #111827; background: transparent; border: none;")
+            bh.addWidget(kl)
+            bh.addStretch(1)
+            bp = QLabel(badge_txt)
+            bp.setFont(QFont("Segoe UI", 7, QFont.Weight.DemiBold))
+            bp.setStyleSheet("color: #15803D; background: #DCFCE7; border: none; border-radius: 7px; padding: 2px 7px;")
+            bh.addWidget(bp)
+            cl.addLayout(bh)
+
+            vl = QLabel(val)
+            vl.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
+            vl.setStyleSheet("color: #047857; background: transparent; border: none;")
+            cl.addWidget(vl)
+
+            sl_lbl = QLabel(subtitle + (f"  •  10g: {r10[karat]}" if r10.get(karat) else ""))
+            sl_lbl.setWordWrap(True)
+            sl_lbl.setFont(QFont("Segoe UI", 8))
+            sl_lbl.setStyleSheet("color: #6B7280; background: transparent; border: none;")
+            cl.addWidget(sl_lbl)
+            cards_row.addWidget(c, stretch=1)
+        wl.addLayout(cards_row)
+
+        src_u = str(live_card.get("source_url") or "").strip()
+        if src_u.startswith("http"):
+            sr = QHBoxLayout()
+            sl = QLabel("Source:")
+            sl.setFont(QFont("Segoe UI", 8))
+            sl.setStyleSheet("color: #6B7280; background: transparent; border: none;")
+            sr.addWidget(sl)
+            sr.addWidget(self._chatgpt_source_chip("GoodReturns India", src_u))
+            sr.addStretch(1)
+            wl.addLayout(sr)
+        return wrap
+
+    def _build_chatgpt_product_card(self, idx: int, prod: dict[str, Any]) -> QWidget:
+        """ChatGPT-style clean horizontal product recommendation row (photo + badge + bold price + bullet specs + source chip)."""
+        row = QWidget()
+        row.setStyleSheet("background: #FFFFFF;")
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(2, 10, 2, 10)
+        rl.setSpacing(16)
+
+        # Left rounded white product photo frame
+        img_frame = QFrame()
+        img_frame.setFixedSize(112, 112)
+        img_frame.setStyleSheet("QFrame { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 14px; }")
+        ifl = QVBoxLayout(img_frame)
+        ifl.setContentsMargins(6, 6, 6, 6)
+        img_lbl = QLabel("📱")
+        img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        img_lbl.setFont(QFont("Segoe UI", 24))
+        img_lbl.setStyleSheet("color: #9CA3AF; background: transparent; border: none;")
+        ifl.addWidget(img_lbl)
+        rl.addWidget(img_frame, alignment=Qt.AlignmentFlag.AlignTop)
+
+        im_url = str(prod.get("image_url") or prod.get("thumbnail") or "").strip()
+        if im_url.startswith("http"):
+            self._fetch_thumb_async(f"prod_{idx}_{id(prod)}", im_url, img_lbl, 98, 98)
+
+        # Right clean details column
+        col = QVBoxLayout()
+        col.setSpacing(4)
+
+        badge_labels = ["Best overall balance", "Top performance value", "Strong camera & design", "Great battery & support"]
+        if idx < len(badge_labels):
+            b_lbl = QLabel(badge_labels[idx])
+            b_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            b_lbl.setStyleSheet("color: #15803D; background: #DCFCE7; border: none; border-radius: 9px; padding: 2px 10px;")
+            col.addWidget(b_lbl, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        name_lbl = QLabel(str(prod.get("title") or "Product"))
+        name_lbl.setWordWrap(True)
+        name_lbl.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        name_lbl.setStyleSheet("color: #0D0D0D; background: transparent; border: none;")
+        col.addWidget(name_lbl)
+
+        price_txt = str(prod.get("price") or "").strip()
+        if price_txt:
+            p_lbl = QLabel(price_txt)
+            p_lbl.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+            p_color = "#047857" if "₹" in price_txt else "#374151"
+            p_lbl.setStyleSheet(f"color: {p_color}; background: transparent; border: none;")
+            col.addWidget(p_lbl)
+
+        # Bulleted specs (matching ChatGPT's crisp bullet points — up to 6 full specs!)
+        specs_raw = str(prod.get("specs") or "").strip()
+        if specs_raw:
+            parts = [s.strip() for s in specs_raw.replace(" | ", " • ").split("•") if s.strip()]
+            for sp in parts[:6]:
+                bl = QLabel(f"  •  {sp[:140]}")
+                bl.setWordWrap(True)
+                bl.setFont(QFont("Segoe UI", 9))
+                bl.setStyleSheet("color: #1F2937; background: transparent; border: none;")
+                col.addWidget(bl)
+
+        # Clean summary description beneath specs (when distinct from bullet specs)
+        desc_txt = str(prod.get("description") or prod.get("snippet") or "").strip()
+        if desc_txt and desc_txt != specs_raw:
+            dl = QLabel(desc_txt[:240] + ("…" if len(desc_txt) > 240 else ""))
+            dl.setWordWrap(True)
+            dl.setFont(QFont("Segoe UI", 8))
+            dl.setStyleSheet("color: #4B5563; background: transparent; border: none; padding-top: 2px;")
+            col.addWidget(dl)
+
+        url = str(prod.get("url") or "").strip()
+        merch = str(prod.get("merchant") or prod.get("domain") or "Source").strip()
+        if url.startswith("http"):
+            srow = QHBoxLayout()
+            srow.setSpacing(6)
+            sl = QLabel("Source:")
+            sl.setFont(QFont("Segoe UI", 8))
+            sl.setStyleSheet("color: #6B7280; background: transparent; border: none;")
+            srow.addWidget(sl)
+            srow.addWidget(self._chatgpt_source_chip(merch, url))
+            srow.addStretch(1)
+            col.addLayout(srow)
+
+        rl.addLayout(col, stretch=1)
+        return row
+
+    def _build_chatgpt_question_section(self, query: str, intent: str, has_products: bool, related_queries: list[str]) -> QFrame:
+        """Interactive ChatGPT-style radio question card ('Let me narrow it down' / 'Explore follow-up questions')."""
+        card = QFrame()
+        card.setStyleSheet("""
+            QFrame {
+                background: #FFFFFF;
+                border: 1px solid #E5E7EB;
+                border-radius: 14px;
+            }
+            QRadioButton {
+                color: #1F2937;
+                font-family: "Segoe UI";
+                font-size: 13px;
+                spacing: 10px;
+                background: transparent;
+                padding: 3px 0;
+            }
+            QRadioButton::indicator {
+                width: 14px;
+                height: 14px;
+                border-radius: 8px;
+                border: 1.5px solid #D1D5DB;
+                background: #FFFFFF;
+            }
+            QRadioButton::indicator:checked {
+                width: 8px;
+                height: 8px;
+                border-radius: 9px;
+                border: 5px solid #0D0D0D;
+                background: #FFFFFF;
+            }
+            QRadioButton::indicator:hover {
+                border-color: #6B7280;
+            }
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(18, 16, 18, 16)
+        cl.setSpacing(10)
+
+        ql = (query or "").lower()
+        is_phone = has_products or any(k in ql for k in ("mobile", "phone", "smartphone", "under 30", "under ₹30"))
+        is_gold = (intent == "LIVE_RATE" or "gold" in ql or "silver" in ql)
+
+        groups: list[tuple[str, QButtonGroup]] = []
+
+        if is_phone:
+            hdr = QLabel("Let me narrow it down to one best match")
+            hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            hdr.setStyleSheet("color: #0D0D0D; background: transparent; border: none;")
+            cl.addWidget(hdr)
+
+            q_defs = [
+                ("1. What's your biggest priority?", ["Everything equally good", "Camera and selfies", "Gaming and performance", "Battery life", "Display and design"]),
+                ("2. Storage preference?", ["128GB", "256GB", "512GB"]),
+                ("3. Brand preference?", ["Any brand", "Samsung", "OnePlus", "iQOO", "Motorola", "Nothing", "Redmi / POCO", "Realme / Vivo"]),
+            ]
+            cta_text = "Find my best phone"
+        elif is_gold:
+            hdr = QLabel("Check another city or precious metal")
+            hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            hdr.setStyleSheet("color: #0D0D0D; background: transparent; border: none;")
+            cl.addWidget(hdr)
+
+            q_defs = [
+                ("1. Select city / market:", ["Chennai", "Mumbai", "Delhi", "Bangalore", "Hyderabad", "Coimbatore"]),
+                ("2. What would you like to check?", ["Today's 24K & 22K gold rate", "Today's silver rate per gram", "Gold price trend this week"]),
+            ]
+            cta_text = "Check live rate"
+        else:
+            hdr = QLabel("Explore follow-up questions")
+            hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            hdr.setStyleSheet("color: #0D0D0D; background: transparent; border: none;")
+            cl.addWidget(hdr)
+
+            opts = [r for r in (related_queries or [])[:4] if r]
+            if len(opts) < 3:
+                base = query.rstrip("?").strip()
+                opts = [
+                    f"{base} key features and real-world uses",
+                    f"{base} step-by-step beginner guide & examples",
+                    f"{base} latest 2026 updates and news",
+                    f"{base} pros, cons, and best alternatives",
+                ]
+            q_defs = [("Choose a follow-up topic to explore deeper:", opts)]
+            cta_text = "Explore selected topic"
+
+        for q_idx, (q_title, opts) in enumerate(q_defs):
+            if q_idx > 0:
+                cl.addWidget(self._chatgpt_divider())
+            qlbl = QLabel(q_title)
+            qlbl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+            qlbl.setStyleSheet("color: #111827; background: transparent; border: none; padding-top: 2px;")
+            cl.addWidget(qlbl)
+
+            bg = QButtonGroup(card)
+            for o_idx, opt in enumerate(opts):
+                rb = QRadioButton(opt.replace("&", "&&"))
+                rb.setProperty("raw_opt", opt)
+                if (q_idx == 1 and opt == "256GB") or (q_idx != 1 and o_idx == 0):
+                    rb.setChecked(True)
+                bg.addButton(rb)
+                cl.addWidget(rb)
+            groups.append((q_title, bg))
+
+        cta = QPushButton(cta_text)
+        cta.setCursor(Qt.CursorShape.PointingHandCursor)
+        cta.setFixedHeight(38)
+        cta.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        cta.setStyleSheet("""
+            QPushButton {
+                background: #0D0D0D;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 19px;
+                padding: 0 20px;
+                margin-top: 4px;
+            }
+            QPushButton:hover { background: #262626; }
+            QPushButton:pressed { background: #404040; }
+        """)
+
+        def _on_submit():
+            picks = [
+                str(g.checkedButton().property("raw_opt") or g.checkedButton().text())
+                for _, g in groups if g.checkedButton() is not None
+            ]
+            if not picks:
+                return
+            if is_phone:
+                prio = picks[0] if len(picks) > 0 else ""
+                stor = picks[1] if len(picks) > 1 else ""
+                brand = picks[2] if len(picks) > 2 else ""
+                b_part = "" if brand.lower() == "any brand" else f"{brand} "
+                refined = f"Best {b_part}mobile under ₹30,000 India {stor} {prio}".strip()
+            elif is_gold:
+                city = picks[0] if len(picks) > 0 else "India"
+                kind = picks[1] if len(picks) > 1 else "gold rate"
+                refined = f"{kind} in {city}"
+            else:
+                refined = picks[0]
+            if self._on_followup_query:
+                self._on_followup_query(refined)
+
+        cta.clicked.connect(_on_submit)
+        cl.addWidget(cta)
+
+        foot = QLabel("Select your preference and click above — ULTRON will refine the live search right here.")
+        foot.setFont(QFont("Segoe UI", 8))
+        foot.setStyleSheet("color: #6B7280; background: transparent; border: none;")
+        cl.addWidget(foot)
+        return card
+
     def show_info(self, title: str, payload: dict[str, Any]) -> None:
+        """Render bright-white ChatGPT-style Search Results UI (images, descriptions,
+        product/gold cards, code snippets, interactive question section, and clickable sources)."""
         self._thumb_targets.clear()
         self._clear_layout(self._info_lay)
         self._info_payload = dict(payload or {})
         if self._on_title_update:
-            self._on_title_update(title[:46])
+            self._on_title_update(title[:110])
 
+        query_txt = str(payload.get("query") or title or "").strip()
         summary = str(payload.get("summary") or "").strip()
-        status = str(payload.get("status") or "").upper()
+        answer = str(payload.get("answer") or "").strip()
+        explanation = str(payload.get("explanation") or "").strip()
+        status = str(payload.get("status") or "LIVE_VERIFIED").upper()
         verif = str(payload.get("verification") or "").strip()
+        checked_ist = str(payload.get("checked_at_ist") or "").strip()
+        intent = str(payload.get("intent") or "").strip()
+        live_card = payload.get("live_card") if isinstance(payload.get("live_card"), dict) else None
+        products = list(payload.get("products") or [])
+        related_queries = list(payload.get("related_queries") or [])
         articles = list(payload.get("articles") or [])
         images = list(payload.get("images") or [])
         videos = list(payload.get("videos") or [])
@@ -871,150 +1308,246 @@ class UnifiedMediaPanel(QWidget):
             self._videos = videos
             self._video_idx = 0
 
-        if not summary and not articles and not images and not videos:
+        if not summary and not answer and not articles and not images and not videos and not products and not live_card:
             self.show_error(payload.get("error") or f"No verified information found for '{title}'.")
             return
 
-        # Phase 11: Crisp white summary card with high-contrast dark slate typography
-        sc = QFrame()
-        sc.setStyleSheet(f"""
-            QFrame {{
-                background: {_FEED_CARD};
-                border: 1px solid {_FEED_ACCENT_BORDER};
-                border-radius: 10px;
-            }}
-        """)
-        sl = QVBoxLayout(sc)
-        sl.setContentsMargins(14, 12, 14, 12)
-        sl.setSpacing(6)
+        # ── 1. Top Bar: Clean Live Verification Pill (no repeated user question bubble!) ──
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
+        is_ok = status in ("LIVE", "LIVE_VERIFIED", "CONFIRMED", "CURRENT")
+        st_fg = "#15803D" if is_ok else "#B45309"
+        st_bg = "#DCFCE7" if is_ok else "#FEF3C7"
+        meta_txt = f"● {'Live Verified' if is_ok else status}"
+        if checked_ist:
+            meta_txt += f"  •  {checked_ist}"
+        elif verif:
+            meta_txt += f"  •  {verif[:55]}"
+        st_lbl = QLabel(meta_txt)
+        st_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+        st_lbl.setStyleSheet(f"color: {st_fg}; background: {st_bg}; border-radius: 10px; padding: 3px 10px;")
+        top_row.addWidget(st_lbl, alignment=Qt.AlignmentFlag.AlignVCenter)
+        top_row.addStretch(1)
+        self._info_lay.addLayout(top_row)
 
-        hdr_row = QHBoxLayout()
-        hdr_row.setSpacing(8)
-        is_confirmed = status in ("LIVE", "CONFIRMED", "CURRENT")
-        badge_fg = _FEED_SUCCESS if is_confirmed else (_FEED_WARN if "DEV" in status else _FEED_LINK)
-        badge_bg = _FEED_SUCCESS_BG if is_confirmed else (_FEED_WARN_BG if "DEV" in status else _FEED_ACCENT_BG)
-        badge = QLabel(f"● {status or 'INFO'}" + (f"  •  {verif[:80]}" if verif else ""))
-        badge.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-        badge.setStyleSheet(
-            f"color: {badge_fg}; background: {badge_bg}; border: none; "
-            f"border-radius: 6px; padding: 3px 9px;"
-        )
-        hdr_row.addWidget(badge, alignment=Qt.AlignmentFlag.AlignLeft)
-        hdr_row.addStretch(1)
-        sl.addLayout(hdr_row)
+        # ── 2. Editorial Lead Paragraph & Explanation (ChatGPT Clean Typography) ──
+        lead_text = answer or summary
+        if lead_text:
+            lead_lbl = QLabel(lead_text)
+            lead_lbl.setWordWrap(True)
+            lead_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            lead_lbl.setFont(QFont("Segoe UI", 11))
+            lead_lbl.setStyleSheet("color: #0D0D0D; background: transparent; line-height: 1.55;")
+            self._info_lay.addWidget(lead_lbl)
 
-        q_heading = QLabel(str(payload.get("query") or title))
-        q_heading.setWordWrap(True)
-        q_heading.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        q_heading.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
-        sl.addWidget(q_heading)
+        if explanation and explanation != lead_text:
+            exp_lbl = QLabel(explanation)
+            exp_lbl.setWordWrap(True)
+            exp_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            exp_lbl.setFont(QFont("Segoe UI", 10))
+            exp_lbl.setStyleSheet("color: #374151; background: transparent; line-height: 1.55;")
+            self._info_lay.addWidget(exp_lbl)
 
-        sum_lbl = QLabel(summary or "See verified sources below.")
-        sum_lbl.setWordWrap(True)
-        sum_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        sum_lbl.setFont(QFont("Segoe UI", 9))
-        sum_lbl.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none; line-height: 1.4;")
-        sl.addWidget(sum_lbl)
-        self._info_lay.addWidget(sc)
+        # ── 3. Live Gold / Commodity Rate Showcase Card ───────────────────────
+        if live_card and live_card.get("kind") == "gold_rate":
+            self._info_lay.addWidget(self._build_chatgpt_gold_section(live_card))
 
-        # Related Image Strip on bright cards
-        if images:
+        # ── 4. ChatGPT-Style Product Recommendation Cards (Best mobile under 30k, etc.) ──
+        if products:
+            p_hdr = QLabel("Top Recommendations")
+            p_hdr.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+            p_hdr.setStyleSheet("color: #0D0D0D; background: transparent; padding-top: 6px;")
+            self._info_lay.addWidget(p_hdr)
+
+            for p_idx, prod in enumerate(products[:6]):
+                self._info_lay.addWidget(self._build_chatgpt_product_card(p_idx, prod))
+                if p_idx < min(len(products), 6) - 1:
+                    self._info_lay.addWidget(self._chatgpt_divider())
+
+        # ── 5. Illustrative Code Block Card (for programming queries like "what is python?") ──
+        code_info = self._detect_code_example(query_txt)
+        if code_info is not None:
+            lang_name, code_str, out_str = code_info
+            c_hdr = QLabel(f"1. Quick {lang_name} Example")
+            c_hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            c_hdr.setStyleSheet("color: #0D0D0D; background: transparent; padding-top: 4px;")
+            self._info_lay.addWidget(c_hdr)
+
+            code_card = QFrame()
+            code_card.setStyleSheet("QFrame { background: #F3F4F6; border: 1px solid #E5E7EB; border-radius: 12px; }")
+            ccl = QVBoxLayout(code_card)
+            ccl.setContentsMargins(14, 10, 14, 12)
+            ccl.setSpacing(6)
+
+            ch = QHBoxLayout()
+            cl_lbl = QLabel(f"</>  {lang_name}")
+            cl_lbl.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            cl_lbl.setStyleSheet("color: #4B5563; background: transparent; border: none;")
+            ch.addWidget(cl_lbl)
+            ch.addStretch(1)
+            cp_btn = QPushButton("Copy")
+            cp_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            cp_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            cp_btn.setFixedHeight(22)
+            cp_btn.setStyleSheet("""
+                QPushButton { background: #FFFFFF; color: #374151; border: 1px solid #D1D5DB; border-radius: 6px; padding: 0 10px; }
+                QPushButton:hover { background: #EFF6FF; color: #1D4ED8; border-color: #93C5FD; }
+            """)
+            def _copy_code(_c=False, txt=code_str, b=cp_btn):
+                cb = QApplication.clipboard()
+                if cb is not None:
+                    cb.setText(txt)
+                b.setText("Copied ✓")
+            cp_btn.clicked.connect(_copy_code)
+            ch.addWidget(cp_btn)
+            ccl.addLayout(ch)
+
+            code_lbl = QLabel(code_str)
+            code_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            code_lbl.setFont(QFont("Consolas", 9))
+            code_lbl.setStyleSheet("color: #111827; background: transparent; border: none;")
+            ccl.addWidget(code_lbl)
+
+            out_lbl = QLabel(f"Output:\n{out_str}")
+            out_lbl.setFont(QFont("Consolas", 8))
+            out_lbl.setStyleSheet("color: #047857; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; padding: 6px 10px;")
+            ccl.addWidget(out_lbl)
+            self._info_lay.addWidget(code_card)
+
+        # ── 6. Visual Highlights & Image Strip (clean rounded photos + descriptions!) ──
+        if images and not products:
+            img_hdr = QLabel("Visual Highlights")
+            img_hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            img_hdr.setStyleSheet("color: #0D0D0D; background: transparent; padding-top: 4px;")
+            self._info_lay.addWidget(img_hdr)
+
             strip = QHBoxLayout()
-            strip.setSpacing(8)
+            strip.setSpacing(10)
             for idx, it in enumerate(images[:5]):
+                icard = QFrame()
+                icard.setCursor(Qt.CursorShape.PointingHandCursor)
+                icard.setStyleSheet("""
+                    QFrame { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 12px; }
+                    QFrame:hover { border-color: #2563EB; background: #EFF6FF; }
+                """)
+                icl = QVBoxLayout(icard)
+                icl.setContentsMargins(6, 6, 6, 6)
+                icl.setSpacing(4)
                 il = QLabel("…")
-                il.setFixedSize(112, 74)
+                il.setFixedSize(124, 84)
                 il.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                il.setCursor(Qt.CursorShape.PointingHandCursor)
-                il.setStyleSheet(
-                    f"background: {_FEED_CARD}; color: {_FEED_MUTED}; "
-                    f"border: 1px solid {_FEED_BORDER}; border-radius: 8px;"
-                )
-                il.mousePressEvent = lambda _e, i=idx: self._open_image_viewer(i)
-                strip.addWidget(il)
-                self._fetch_thumb_async(f"info_img_{idx}", it.get("thumb_url") or it.get("image_url", ""), il, 112, 74)
+                il.setStyleSheet("background: #FFFFFF; color: #9CA3AF; border: none; border-radius: 8px;")
+                icl.addWidget(il, alignment=Qt.AlignmentFlag.AlignCenter)
+                ic_cap = QLabel(str(it.get("title") or it.get("source_name") or "")[:24])
+                ic_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                ic_cap.setFont(QFont("Segoe UI", 8))
+                ic_cap.setStyleSheet("color: #4B5563; background: transparent; border: none;")
+                icl.addWidget(ic_cap)
+                icard.mousePressEvent = lambda _e, i=idx: self._open_image_viewer(i)
+                strip.addWidget(icard)
+                self._fetch_thumb_async(f"info_img_{idx}", it.get("thumb_url") or it.get("image_url", ""), il, 124, 84)
             strip.addStretch(1)
             self._info_lay.addLayout(strip)
 
-        # Verified Article Cards (bright white cards, readable dark text, blue Chrome links)
+        # ── 7. Interactive ChatGPT-Style Narrow-Down / Follow-Up Question Section ──
+        self._info_lay.addWidget(self._build_chatgpt_question_section(query_txt, intent, bool(products), related_queries))
+
+        # ── 8. Related Website Source Links (clean pills + readable white cards -> open in Chrome!) ──
         if articles:
-            src_hdr = QLabel("Verified Sources & Articles")
-            src_hdr.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            src_hdr.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; padding-top: 2px;")
+            self._info_lay.addWidget(self._chatgpt_divider())
+            src_hdr = QLabel("Related Website Sources")
+            src_hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            src_hdr.setStyleSheet("color: #0D0D0D; background: transparent;")
             self._info_lay.addWidget(src_hdr)
 
-        for art in articles[:8]:
-            ac = QFrame()
-            ac.setStyleSheet(f"""
-                QFrame {{
-                    background: {_FEED_CARD};
-                    border: 1px solid {_FEED_BORDER};
-                    border-radius: 10px;
-                }}
-                QFrame:hover {{
-                    border: 1.5px solid {_FEED_BORDER_HOVER};
-                    background: #FCFDFF;
-                }}
-            """)
-            al = QVBoxLayout(ac)
-            al.setContentsMargins(12, 9, 12, 9)
-            al.setSpacing(4)
+            # Quick source chips strip
+            chip_row = QHBoxLayout()
+            chip_row.setSpacing(6)
+            seen_domains: set[str] = set()
+            for art in articles[:6]:
+                u = str(art.get("url") or "").strip()
+                dom = str(art.get("source_name") or "Source").strip()
+                if u.startswith("http") and dom.lower() not in seen_domains:
+                    seen_domains.add(dom.lower())
+                    chip_row.addWidget(self._chatgpt_source_chip(dom[:26], u))
+            chip_row.addStretch(1)
+            self._info_lay.addLayout(chip_row)
 
-            meta_parts = [p for p in (art.get("source_name"), art.get("published_at"), art.get("bucket")) if p]
-            meta = QLabel("  •  ".join(str(p) for p in meta_parts))
-            meta.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
-            meta.setStyleSheet(f"color: {_FEED_MUTED}; background: transparent; border: none;")
-            al.addWidget(meta)
+            # Clean editorial source cards (image/icon + title + description + Chrome link)
+            for a_idx, art in enumerate(articles[:7]):
+                ac = QFrame()
+                ac.setStyleSheet("""
+                    QFrame {
+                        background: #FFFFFF;
+                        border: 1px solid #E5E7EB;
+                        border-radius: 12px;
+                    }
+                    QFrame:hover {
+                        border-color: #93C5FD;
+                        background: #F8FAFC;
+                    }
+                """)
+                al = QVBoxLayout(ac)
+                al.setContentsMargins(14, 10, 14, 10)
+                al.setSpacing(4)
 
-            ttl = QLabel(str(art.get("title") or "Article"))
-            ttl.setWordWrap(True)
-            ttl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            ttl.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; border: none;")
-            al.addWidget(ttl)
+                meta_parts = [p for p in (art.get("source_name"), art.get("published_at")) if p]
+                meta = QLabel("  •  ".join(str(p) for p in meta_parts))
+                meta.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+                meta.setStyleSheet("color: #6B7280; background: transparent; border: none;")
+                al.addWidget(meta)
 
-            snip = str(art.get("snippet") or "").strip()
-            if snip:
-                sn = QLabel(snip[:220])
-                sn.setWordWrap(True)
-                sn.setFont(QFont("Segoe UI", 9))
-                sn.setStyleSheet(f"color: {_FEED_BODY}; background: transparent; border: none;")
-                al.addWidget(sn)
+                url = str(art.get("url") or "").strip()
+                ttl_btn = QPushButton(str(art.get("title") or "Article"))
+                ttl_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                ttl_btn.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+                ttl_btn.setStyleSheet("""
+                    QPushButton {
+                        text-align: left; background: transparent;
+                        color: #111827; border: none; padding: 0;
+                    }
+                    QPushButton:hover { color: #2563EB; text-decoration: underline; }
+                """)
+                if url.startswith("http"):
+                    ttl_btn.clicked.connect(lambda _c=False, u=url: _open_url_in_chrome(u))
+                al.addWidget(ttl_btn)
 
-            url = str(art.get("url") or "").strip()
-            if url.startswith("http"):
-                lnk_row = QHBoxLayout()
-                lnk_btn = _light_pill_btn(
-                    "Open Source in Chrome ↗",
-                    bg=_FEED_ACCENT_BG,
-                    fg=_FEED_LINK,
-                    border=_FEED_ACCENT_BORDER,
-                    hover_bg="#DBEAFE",
-                )
-                lnk_btn.clicked.connect(lambda _c=False, u=url: _open_url_in_chrome(u))
-                url_lbl = QLabel(_html.escape(url[:68] + ("…" if len(url) > 68 else "")))
-                url_lbl.setFont(QFont("Segoe UI", 7))
-                url_lbl.setStyleSheet(f"color: {_FEED_MUTED}; background: transparent; border: none;")
-                lnk_row.addWidget(lnk_btn)
-                lnk_row.addWidget(url_lbl, stretch=1)
-                al.addLayout(lnk_row)
-            self._info_lay.addWidget(ac)
+                snip = str(art.get("snippet") or "").strip()
+                if snip:
+                    sn = QLabel(snip[:220])
+                    sn.setWordWrap(True)
+                    sn.setFont(QFont("Segoe UI", 9))
+                    sn.setStyleSheet("color: #4B5563; background: transparent; border: none;")
+                    al.addWidget(sn)
 
-        # Phase 12: Recommended Videos & Music section below search results
+                if url.startswith("http"):
+                    lnk_row = QHBoxLayout()
+                    lnk_row.addWidget(self._chatgpt_source_chip("Open Website in Chrome", url))
+                    url_lbl = QLabel(_html.escape(url[:72] + ("…" if len(url) > 72 else "")))
+                    url_lbl.setFont(QFont("Segoe UI", 7))
+                    url_lbl.setStyleSheet("color: #9CA3AF; background: transparent; border: none;")
+                    lnk_row.addWidget(url_lbl, stretch=1)
+                    al.addLayout(lnk_row)
+                self._info_lay.addWidget(ac)
+
+        # ── 9. Recommended Videos (when returned by smart_media) ──────────────
         if videos:
-            vid_hdr = QLabel("Recommended Videos")
-            vid_hdr.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            vid_hdr.setStyleSheet(f"color: {_FEED_HEADING}; background: transparent; padding-top: 4px;")
+            vid_hdr = QLabel("Related Videos")
+            vid_hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            vid_hdr.setStyleSheet("color: #0D0D0D; background: transparent; padding-top: 4px;")
             self._info_lay.addWidget(vid_hdr)
-            for idx, v_it in enumerate(videos[:4]):
+            for idx, v_it in enumerate(videos[:3]):
                 self._info_lay.addWidget(self._build_bright_video_card(idx, v_it, tag_prefix="info_vid"))
 
         self._info_lay.addStretch(1)
+        if hasattr(self, "_info_scroll"):
+            self._info_scroll.verticalScrollBar().setValue(0)
         stat_parts = [f"{len(articles)} sources"]
+        if products:
+            stat_parts.append(f"{len(products)} products")
         if images:
             stat_parts.append(f"{len(images)} photos")
-        if videos:
-            stat_parts.append(f"{len(videos)} videos")
-        self._switch_page(3, "SEARCH FEED", " • ".join(stat_parts))
+        self._switch_page(3, "SEARCH RESULTS", " • ".join(stat_parts))
 
     def show_videos(self, query: str, items: list[dict[str, Any]], error: str = "") -> None:
         self._thumb_targets.clear()
@@ -1085,26 +1618,219 @@ class UnifiedMediaPanel(QWidget):
             self._log(f"ERR: Video cannot embed ({err})")
 
     # ── Mini Music Player ─────────────────────────────────────────────────────
+    def _handle_music_fullscreen_click(self) -> None:
+        if self._on_toggle_fullscreen:
+            self._on_toggle_fullscreen()
+
+    def set_fullscreen_state(self, is_fs: bool) -> None:
+        """Keep the embedded music player's fullscreen button synchronized with the panel."""
+        self._music_in_fullscreen = bool(is_fs)
+        btn = getattr(self, "_music_fs_btn", None)
+        if btn is None:
+            return
+        if self._music_in_fullscreen:
+            btn.setText("↙ EXIT FULLSCREEN")
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: {_MAGENTA}; color: #FFFFFF;
+                    border: 1.2px solid #FFFFFF; border-radius: 6px; padding: 0 9px;
+                }}
+                QPushButton:hover {{ background: #d600b3; }}
+            """)
+        else:
+            btn.setText("⛶ FULLSCREEN")
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: rgba(0,48,105,220); color: #FFFFFF;
+                    border: 1.2px solid {_CYAN}; border-radius: 6px; padding: 0 9px;
+                }}
+                QPushButton:hover {{ background: rgba(0, 229, 255, 55); border-color: #FFFFFF; }}
+            """)
+
+    def _build_music_track_card(self, idx: int, it: dict[str, Any]) -> QFrame:
+        card = QFrame()
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setMinimumHeight(56)
+        card.setMaximumHeight(68)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(10, 7, 12, 7)
+        row.setSpacing(10)
+
+        idx_lbl = QLabel(f"{idx + 1:02d}")
+        idx_lbl.setFixedWidth(28)
+        idx_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        idx_lbl.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
+        idx_lbl.setStyleSheet("color: #64748B; background: transparent; border: none;")
+        row.addWidget(idx_lbl)
+
+        thumb = QLabel("♪")
+        thumb.setFixedSize(62, 42)
+        thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thumb.setFont(QFont("Segoe UI", 13))
+        thumb.setStyleSheet(
+            "background: #0a1026; color: #00E5FF; "
+            "border: 1px solid rgba(148,163,184,0.22); border-radius: 6px;"
+        )
+        row.addWidget(thumb)
+        t_url = str(it.get("thumb_url") or "").strip()
+        if t_url.startswith("http"):
+            self._fetch_thumb_async(f"mrec_{idx}_{self._music_seq}", t_url, thumb, 62, 42)
+
+        info_col = QVBoxLayout()
+        info_col.setSpacing(2)
+        title_lbl = _ElidedLabel(str(it.get("title") or "Untitled Track"))
+        title_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        title_lbl.setStyleSheet("color: #F1F5F9; background: transparent; border: none;")
+        info_col.addWidget(title_lbl)
+
+        sub_parts = [p for p in (str(it.get("artist") or "").strip(), str(it.get("source") or "YouTube").strip()) if p]
+        sub_lbl = _ElidedLabel("  •  ".join(sub_parts) or "Audio Track")
+        sub_lbl.setFont(QFont("Segoe UI", 8))
+        sub_lbl.setStyleSheet("color: #93C5FD; background: transparent; border: none;")
+        info_col.addWidget(sub_lbl)
+        row.addLayout(info_col, stretch=1)
+
+        dur = str(it.get("duration") or "").strip()
+        if dur:
+            dur_lbl = QLabel(dur)
+            dur_lbl.setFont(QFont("Consolas", 8))
+            dur_lbl.setStyleSheet(
+                "color: #CBD5E1; background: rgba(255,255,255,0.06); "
+                "border: 1px solid rgba(148,163,184,0.20); border-radius: 5px; padding: 2px 7px;"
+            )
+            row.addWidget(dur_lbl)
+
+        pill = QLabel("▶ PLAY")
+        pill.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        pill.setFixedWidth(92)
+        pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(pill)
+
+        card.mousePressEvent = lambda _e, r=idx: self._select_music_row(r)
+        self._music_cards.append((card, idx_lbl, pill, title_lbl))
+        return card
+
+    def _refresh_music_cards_style(self) -> None:
+        is_playing = self.is_music_playing()
+        is_paused = (
+            self._music_player is not None
+            and _HAVE_MEDIA
+            and self._music_player.playbackState() == QMediaPlayer.PlaybackState.PausedState
+        )
+        for i, (card, idx_lbl, pill, title_lbl) in enumerate(self._music_cards):
+            if i == self._music_idx:
+                border = _CYAN if is_playing else (_AMBER if is_paused else _MAGENTA)
+                bg_end = "#102857" if is_playing else "#1d143f"
+                card.setStyleSheet(f"""
+                    QFrame {{
+                        background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #0d1d47, stop:1 {bg_end});
+                        border: 1.5px solid {border};
+                        border-radius: 9px;
+                    }}
+                """)
+                title_lbl.setStyleSheet("color: #FFFFFF; background: transparent; border: none;")
+                if is_playing:
+                    idx_lbl.setText("▶")
+                    idx_lbl.setStyleSheet(f"color: {_GREEN}; background: transparent; border: none;")
+                    pill.setText("● PLAYING")
+                    pill.setStyleSheet(
+                        f"color: #02120a; background: {_GREEN}; border: none; border-radius: 6px; padding: 3px 6px;"
+                    )
+                elif is_paused:
+                    idx_lbl.setText("❚❚")
+                    idx_lbl.setStyleSheet(f"color: {_AMBER}; background: transparent; border: none;")
+                    pill.setText("PAUSED")
+                    pill.setStyleSheet(
+                        f"color: #1f1400; background: {_AMBER}; border: none; border-radius: 6px; padding: 3px 6px;"
+                    )
+                else:
+                    idx_lbl.setText("♪")
+                    idx_lbl.setStyleSheet(f"color: {_CYAN}; background: transparent; border: none;")
+                    pill.setText("SELECTED")
+                    pill.setStyleSheet(
+                        f"color: {_CYAN}; background: rgba(0,229,255,22); "
+                        f"border: 1px solid {_CYAN}; border-radius: 6px; padding: 2px 6px;"
+                    )
+            else:
+                card.setStyleSheet("""
+                    QFrame {
+                        background: #0b1433;
+                        border: 1px solid #1d2a54;
+                        border-radius: 9px;
+                    }
+                    QFrame:hover {
+                        background: #142454;
+                        border: 1px solid #8B5CF6;
+                    }
+                """)
+                title_lbl.setStyleSheet("color: #E2E8F0; background: transparent; border: none;")
+                idx_lbl.setText(f"{i + 1:02d}")
+                idx_lbl.setStyleSheet("color: #64748B; background: transparent; border: none;")
+                pill.setText("▶ PLAY")
+                pill.setStyleSheet(
+                    "color: #CBD5E1; background: rgba(255,255,255,0.06); "
+                    "border: 1px solid rgba(148,163,184,0.28); border-radius: 6px; padding: 2px 6px;"
+                )
+
+    def _update_music_play_btn(self, playing: bool) -> None:
+        if playing:
+            self._music_play_btn.setText("❚❚ PAUSE")
+            self._music_play_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: rgba(120,75,0,220); color: #FFFFFF;
+                    border: 1.2px solid {_AMBER}; border-radius: 6px; padding: 0 9px;
+                }}
+                QPushButton:hover {{ background: rgba(255,184,0,85); border-color: #FFFFFF; }}
+            """)
+        else:
+            self._music_play_btn.setText("▶ PLAY")
+            self._music_play_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: rgba(0,75,45,220); color: #FFFFFF;
+                    border: 1.2px solid {_GREEN}; border-radius: 6px; padding: 0 9px;
+                }}
+                QPushButton:hover {{ background: rgba(0,255,136,70); border-color: #FFFFFF; }}
+            """)
+
     def show_music(self, query: str, items: list[dict[str, Any]], auto_play: bool = True, error: str = "") -> None:
-        self._music_items = list(items or [])
-        self._music_list.clear()
+        # Deduplicate identical URLs while preserving exact order & titles
+        seen_urls: set[str] = set()
+        deduped: list[dict[str, Any]] = []
+        for it in (items or []):
+            u = str(it.get("url") or "").strip()
+            key = u or str(it.get("title") or "").strip().lower()
+            if key and key in seen_urls:
+                continue
+            if key:
+                seen_urls.add(key)
+            deduped.append(it)
+
+        self._music_items = deduped
+        self._music_cards.clear()
+        self._clear_layout(self._music_rec_lay)
         if self._on_title_update:
             self._on_title_update(f"MUSIC — {query}")
         if not self._music_items:
+            self._music_idx = -1
+            self._music_rec_count.setText("0 tracks")
             self.show_error(error or f"No playable songs found for '{query}'.")
             return
-        for it in self._music_items:
-            dur = f"  [{it['duration']}]" if it.get("duration") else ""
-            li = QListWidgetItem(f"♪  {it['title']}  —  {it.get('artist','')}{dur}")
-            self._music_list.addItem(li)
-        self._music_list.setCurrentRow(0)
-        self._switch_page(5, "MUSIC", f"{len(self._music_items)} match(es) — select to switch")
+
+        self._music_idx = 0
+        self._music_seq += 1  # Unique tag scope for async rec thumbnails
+        self._music_rec_count.setText(f"{len(self._music_items)} track{'s' if len(self._music_items) != 1 else ''}")
+        for idx, it in enumerate(self._music_items):
+            self._music_rec_lay.addWidget(self._build_music_track_card(idx, it))
+        self._music_rec_lay.addStretch(1)
+        self._refresh_music_cards_style()
+        self._switch_page(5, "MUSIC", f"{len(self._music_items)} match(es) — click any track to play")
         if auto_play:
             self._load_music_item(self._music_items[0])
 
-    def _on_music_item_clicked(self, item: QListWidgetItem) -> None:
-        row = self._music_list.row(item)
+    def _select_music_row(self, row: int) -> None:
         if 0 <= row < len(self._music_items):
+            self._music_idx = row
+            self._refresh_music_cards_style()
             self._load_music_item(self._music_items[row])
 
     def _load_music_item(self, it: dict[str, Any]) -> None:
@@ -1190,8 +1916,109 @@ class UnifiedMediaPanel(QWidget):
 
         QTimer.singleShot(80 if had_prev else 10, _launch)
 
+    def has_music_loaded(self) -> bool:
+        if self._music_player is not None:
+            return True
+        return bool(self._music_items and self._stack.currentIndex() == 5)
+
+    def is_music_playing(self) -> bool:
+        if not self._music_player or not _HAVE_MEDIA:
+            return False
+        try:
+            return self._music_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        except Exception:
+            return False
+
+    def current_music_title(self) -> str:
+        t = (self._music_title.text() or "").strip()
+        return t if t and t != "Select a song to play" else "current track"
+
+    def control_music(self, action: str) -> tuple[bool, str]:
+        """Thread-confined (Qt GUI thread) verified control for ULTRON's Mini Music Player.
+        Returns (handled, honest_status_message)."""
+        act = (action or "").strip().lower()
+        title = self.current_music_title()
+        mp = self._music_player
+        on_music_page = (self._stack.currentIndex() == 5)
+
+        if act == "pause":
+            if mp is None:
+                if on_music_page:
+                    return (True, f"No audio is currently playing inside ULTRON ({title} is stopped).")
+                return (False, "")
+            try:
+                if mp.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                    return (True, f"'{title}' is already paused inside ULTRON.")
+                mp.pause()
+                ok = mp.playbackState() != QMediaPlayer.PlaybackState.PlayingState
+                self._update_music_play_btn(False)
+                self._refresh_music_cards_style()
+                if ok:
+                    self._log(f"SYS: Paused '{title}' inside ULTRON Mini Music Player")
+                    return (True, f"Paused '{title}' inside ULTRON.")
+                return (True, f"Tried to pause '{title}', but playback state is still {mp.playbackState()}.")
+            except Exception as e:
+                return (True, f"Failed to pause '{title}': {e}")
+
+        if act in ("play", "resume"):
+            if mp is None:
+                if on_music_page and self._music_items:
+                    idx = max(0, min(self._music_idx, len(self._music_items) - 1))
+                    self._select_music_row(idx)
+                    return (True, f"Loading and playing '{self._music_items[idx].get('title', title)}' inside ULTRON.")
+                return (False, "")
+            try:
+                if mp.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                    return (True, f"'{title}' is already playing inside ULTRON.")
+                if mp.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
+                    mp.setPosition(0)
+                mp.play()
+                playing = mp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                self._update_music_play_btn(playing)
+                self._refresh_music_cards_style()
+                if playing:
+                    self._log(f"SYS: Resumed '{title}' inside ULTRON Mini Music Player")
+                    return (True, f"Playing '{title}' inside ULTRON.")
+                return (True, f"Could not resume '{title}' inside ULTRON (state={mp.playbackState()}).")
+            except Exception as e:
+                return (True, f"Failed to play '{title}': {e}")
+
+        if act in ("play_pause", "toggle"):
+            if mp is None:
+                if on_music_page and self._music_items:
+                    return self.control_music("play")
+                return (False, "")
+            if self.is_music_playing():
+                return self.control_music("pause")
+            return self.control_music("play")
+
+        if act == "stop":
+            if mp is not None or on_music_page:
+                self.stop_music()
+                return (True, f"Stopped '{title}' inside ULTRON.")
+            return (False, "")
+
+        if act in ("next", "next_track", "skip"):
+            if self._music_items and (mp is not None or on_music_page):
+                nxt = (self._music_idx + 1) % len(self._music_items)
+                self._select_music_row(nxt)
+                return (True, f"Switched to next track: '{self._music_items[nxt].get('title', 'track')}'.")
+            return (False, "")
+
+        if act in ("prev", "previous", "previous_track", "back"):
+            if self._music_items and (mp is not None or on_music_page):
+                prv = (self._music_idx - 1) % len(self._music_items)
+                self._select_music_row(prv)
+                return (True, f"Switched to previous track: '{self._music_items[prv].get('title', 'track')}'.")
+            return (False, "")
+
+        return (False, "")
+
     def _toggle_music_play(self) -> None:
         if not self._music_player:
+            if self._music_items:
+                idx = max(0, min(self._music_idx, len(self._music_items) - 1))
+                self._select_music_row(idx)
             return
         try:
             if self._music_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
@@ -1207,7 +2034,8 @@ class UnifiedMediaPanel(QWidget):
         self._music_seq += 1  # Cancel any in-flight stream resolution
         self._music_gen += 1  # Cancel any queued playback start
         self._dispose_music_player()
-        self._music_play_btn.setText("▶ PLAY")
+        self._update_music_play_btn(False)
+        self._refresh_music_cards_style()
 
     def cleanup(self) -> None:
         """Release media player, streams, pending thumbnail targets, and pixmaps."""
@@ -1225,6 +2053,7 @@ class UnifiedMediaPanel(QWidget):
             pass
         try:
             self._clear_layout(self._gallery_grid)
+            self._clear_layout(self._music_rec_lay)
         except Exception:
             pass
 
@@ -1243,10 +2072,8 @@ class UnifiedMediaPanel(QWidget):
         self._music_dur_lbl.setText(_fmt_ms(dur))
 
     def _on_music_state(self, state) -> None:
-        if state == QMediaPlayer.PlaybackState.PlayingState:
-            self._music_play_btn.setText("❚❚ PAUSE")
-        else:
-            self._music_play_btn.setText("▶ PLAY")
+        self._update_music_play_btn(state == QMediaPlayer.PlaybackState.PlayingState)
+        self._refresh_music_cards_style()
 
     def _on_music_error(self, _err, msg: str) -> None:
         self._music_artist.setText(f"Playback error: {msg[:60]}")

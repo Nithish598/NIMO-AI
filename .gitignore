@@ -60,3 +60,5 @@ memory/*.signal
 memory/*.bak
 memory/paint_active_task.json
 memory/paint_canvas_layers.json
+memory/browser_task_checkpoint.json
+memory/story_state.json
