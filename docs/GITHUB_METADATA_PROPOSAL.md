@@ -2,30 +2,25 @@
 
 > **Prepared for Nithish's review.** No GitHub repository settings were modified and no commits were pushed automatically.
 
-## 1. Suggested Repository Description (<= 350 chars)
+## 1. Suggested Repository Description
 ```text
-ULTRON — Intelligent multimodal AI desktop assistant for Windows 11 built with Gemini Live (Tamil/English), Vercel Agent Browser, 5 MCP servers, MediaPipe hand/face/eye tracking, and a 3D OpenGL Kawaii interface. Engineered by Nithish.
+ULTRON is a multimodal AI desktop assistant featuring real-time voice intelligence, autonomous browser automation, computer vision, Windows desktop control, persistent memory, and a 3D interactive interface.
 ```
 
 ## 2. Suggested GitHub Topics
 ```text
-ai-assistant, ai-agents, agentic-ai, autonomous-browser, gemini-live, python, pyqt6, computer-vision, mediapipe, mcp, browser-automation, desktop-automation, tamil-ai, voice-assistant, windows-automation
+artificial-intelligence, generative-ai, agentic-ai, ai-assistant, desktop-assistant, python, gemini, multimodal-ai, autonomous-agents, browser-automation, computer-vision, opencv, mediapipe, voice-assistant, model-context-protocol
 ```
 
 ## 3. Suggested Social Preview Image
-- Use `docs/assets/ultron_social_preview.png` (`1280×640`, exact GitHub 2:1 social preview dimensions featuring the unmodified original 3D Kawaii ULTRON character and Nithish branding, zero personal information) as the GitHub repository **Settings → General → Social Preview** image.
+- Upload `docs/assets/ultron_social_preview.png` (`1280×640`) in GitHub **Settings → General → Social Preview**.
 
-## 4. Non-Destructive Review Items Before Pushing Publicly
-1. Review `LICENSE_REVIEW.md` and decide on your root `LICENSE` file (noting PyQt6 GPLv3 compatibility and upstream attribution).
-2. Confirm provenance/licensing metadata for `assets/kawaii/White_Emoji_Expressive_Character_Colored.blend` and `memory/drawing_references/sheets/*.jpg`.
-3. Optionally configure a GitHub noreply email (`git config user.email "<id>+Nithish598@users.noreply.github.com"`) for future commits.
-
-## 5. Exact Non-Destructive Commands to Publish (After Your Approval)
+## 4. Exact Non-Destructive Commands to Publish (After Your Approval)
 ```powershell
 Set-Location "c:\Users\shinc\OneDrive\Desktop\network security basics\Ultron"
 git status
-git add -A
+git add README.md FEATURE_CATALOGUE.md CHANGELOG.md docs/GITHUB_METADATA_PROPOSAL.md docs/assets/ultron_github_hero.png docs/assets/ultron_character_showcase.png docs/assets/ultron_feature_banner.png docs/assets/ultron_social_preview.png
 git status
-git commit -m "Complete ULTRON repository rebranding under Nithish: source headers, Kawaii visual assets, UI About section, portfolio README, 217-feature catalogue, and third-party notices"
+git commit -m "Redesign flagship GitHub portfolio README, 150-feature catalogue (F-001 to F-150), and studio Kawaii visual assets"
 git push astra main
 ```
