@@ -434,10 +434,22 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 and (eng._active_task.extracted_data or {}).get("ambiguous_options")
                 and (params.get("goal") or params.get("query"))
             ):
-                # If Gemini Live passed the chosen product in goal/query during product_selection resume
-                cleaned_pick = _clean_shopping_query_text(str(params.get("query") or params.get("goal") or ""))
-                if cleaned_pick and len(cleaned_pick) >= 2 and cleaned_pick.lower() not in ("continue", "resume", "login done", "done"):
-                    extra["selected_product"] = cleaned_pick
+                # Support 1-based numeric picks ('1', 'option 2', 'first') AND product names during selection resume
+                _raw_pick = str(params.get("query") or params.get("goal") or "").strip()
+                _amb_list = (eng._active_task.extracted_data or {}).get("ambiguous_options") or []
+                _ord_map = {"first": 1, "1st": 1, "one": 1, "second": 2, "2nd": 2, "two": 2, "third": 3, "3rd": 3, "three": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
+                _idx_pick = _ord_map.get(_raw_pick.lower())
+                if _idx_pick is None:
+                    import re as _re_pick
+                    _m_idx = _re_pick.match(r"^(?:option\s+|number\s+|#)?(\d{1,2})$", _raw_pick, _re_pick.I)
+                    if _m_idx:
+                        _idx_pick = int(_m_idx.group(1))
+                if _idx_pick is not None and 1 <= _idx_pick <= len(_amb_list):
+                    extra["selected_product"] = str(_amb_list[_idx_pick - 1])
+                else:
+                    cleaned_pick = _clean_shopping_query_text(_raw_pick)
+                    if cleaned_pick and len(cleaned_pick) >= 2 and cleaned_pick.lower() not in ("continue", "resume", "login done", "done"):
+                        extra["selected_product"] = cleaned_pick
             if params.get("variant") and "variant" not in extra:
                 extra["variant"] = str(params["variant"])
             if params.get("quantity") and "quantity" not in extra:
@@ -821,12 +833,30 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                     user_request=str(params.get("goal") or query),
                 )
                 return _finish_json(res)
-            if (
+            import re as _re_fg
+            _is_food_pay_or_cart = bool(
                 not params.get("select_product")
                 and not params.get("url")
-                and any(k in goal_low for k in ("change delivery address", "confirm delivery address", "keep address", "address is correct", "check delivery address", "proceed to payment", "proceed to pay", "click to pay", "click pay", "continue to payment", "open payment window", "go to payment"))
-            ):
-                keep_addr = any(k in goal_low for k in ("keep address", "same address", "address is correct", "confirm", "no need to change", "proceed to payment", "proceed to pay", "click to pay", "click pay", "continue to payment", "open payment"))
+                and (
+                    _re_fg.search(r"/(?:cart|checkout)\b", str(params.get("query") or ""), _re_fg.I)
+                    or _re_fg.search(
+                        r"\b(?:change\s+delivery\s+address|confirm\s+delivery\s+address|keep\s+address|address\s+is\s+correct|"
+                        r"check\s+delivery\s+address|proceed\s+to\s+[\w\s]{0,24}?pay(?:ment)?|continue\s+to\s+[\w\s]{0,20}?pay(?:ment)?|"
+                        r"open\s+[\w\s]{0,20}?pay(?:ment)?\s+window|go\s+to\s+[\w\s]{0,20}?pay(?:ment)?|click\s+(?:to\s+)?pay|press\s+click\s+(?:to\s+)?pay)\b",
+                        goal_low,
+                        _re_fg.I,
+                    )
+                )
+            )
+            if _is_food_pay_or_cart:
+                keep_addr = bool(
+                    _re_fg.search(
+                        r"\b(?:keep\s+address|same\s+address|address\s+is\s+correct|confirm|no\s+need\s+to\s+change|"
+                        r"proceed\s+to|continue\s+to|open\s+[\w\s]{0,20}?pay|go\s+to\s+[\w\s]{0,20}?pay|click\s+(?:to\s+)?pay|cart)\b",
+                        goal_low,
+                        _re_fg.I,
+                    )
+                )
                 res = mgr.food.handle_food_checkout_address(
                     platform=food_site or _active_food or "swiggy",
                     keep_address=bool(params.get("keep_address", keep_addr)),
@@ -852,7 +882,10 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 dietary=str(params.get("dietary") or ""),
                 location=str(params.get("location") or ""),
                 sort_by=str(params.get("sort_by") or ""),
-                prepare_order=bool(params.get("prepare_checkout", False)),
+                prepare_order=(
+                    bool(params.get("prepare_checkout", False))
+                    or (bool(params.get("select_product")) and _has_explicit_cart_intent(goal_low))
+                ),
                 proceed_to_payment=p2p,
                 url=str(params.get("url") or ""),
                 headed=bool(params.get("headed", True)),
@@ -957,7 +990,8 @@ TOOL = {
         "food & grocery comparison, filtering, login handoff, cart quantity/removal, delivery address check & payment-window handoff "
         "(ALWAYS use action='food' for Swiggy/Zomato and action='grocery' for Blinkit/Zepto — NEVER use action='shop' for food or grocery apps! "
         "Supports action='cart_quantity' to increase/decrease item quantity, action='cart_remove' to remove specific/other/all items, "
-        "and action='checkout_address' to confirm/change delivery address and proceed to the Payment screen while stopping strictly before payment), "
+        "and action='checkout_address' (with keep_address=true to press Continue / Click to Pay and open the Payment Options screen while stopping strictly before payment — "
+        "NEVER call close_browser or action='research' when proceeding to payment!), "
         "universal form inspection & filling (action='fill_form': Google Forms, linear scales/ratings, grids, multi-section Next/Back, college/job/contact/survey forms), "
         "single-field exact spelling correction without reload (action='edit_form_field'), "
         "clearing and optionally refilling a form (action='clear_form'), "

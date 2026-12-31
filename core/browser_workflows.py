@@ -2600,7 +2600,7 @@ _VERIFY_CART_JS = r"""(() => {
       let bestRow = null;
       for (let d = 0; d < 7 && row && row !== scope; d++) {
         const rt = clean(row.innerText || '');
-        if (/\b(bill\s+summary|item\s+total|grand\s+total|to\s+pay|delivery\s+charge|delivery\s+partner\s+fee|restaurant\s+packaging|platform\s+fee|handling\s+charge|login\s+to\s+proceed|coupons\s*&\s*offers|your\s+orders|subtotal|clear\s+cart|complete\s+your\s+meal|get\s+gold|tip\s+your|give\s+a\s+tip|savings\s+on\s+this\s+order|donate\s+to|feeding\s+india|cancellation\s+policy|delivery\s+instructions)\b/i.test(rt)) break;
+        if (/\b(bill\s+summary|item\s+total|grand\s+total|to\s+pay|delivery\s+charge|delivery\s+fee|delivery\s+partner\s+fee|restaurant\s+packaging|platform\s+fee|handling\s+charge|handling\s+fee|small\s+cart\s+fee|discount\s+on\s+mrp|login\s+to\s+proceed|coupons\s*&\s*offers|your\s+orders|subtotal|clear\s+cart|complete\s+your\s+meal|get\s+gold|tip\s+your|give\s+a\s+tip|savings\s+on\s+this\s+order|donate\s+to|feeding\s+india|cancellation\s+policy|delivery\s+instructions)\b/i.test(rt)) break;
         const r = row.getBoundingClientRect();
         if (r.height >= 32 && r.height <= 240 && rt.length >= 6 && rt.length <= 320) {
           const rowLines = (row.innerText || '').split('\n').map(clean).filter(Boolean);
@@ -7954,12 +7954,15 @@ class FoodGroceryWorkflow:
                 if not cart_info.get("items") and plat in ("zepto", "blinkit"):
                     time.sleep(1.1)
                     cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
-        if not cart_info.get("items") and plat == "zepto" and "cart=open" not in (cart_info.get("url") or "").lower():
+        if not cart_info.get("items") and plat == "zepto":
             r_zc = self.client.open("https://www.zepto.com/?cart=open", session=sess, headed=True, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             if r_zc.ok:
-                time.sleep(2.2)
+                time.sleep(2.4)
                 cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                if not cart_info.get("items"):
+                    time.sleep(1.3)
+                    cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
         if not cart_info.get("items") and plat == "swiggy" and "/checkout" not in (cart_info.get("url") or "").lower():
             r_chk = self.client.open("https://www.swiggy.com/checkout", session=sess, headed=True, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
@@ -8209,14 +8212,18 @@ class FoodGroceryWorkflow:
         }
         if remove_all and rem_items:
             return self.engine.finish_task(task, BrowserTaskStatus.PARTIALLY_COMPLETED, error=f"Removed {len(removed_titles)} item(s), but {len(rem_items)} item(s) still remain in {plat_name} cart.")
-        if proceed_to_checkout and rem_items:
-            return self.handle_food_checkout_address(
+        if (proceed_to_checkout or (not remove_all and removed_titles)) and rem_items:
+            res_chk = self.handle_food_checkout_address(
                 platform=plat,
                 keep_address=False,
                 proceed_to_payment=True,
                 headed=headed,
                 user_request=user_request,
+                _existing_task=task,
             )
+            if removed_titles and isinstance(res_chk, dict):
+                res_chk["message"] = f"Removed {', '.join(removed_titles)} from {plat_name} cart. " + str(res_chk.get("message") or "")
+            return res_chk
         out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
         if not rem_items:
             out["message"] = f"Cleared your {plat_name} cart cleanly (verified 0 items remaining)."
