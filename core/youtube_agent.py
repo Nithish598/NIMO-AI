@@ -2138,144 +2138,481 @@ class YouTubeAgent:
     # ── Section 7: Reliable YouTube Skip Ad Detector & Clicker ───────────────
 
     def skip_ad(self) -> dict[str, Any]:
-        """Fast millisecond-class YouTube Skip Ad detector & clicker (CDP -> C++ UIA -> Player corner OCR -> Vision ONLY if ad badge detected).
-        Bails out honestly in < 350ms when no ad is playing (never stalls 15s on cloud Vision)."""
+        """Reliable millisecond-class YouTube Skip Ad detector & clicker across Default, Theater, Fullscreen,
+        Narrow/Split-screen, and PWA layouts (CDP -> Live Player Bounds + C++ UIA -> Unconditional Fast Local OCR
+        -> Player-cropped Vision ONLY if ad evidence exists). Bails out honestly in < 350ms when no ad is playing."""
         t0 = time.perf_counter()
         yt = self.ensure_youtube_open(open_if_missing=False, fast_if_active=True)
         if not yt.get("ok"):
             return yt
         hwnd = int(yt["hwnd"])
-        win_rect = yt.get("rect") or {}
+        win_rect = dict(yt.get("rect") or {})
         import win32gui
         if int(win32gui.GetForegroundWindow() or 0) != hwnd:
             _force_foreground(hwnd)
+            time.sleep(0.04)
+        if not win_rect.get("width") or not win_rect.get("height"):
+            try:
+                wl, wt, wr, wb = win32gui.GetWindowRect(hwnd)
+                win_rect = {"left": wl, "top": wt, "right": wr, "bottom": wb, "width": wr - wl, "height": wb - wt}
+            except Exception:
+                pass
 
-        # Tier 1: CDP DOM exact Skip Ad button (< 40ms)
+        # Tier 1: CDP DOM exact Skip Ad button (< 40ms, handles multiple/hidden skip buttons & modern 2025/2026 selectors)
         if self.cdp.is_connected():
             js = """(() => {
-                const sel = 'button.ytp-skip-ad-button, button.ytp-ad-skip-button-modern, button.ytp-ad-skip-button, .ytp-skip-ad-button';
-                const el = document.querySelector(sel);
-                if (!el) return {found:false, adPlaying: Boolean(document.querySelector('.ad-showing, .ytp-ad-player-overlay'))};
-                const r = el.getBoundingClientRect();
-                if (r.width < 10 || r.height < 10) return {found:false, adPlaying:true};
-                el.click();
-                return {found:true, clicked:true, text:(el.innerText||'Skip').trim()};
+                const sels = [
+                    'button.ytp-skip-ad-button',
+                    'button.ytp-ad-skip-button-modern',
+                    'button.ytp-ad-skip-button',
+                    '.ytp-skip-ad-button',
+                    'button[id^="skip-button"]',
+                    'button[aria-label="Skip"]',
+                    'button[aria-label="Skip Ad"]',
+                    'button[aria-label="Skip Ads"]',
+                    '.ytp-skip-ad-button__text'
+                ];
+                const adPlaying = Boolean(document.querySelector(
+                    '.ad-showing, .ad-interrupting, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout'
+                ));
+                const seen = new Set();
+                for (const s of sels) {
+                    for (const raw of document.querySelectorAll(s)) {
+                        const btn = raw.closest('button') || raw;
+                        if (!btn || seen.has(btn)) continue;
+                        seen.add(btn);
+                        const cs = window.getComputedStyle(btn);
+                        if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) continue;
+                        if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+                        const r = btn.getBoundingClientRect();
+                        if (r.width < 10 || r.height < 10) continue;
+                        const txt = (btn.innerText || btn.getAttribute('aria-label') || 'Skip').replace(/\\s+/g, ' ').trim();
+                        if (/\\b(?:in\\s*\\d|\\d+\\s*s)\\b/i.test(txt)) {
+                            return {found:false, adPlaying:true, countdown:txt};
+                        }
+                        btn.click();
+                        return {found:true, clicked:true, text:txt};
+                    }
+                }
+                let countdown = '';
+                const cdEl = document.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text-modern, .ytp-ad-preview-text');
+                if (cdEl) {
+                    const cr = cdEl.getBoundingClientRect();
+                    if (cr.width > 5 && cr.height > 5) countdown = (cdEl.innerText || '').replace(/\\s+/g, ' ').trim();
+                }
+                return {found:false, adPlaying, countdown};
             })()"""
             r_cdp = self.cdp.eval_js(js, url_contains="youtube.com")
             val = r_cdp.get("value") if r_cdp.get("ok") and isinstance(r_cdp.get("value"), dict) else None
             if val and val.get("clicked"):
-                time.sleep(0.25)
-                return {"ok": True, "verified": True, "verification_status": "COMPLETED_AND_VERIFIED", "source": "chrome_cdp", "operation": "skip_ad", "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1), "message": "Skipped YouTube advertisement (verified via CDP)."}
+                time.sleep(0.28)
+                v_chk = self.cdp.eval_js(
+                    "Boolean(Array.from(document.querySelectorAll('button.ytp-skip-ad-button, button.ytp-ad-skip-button-modern, button.ytp-ad-skip-button, button[id^=\"skip-button\"]')).some(el => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width >= 10 && r.height >= 10 && cs.display !== 'none' && cs.visibility !== 'hidden'; }))",
+                    url_contains="youtube.com",
+                )
+                still_cdp = bool(v_chk.get("value")) if v_chk.get("ok") else False
+                return {
+                    "ok": not still_cdp,
+                    "verified": not still_cdp,
+                    "verification_status": "COMPLETED_AND_VERIFIED" if not still_cdp else "UNVERIFIED",
+                    "source": "chrome_cdp",
+                    "operation": "skip_ad",
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                    "message": "Skipped YouTube advertisement (verified via CDP)." if not still_cdp else "Clicked Skip button via CDP, but Skip button remained visible.",
+                }
+            if val and val.get("countdown"):
+                return {
+                    "ok": False,
+                    "verified": False,
+                    "verification_status": "FAILED",
+                    "operation": "skip_ad",
+                    "ad_countdown": val.get("countdown"),
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                    "error": f"YouTube ad countdown is still active ({val.get('countdown')}); Skip button is not clickable yet.",
+                }
             if val and not val.get("adPlaying"):
-                return {"ok": False, "verified": False, "verification_status": "FAILED", "operation": "skip_ad", "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1), "error": "No YouTube advertisement is currently playing."}
+                return {
+                    "ok": False,
+                    "verified": False,
+                    "verification_status": "FAILED",
+                    "operation": "skip_ad",
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                    "error": "No YouTube advertisement is currently playing.",
+                }
 
-        # Fast DPI-aware player bounds (ZERO pywinauto Document walk!)
-        doc_l = max(0, int(win_rect.get("left", 0)))
-        doc_t = max(0, int(win_rect.get("top", 0))) + 140
-        doc_w = max(400, int(win_rect.get("width", 1920)))
-        doc_h = max(300, int(win_rect.get("height", 1080)) - 140)
-        is_fs = bool(win_rect.get("height", 1080) >= 1000 and doc_t <= 160 and False)
-        player_r = doc_l + (doc_w if is_fs else int(doc_w * 0.72))
-        player_b = doc_t + (doc_h if is_fs else int(doc_h * 0.88))
+        # Helpers for clean Skip text matching & rejection of ad CTAs / false positives
+        _SKIP_EXCLUDE = ("trial", "navigation", "skip to", "skip forward", "skip back", "skip intro", "skip ahead", "skip next", "start now", "learn more", "visit", "shop", "install", "download")
+
+        def _clean_skip_label(raw: str) -> str:
+            s = re.sub(r"[\u200b-\u200f\ufeff\xa0>|›»→▸▶]+", " ", str(raw or ""))
+            return re.sub(r"\s+", " ", s).strip().lower()
+
+        def _classify_skip_text(raw: str) -> str:
+            """Return 'skip' | 'countdown' | 'ad_badge' | ''."""
+            raw_s = str(raw or "").strip()
+            nl = _clean_skip_label(raw_s)
+            if not nl:
+                return ""
+            if any(tok in nl for tok in ("why this ad", "my ad center", "visit advertiser", "about this ad", "ad info", "sponsored", "video will play")):
+                return "ad_badge"
+            if any(ex in nl for ex in _SKIP_EXCLUDE):
+                return ""
+            # Genuine countdown texts ("Skip in 4", "You can skip to video in 3", "Skip ad in 1s")
+            if "skip" in nl and re.search(r"(?:\bin\s*\d|\d+\s*s(?:ec)?\b|\b[2-9]\b)", nl):
+                return "countdown"
+            # Exact Skip / Skip Ad / Skip Ads — tolerates OCR reading the '>|' icon as 'l', 'I', '1', or '/'
+            if re.match(r"^skip(?:\s+(?:this\s+)?ads?)?(?:\s+[iIl1/\\|]{1,2})?$", nl):
+                return "skip"
+            if len(nl) <= 14 and re.search(r"\bskip(?:\s+ads?)?\b", nl) and not re.search(r"\d", nl):
+                return "skip"
+            return ""
+
+        # Clamp initial document box to actual visible monitor bounds
+        import ctypes
+        scr_w = int(ctypes.windll.user32.GetSystemMetrics(0) or 1920)
+        scr_h = int(ctypes.windll.user32.GetSystemMetrics(1) or 1080)
+        raw_l = max(0, int(win_rect.get("left", 0)))
+        raw_t = max(0, int(win_rect.get("top", 0)))
+        raw_r = min(scr_w, int(win_rect.get("right", raw_l + int(win_rect.get("width", scr_w)))))
+        raw_b = min(scr_h, int(win_rect.get("bottom", raw_t + int(win_rect.get("height", scr_h)))))
+        if raw_r - raw_l < 400:
+            raw_r = min(scr_w, raw_l + max(400, int(win_rect.get("width", scr_w))))
+        if raw_b - raw_t < 300:
+            raw_b = min(scr_h, raw_t + max(300, int(win_rect.get("height", scr_h))))
+        is_pwa = " - google chrome" not in str(yt.get("title") or "").lower()
+        doc_l = raw_l
+        doc_t = raw_t + (42 if is_pwa else 120)
+        doc_r = raw_r
+        doc_b = raw_b
+
+        # Wake auto-hidden YouTube player controls gently in the upper-left/center of player
+        # (far away from bottom-right Skip pill and bottom-left advertiser card!)
+        try:
+            wake_x = doc_l + int((doc_r - doc_l) * 0.28)
+            wake_y = doc_t + int((doc_b - doc_t) * 0.28)
+            self.inp.smooth_move(wake_x, wake_y, duration_s=0.025, steps=3)
+            time.sleep(0.05)
+        except Exception:
+            pass
+
+        # Dynamic live player bounds & Tier 2 native C++ UIA inspection (works in Default, Theater, Fullscreen, Split-screen & PWA!)
+        is_fs = False
+        is_theater = False
+        player_l = doc_l
+        player_t = doc_t
+        player_r = doc_r
+        player_b = doc_b
+        measured_player_r: Optional[int] = None
+        measured_player_b: Optional[int] = None
+        measured_player_l: Optional[int] = None
+        measured_seek_y: Optional[int] = None
 
         skip_xy: Optional[tuple[int, int]] = None
+        skip_uia_el = None
         locate_method = ""
         countdown_note = ""
         ad_evidence_found = False
 
-        # Tier 2: Fast native C++ UIA FindAll(IsOffscreen == False AND Button) (~45-90ms!)
+        iuia = None
+        root_el = None
         try:
             from pywinauto.uia_defines import IUIA
             iuia = IUIA().iuia
             root_el = iuia.ElementFromHandle(int(hwnd))
+
+            # 2A. Measure real Document element bounds (detects genuine fullscreen cleanly!)
+            c_doc = iuia.CreatePropertyCondition(30003, 50030)  # ControlType == Document
+            arr_d = root_el.FindAll(4, c_doc)
+            if arr_d is not None and arr_d.Length > 0:
+                best_area = 0
+                for idx in range(arr_d.Length):
+                    try:
+                        dr = arr_d.GetElement(idx).CurrentBoundingRectangle
+                        dw, dh = int(dr.right - dr.left), int(dr.bottom - dr.top)
+                        if dw * dh > best_area and dw >= 300 and dh >= 200:
+                            best_area = dw * dh
+                            doc_l, doc_t = max(0, int(dr.left)), max(0, int(dr.top))
+                            doc_r, doc_b = int(dr.right), int(dr.bottom)
+                    except Exception:
+                        continue
+                if doc_t <= 15 and (doc_b - doc_t) >= 650:
+                    is_fs = True
+
+            # 2B. Measure exact live video player horizontal & bottom span via Seek slider (50015)
             c_vis = iuia.CreatePropertyCondition(30022, False)
-            c_btn = iuia.CreatePropertyCondition(30003, 50000)
+            c_sld = iuia.CreatePropertyCondition(30003, 50015)  # Slider
+            arr_s = root_el.FindAll(4, iuia.CreateAndCondition(c_vis, c_sld))
+            if arr_s is not None:
+                for idx in range(arr_s.Length):
+                    try:
+                        s_el = arr_s.GetElement(idx)
+                        sn = str(s_el.CurrentName or "").strip().lower()
+                        if "seek" not in sn:
+                            continue
+                        sr = s_el.CurrentBoundingRectangle
+                        sw = int(sr.right - sr.left)
+                        if sw >= 200 and doc_t <= sr.top <= doc_b:
+                            measured_player_l = max(doc_l, int(sr.left) - 24)
+                            measured_player_r = min(doc_r, int(sr.right) + 24)
+                            measured_player_b = min(doc_b, int(sr.bottom) + 64)
+                            measured_seek_y = int((sr.top + sr.bottom) // 2)
+                            if sw > (doc_r - doc_l) * 0.74:
+                                is_theater = True
+                            break
+                    except Exception:
+                        continue
+
+            # 2C. Single C++ UIA Button pass: refine exact player bounds + detect Skip button / countdown / ad badges
+            c_btn = iuia.CreatePropertyCondition(30003, 50000)  # Button
             arr_b = root_el.FindAll(4, iuia.CreateAndCondition(c_vis, c_btn))
+            btn_candidates: list[tuple[str, int, int, int, int, Any]] = []
             if arr_b is not None:
                 for idx in range(arr_b.Length):
-                    b = arr_b.GetElement(idx)
-                    nm = str(b.CurrentName or "").strip()
-                    nl = nm.lower()
-                    if not nl or "trial" in nl or "navigation" in nl or "skip to" in nl:
-                        continue
-                    r = b.CurrentBoundingRectangle
-                    if r.right - r.left < 16 or r.bottom - r.top < 14:
-                        continue
-                    cx, cy = int((r.left + r.right) // 2), int((r.top + r.bottom) // 2)
-                    if not (doc_l <= cx <= player_r and doc_t + 40 <= cy <= player_b):
-                        continue
-                    if any(tok in nl for tok in ("why this ad", "my ad center", "visit advertiser", "sponsored", "ad info")):
-                        ad_evidence_found = True
-                    if re.match(r"^skip(?:\s+ads?)?$", nl):
-                        skip_xy = (cx, cy)
-                        locate_method = "cpp_uia_skip_button"
-                        ad_evidence_found = True
-                        break
-                    if "skip" in nl and re.search(r"\d", nl):
-                        countdown_note = nm
-                        ad_evidence_found = True
-        except Exception:
-            pass
+                    try:
+                        b = arr_b.GetElement(idx)
+                        nm = str(b.CurrentName or "").strip()
+                        if not nm:
+                            continue
+                        r = b.CurrentBoundingRectangle
+                        bw, bh = int(r.right - r.left), int(r.bottom - r.top)
+                        if bw < 14 or bh < 12:
+                            continue
+                        cx, cy = int((r.left + r.right) // 2), int((r.top + r.bottom) // 2)
+                        if not (doc_l <= cx <= doc_r and doc_t <= cy <= doc_b):
+                            continue
+                        nl = nm.lower()
+                        # Refine exact player edge from YouTube's own player control bar buttons!
+                        if nl.startswith("exit full screen") or nl.startswith("exit fullscreen"):
+                            is_fs = True
+                            measured_player_r = max(measured_player_r or 0, min(doc_r, int(r.right) + 24))
+                            measured_player_b = max(measured_player_b or 0, min(doc_b, int(r.bottom) + 18))
+                        elif nl.startswith("full screen") or nl.startswith("fullscreen"):
+                            measured_player_r = max(measured_player_r or 0, min(doc_r, int(r.right) + 24))
+                            measured_player_b = max(measured_player_b or 0, min(doc_b, int(r.bottom) + 18))
+                        elif nl.startswith("default view") or nl.startswith("exit theater") or nl.startswith("exit cinema"):
+                            is_theater = True
+                        elif nl in ("play (k)", "pause (k)", "play", "pause") or nl.startswith("mute") or nl.startswith("unmute"):
+                            if cy > doc_t + 160:
+                                measured_player_l = min(measured_player_l, max(doc_l, int(r.left) - 24)) if measured_player_l is not None else max(doc_l, int(r.left) - 24)
+                                measured_player_b = max(measured_player_b or 0, min(doc_b, int(r.bottom) + 18))
+                        elif nl == "settings" and cy > doc_t + 160:
+                            measured_player_b = max(measured_player_b or 0, min(doc_b, int(r.bottom) + 18))
 
-        # Tier 3: Fast 3ms OpenCV yellow-ad-bar check on bottom of player -> ONLY run slow OCR if ad evidence exists!
-        if skip_xy is None and not countdown_note and not ad_evidence_found:
-            try:
-                import cv2, mss, numpy as np
-                bar_l = doc_l + 20
-                bar_t = doc_t + int((player_b - doc_t) * 0.72)
-                bar_w = max(80, player_r - bar_l)
-                bar_h = max(40, player_b - bar_t)
-                with mss.MSS() as sct:
-                    shot_b = sct.grab({"left": bar_l, "top": bar_t, "width": bar_w, "height": bar_h})
-                    bgr_b = cv2.cvtColor(np.frombuffer(shot_b.bgra, dtype=np.uint8).reshape((shot_b.height, shot_b.width, 4)), cv2.COLOR_BGRA2BGR)
-                hsv_b = cv2.cvtColor(bgr_b, cv2.COLOR_BGR2HSV)
-                # YouTube ad progress bar is signature saturated yellow (#ffcc00: H in [18..36], S>=160, V>=160)
-                ymask = cv2.inRange(hsv_b, np.array([18, 160, 160]), np.array([36, 255, 255]))
-                if int(cv2.countNonZero(ymask)) >= 120:
+                        btn_candidates.append((nm, int(r.left), int(r.top), int(r.right), int(r.bottom), b))
+                    except Exception:
+                        continue
+
+            # Finalize player bounding box accurately for Default, Theater, Fullscreen, Narrow, and Scaled layouts
+            doc_w = max(400, doc_r - doc_l)
+            doc_h = max(300, doc_b - doc_t)
+            player_l = measured_player_l if measured_player_l is not None else doc_l
+            player_t = doc_t
+            if is_fs:
+                player_l, player_t, player_r, player_b = doc_l, doc_t, doc_r, doc_b
+            else:
+                if measured_player_r is not None and measured_player_r > player_l + 260:
+                    player_r = measured_player_r
+                elif is_theater or doc_w < 1150:
+                    player_r = doc_r
+                else:
+                    player_r = doc_l + int(doc_w * 0.78)
+                if measured_player_b is not None and measured_player_b > player_t + 180:
+                    player_b = measured_player_b
+                else:
+                    player_b = doc_t + int(doc_h * 0.90)
+
+            # Evaluate Button candidates strictly inside the verified player box
+            for nm, rl, rt, rr, rb, b in btn_candidates:
+                cx, cy = int((rl + rr) // 2), int((rt + rb) // 2)
+                if not (player_l <= cx <= player_r + 12 and player_t + 30 <= cy <= player_b + 12):
+                    continue
+                kind = _classify_skip_text(nm)
+                if kind == "ad_badge":
                     ad_evidence_found = True
-            except Exception:
-                pass
+                elif kind == "skip":
+                    skip_xy = (cx, cy)
+                    skip_uia_el = b
+                    locate_method = "cpp_uia_skip_button"
+                    ad_evidence_found = True
+                    break
+                elif kind == "countdown":
+                    countdown_note = nm
+                    ad_evidence_found = True
 
-        # Tier 3B: Bottom-right player-corner inverted OCR (ONLY when an actual ad badge or yellow ad bar is present!)
-        if skip_xy is None and not countdown_note and ad_evidence_found:
+            # 2D. Modern YouTube often puts "Skip" in a child Text element (50020) inside an unlabeled button wrapper!
+            if skip_xy is None and not countdown_note:
+                c_txt = iuia.CreatePropertyCondition(30003, 50020)  # Text
+                arr_t = root_el.FindAll(4, iuia.CreateAndCondition(c_vis, c_txt))
+                if arr_t is not None:
+                    pw = max(200, player_r - player_l)
+                    ph = max(160, player_b - player_t)
+                    sk_min_x = player_l + int(pw * 0.65)
+                    sk_min_y = player_t + int(ph * 0.50)
+                    for idx in range(arr_t.Length):
+                        try:
+                            te = arr_t.GetElement(idx)
+                            nm = str(te.CurrentName or "").strip()
+                            if not nm or len(nm) > 40:
+                                continue
+                            r = te.CurrentBoundingRectangle
+                            bw, bh = int(r.right - r.left), int(r.bottom - r.top)
+                            if bw < 12 or bh < 10 or bw > 260 or bh > 90:
+                                continue
+                            cx, cy = int((r.left + r.right) // 2), int((r.top + r.bottom) // 2)
+                            if not (player_l <= cx <= player_r + 8 and player_t + 30 <= cy <= player_b + 8):
+                                continue
+                            kind = _classify_skip_text(nm)
+                            if kind == "ad_badge":
+                                ad_evidence_found = True
+                            elif kind == "countdown" and cx >= sk_min_x and cy >= sk_min_y:
+                                countdown_note = nm
+                                ad_evidence_found = True
+                            elif kind == "skip" and cx >= sk_min_x and cy >= sk_min_y:
+                                skip_xy = (cx, cy)
+                                locate_method = "cpp_uia_skip_text"
+                                ad_evidence_found = True
+                                break
+                        except Exception:
+                            continue
+        except Exception:
+            doc_w = max(400, doc_r - doc_l)
+            doc_h = max(300, doc_b - doc_t)
+            player_l, player_t = doc_l, doc_t
+            player_r = doc_r if (is_fs or is_theater or doc_w < 1150) else (doc_l + int(doc_w * 0.78))
+            player_b = doc_b if is_fs else (doc_t + int(doc_h * 0.90))
+
+        # Tier 3: UNCONDITIONAL Fast Local OCR on the actual bottom-right corner of the video player (~15-120ms, ZERO cloud calls!)
+        # Runs both 2x-upscaled inverted OCR (white text on dark YouTube Skip pill) and normal OCR.
+        def _ocr_skip_in_rect(cl: int, ct: int, cw: int, ch: int) -> tuple[Optional[tuple[int, int]], str, bool]:
+            found_xy: Optional[tuple[int, int]] = None
+            cd_txt = ""
+            saw_ad = False
             try:
                 import cv2, mss, numpy as np
                 from actions._whatsapp_driver import read_ocr_lines
-                crop_l = doc_l + int((player_r - doc_l) * 0.62)
-                crop_t = doc_t + int((player_b - doc_t) * 0.50)
-                crop_w = max(80, player_r - crop_l)
-                crop_h = max(80, player_b - crop_t)
                 with mss.MSS() as sct:
-                    shot = sct.grab({"left": crop_l, "top": crop_t, "width": crop_w, "height": crop_h})
-                    bgr = cv2.cvtColor(np.frombuffer(shot.bgra, dtype=np.uint8).reshape((shot.height, shot.width, 4)), cv2.COLOR_BGRA2BGR)
-                inv_bgr = cv2.cvtColor(cv2.bitwise_not(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)), cv2.COLOR_GRAY2BGR)
-                lines = read_ocr_lines(inv_bgr, origin=(crop_l, crop_t)) or []
-                for ln in lines:
-                    txt = str(ln.get("text") or "").strip()
-                    tl = txt.lower()
-                    rc = ln.get("rect") or []
-                    if len(rc) != 4:
-                        continue
-                    if any(k in tl for k in ("sponsored", "skip in", "video will play", "ad ·")):
-                        ad_evidence_found = True
-                    if re.search(r"\bskip(?:\s+ads?)?\b", tl) and not re.search(r"\b(?:in\s*\d|\d+\s*s|trial|start)\b", tl):
-                        skip_xy = (int((rc[0] + rc[2]) // 2), int((rc[1] + rc[3]) // 2))
-                        locate_method = "player_bottom_right_ocr"
-                        ad_evidence_found = True
+                    mon = sct.monitors[0]
+                    ml, mt = int(mon.get("left", 0)), int(mon.get("top", 0))
+                    mr, mb = ml + int(mon.get("width", scr_w)), mt + int(mon.get("height", scr_h))
+                    cl_c = max(ml, min(mr - 20, int(cl)))
+                    ct_c = max(mt, min(mb - 20, int(ct)))
+                    cw_c = max(20, min(mr - cl_c, int(cw)))
+                    ch_c = max(20, min(mb - ct_c, int(ch)))
+                    cl, ct, cw, ch = cl_c, ct_c, cw_c, ch_c
+                    shot = sct.grab({"left": cl, "top": ct, "width": cw, "height": ch})
+                    bgr = cv2.cvtColor(
+                        np.frombuffer(shot.bgra, dtype=np.uint8).reshape((shot.height, shot.width, 4)),
+                        cv2.COLOR_BGRA2BGR,
+                    )
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+                inv_bgr = cv2.cvtColor(cv2.bitwise_not(gray), cv2.COLOR_GRAY2BGR)
+                # 2x upscaled inverted image dramatically improves OCR on YouTube's compact 14-16px white 'Skip' pill
+                up_scale = 2
+                inv_up = cv2.resize(inv_bgr, (cw * up_scale, ch * up_scale), interpolation=cv2.INTER_CUBIC)
+
+                passes = [
+                    (inv_up, up_scale),
+                    (bgr, 1),
+                ]
+                for img_pass, sc in passes:
+                    lines = read_ocr_lines(img_pass, origin=(0, 0)) or []
+                    for ln in lines:
+                        txt = str(ln.get("text") or "").strip()
+                        rc = ln.get("rect") or []
+                        if not txt or len(rc) != 4:
+                            continue
+                        kind = _classify_skip_text(txt)
+                        if kind == "ad_badge":
+                            saw_ad = True
+                        elif kind == "countdown":
+                            cd_txt = txt
+                            saw_ad = True
+                        elif kind == "skip":
+                            sx = int(cl) + int((rc[0] + rc[2]) // (2 * sc))
+                            sy = int(ct) + int((rc[1] + rc[3]) // (2 * sc))
+                            found_xy = (sx, sy)
+                            saw_ad = True
+                            return found_xy, cd_txt, saw_ad
+                    if cd_txt:
                         break
             except Exception:
                 pass
+            return found_xy, cd_txt, saw_ad
 
-        # Tier 4: Player-cropped Gemini Vision fallback ONLY when an actual ad indicator was detected!
-        # (Avoids 14-17s wasted Vision calls when NO ad is playing!)
+        if skip_xy is None and not countdown_note:
+            pw = max(200, player_r - player_l)
+            ph = max(160, player_b - player_t)
+            crop_l = player_l + int(pw * 0.64)
+            crop_t = player_t + int(ph * 0.50)
+            crop_w = max(100, player_r - crop_l)
+            crop_h = max(90, player_b - crop_t)
+            ocr_xy, ocr_cd, ocr_ad = _ocr_skip_in_rect(crop_l, crop_t, crop_w, crop_h)
+            if ocr_ad:
+                ad_evidence_found = True
+            if ocr_xy is not None:
+                skip_xy = ocr_xy
+                locate_method = "player_bottom_right_ocr"
+            elif ocr_cd:
+                countdown_note = ocr_cd
+
+        # Tier 3B: Fast ad-evidence check (exact Seek-bar yellow line OR bottom-left 'Sponsored'/'Ad' OCR)
+        # ONLY used to decide whether to invoke slow Tier 4 Vision (never blocks fast UIA/OCR above!).
+        if skip_xy is None and not countdown_note and not ad_evidence_found:
+            try:
+                import cv2, mss, numpy as np
+                bar_l = player_l + 12
+                if measured_seek_y is not None:
+                    bar_t = max(player_t, measured_seek_y - 10)
+                    bar_h = 22
+                else:
+                    bar_t = max(player_t, player_b - 68)
+                    bar_h = 34
+                bar_w = max(80, player_r - bar_l)
+                with mss.MSS() as sct:
+                    mon = sct.monitors[0]
+                    ml, mt = int(mon.get("left", 0)), int(mon.get("top", 0))
+                    mr, mb = ml + int(mon.get("width", scr_w)), mt + int(mon.get("height", scr_h))
+                    bar_l = max(ml, min(mr - 20, bar_l))
+                    bar_t = max(mt, min(mb - 10, bar_t))
+                    bar_w = max(20, min(mr - bar_l, bar_w))
+                    bar_h = max(10, min(mb - bar_t, bar_h))
+                    shot_b = sct.grab({"left": bar_l, "top": bar_t, "width": bar_w, "height": bar_h})
+                    bgr_b = cv2.cvtColor(
+                        np.frombuffer(shot_b.bgra, dtype=np.uint8).reshape((shot_b.height, shot_b.width, 4)),
+                        cv2.COLOR_BGRA2BGR,
+                    )
+                hsv_b = cv2.cvtColor(bgr_b, cv2.COLOR_BGR2HSV)
+                # YouTube ad progress bar is a horizontal saturated yellow line (#ffcc00: H=24, S=255, V=255).
+                # Checking max single-row yellow pixels along the exact seek-bar strip avoids false positives from video frames!
+                ymask = cv2.inRange(hsv_b, np.array([19, 175, 175]), np.array([33, 255, 255]))
+                row_counts = np.count_nonzero(ymask, axis=1)
+                if int(row_counts.max() if row_counts.size else 0) >= 45:
+                    ad_evidence_found = True
+                else:
+                    # Check bottom-left corner of player for 'Sponsored' / 'Ad ·' badge via fast local OCR
+                    bl_w = max(120, int((player_r - player_l) * 0.30))
+                    bl_h = max(80, int((player_b - player_t) * 0.24))
+                    bl_t = max(player_t, player_b - bl_h)
+                    _, _, saw_bl_ad = _ocr_skip_in_rect(player_l, bl_t, bl_w, bl_h)
+                    if saw_bl_ad:
+                        ad_evidence_found = True
+            except Exception:
+                pass
+
+        # Tier 4: Player-cropped Gemini Vision fallback ONLY when genuine ad evidence was detected!
         if skip_xy is None and not countdown_note and ad_evidence_found:
             snap = self.screen.capture(mode="active_window", include_uia=False, include_ocr=False, include_cv=False)
             if snap.capture_ok and snap.image_bgr is not None:
                 m_v = self.screen.ground_visual_target(
-                    "the clickable 'Skip' or 'Skip Ad' button at the bottom-right corner inside the YouTube video player (NOT 'Start now' and NOT a countdown timer)",
+                    "the clickable 'Skip' or 'Skip Ad' button at the bottom-right corner inside the YouTube video player (NOT 'Start now', NOT 'Visit site', and NOT a countdown timer)",
                     snapshot=snap,
                     region="video-player",
-                    crop_rect=(doc_l + int((player_r - doc_l) * 0.50), doc_t + int((player_b - doc_t) * 0.40), player_r, player_b),
+                    crop_rect=(
+                        player_l + int((player_r - player_l) * 0.55),
+                        player_t + int((player_b - player_t) * 0.45),
+                        player_r,
+                        player_b,
+                    ),
                 )
                 if m_v.found and m_v.target is not None:
                     br = m_v.target.bounding_rect
@@ -2288,32 +2625,72 @@ class YouTubeAgent:
                 if countdown_note
                 else "No clickable YouTube 'Skip' ad button is currently visible on the video player."
             )
-            return {"ok": False, "verified": False, "verification_status": "FAILED", "operation": "skip_ad", "ad_countdown": countdown_note, "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1), "error": msg}
+            return {
+                "ok": False,
+                "verified": False,
+                "verification_status": "FAILED",
+                "operation": "skip_ad",
+                "ad_countdown": countdown_note,
+                "player_bounds": [player_l, player_t, player_r, player_b],
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "error": msg,
+            }
 
+        def _is_skip_still_present() -> bool:
+            # 1. Check C++ UIA Buttons inside player
+            try:
+                if iuia is not None and root_el is not None:
+                    c_vis_v = iuia.CreatePropertyCondition(30022, False)
+                    c_btn_v = iuia.CreatePropertyCondition(30003, 50000)
+                    arr_after = root_el.FindAll(4, iuia.CreateAndCondition(c_vis_v, c_btn_v))
+                    if arr_after is not None:
+                        for idx in range(arr_after.Length):
+                            el_a = arr_after.GetElement(idx)
+                            nm_a = str(el_a.CurrentName or "").strip()
+                            if _classify_skip_text(nm_a) == "skip":
+                                ra = el_a.CurrentBoundingRectangle
+                                acx, acy = int((ra.left + ra.right) // 2), int((ra.top + ra.bottom) // 2)
+                                if player_l <= acx <= player_r + 12 and player_t <= acy <= player_b + 12:
+                                    return True
+            except Exception:
+                pass
+            # 2. If located via Text/OCR/Vision, re-verify a compact patch around skip_xy with 10ms local OCR
+            if locate_method != "cpp_uia_skip_button":
+                pl_chk = max(player_l, skip_xy[0] - 110)
+                pt_chk = max(player_t, skip_xy[1] - 48)
+                pw_chk = min(220, max(80, player_r - pl_chk))
+                ph_chk = min(96, max(48, player_b - pt_chk))
+                chk_xy, _, _ = _ocr_skip_in_rect(pl_chk, pt_chk, pw_chk, ph_chk)
+                if chk_xy is not None:
+                    return True
+            return False
+
+        # Move cursor visibly onto the verified Skip button and click cleanly
+        self.inp.smooth_move(skip_xy[0], skip_xy[1], duration_s=0.05, steps=5)
         self.inp._raw_click(skip_xy[0], skip_xy[1], description="YouTube Skip Ad button")
-        time.sleep(0.25)
+        time.sleep(0.32)
 
-        # Fast C++ UIA verification that Skip button disappeared
-        still_there = False
-        try:
-            from pywinauto.uia_defines import IUIA
-            iuia = IUIA().iuia
-            root_el = iuia.ElementFromHandle(int(hwnd))
-            arr_after = root_el.FindAll(
-                4,
-                iuia.CreateAndCondition(
-                    iuia.CreatePropertyCondition(30022, False),
-                    iuia.CreatePropertyCondition(30003, 50000),
-                ),
-            )
-            if arr_after is not None:
-                for idx in range(arr_after.Length):
-                    nl = str(arr_after.GetElement(idx).CurrentName or "").strip().lower()
-                    if re.match(r"^skip(?:\s+ads?)?$", nl):
-                        still_there = True
-                        break
-        except Exception:
-            pass
+        still_there = _is_skip_still_present()
+        # One safe retry if first click only focused the player or hit during slide-in transition
+        if still_there:
+            invoked = False
+            if skip_uia_el is not None:
+                try:
+                    pat = skip_uia_el.GetCurrentPattern(10000)  # UIA_InvokePatternId
+                    if pat is not None:
+                        import comtypes.gen.UIAutomationClient as UIA_C
+                        pat.QueryInterface(UIA_C.IUIAutomationInvokePattern).Invoke()
+                        invoked = True
+                except Exception:
+                    invoked = False
+            if not invoked:
+                if int(win32gui.GetForegroundWindow() or 0) != hwnd:
+                    _force_foreground(hwnd)
+                    time.sleep(0.04)
+                self.inp._raw_click(skip_xy[0], skip_xy[1], description="YouTube Skip Ad button (retry)")
+            time.sleep(0.32)
+            still_there = _is_skip_still_present()
+
         ok = not still_there
         return {
             "ok": ok,
@@ -2322,6 +2699,7 @@ class YouTubeAgent:
             "operation": "skip_ad",
             "locate_method": locate_method,
             "clicked_xy": [skip_xy[0], skip_xy[1]],
+            "player_bounds": [player_l, player_t, player_r, player_b],
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
             "message": f"Clicked YouTube Skip button at ({skip_xy[0]}, {skip_xy[1]}) via {locate_method} and verified ad skipped." if ok else "Clicked Skip button, but Skip button still appears present.",
         }

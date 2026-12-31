@@ -53,24 +53,28 @@ ECOMMERCE_PLATFORMS: dict[str, dict[str, str]] = {
         "search": "https://www.flipkart.com/search?q={q}",
         "orders": "https://www.flipkart.com/account/orders",
         "cart": "https://www.flipkart.com/viewcart",
+        "login": "https://www.flipkart.com/account/login",
     },
     "amazon": {
         "name": "Amazon",
         "search": "https://www.amazon.in/s?k={q}",
         "orders": "https://www.amazon.in/gp/your-account/order-history",
         "cart": "https://www.amazon.in/gp/cart/view.html",
+        "login": "https://www.amazon.in/gp/sign-in.html",
     },
     "meesho": {
         "name": "Meesho",
         "search": "https://www.meesho.com/search?q={q}",
         "orders": "https://www.meesho.com/orders",
         "cart": "https://www.meesho.com/checkout/cart",
+        "login": "https://www.meesho.com/auth",
     },
     "shopsy": {
         "name": "Shopsy",
         "search": "https://www.shopsy.in/search?q={q}",
         "orders": "https://www.shopsy.in/account/orders",
         "cart": "https://www.shopsy.in/viewcart",
+        "login": "https://www.shopsy.in/login",
     },
 }
 
@@ -103,7 +107,7 @@ def _norm_key(s: str) -> str:
 
 
 def _token_overlap_score(needle: str, haystack: str) -> float:
-    n_toks = [t for t in re.findall(r"[a-z0-9]+", (needle or "").lower()) if len(t) >= 2]
+    n_toks = [t for t in re.findall(r"[a-z0-9]+", (needle or "").lower()) if len(t) >= 2 or t.isdigit()]
     h_toks = set(re.findall(r"[a-z0-9]+", (haystack or "").lower()))
     if not n_toks or not h_toks:
         return 0.0
@@ -207,6 +211,203 @@ def parse_requested_count(text: str, default: int = 5, max_count: int = 5) -> in
     return default
 
 
+_BRAND_KEYWORDS = (
+    "samsung", "oneplus", "realme", "vivo", "iqoo", "nothing", "redmi", "xiaomi",
+    "motorola", "moto", "poco", "apple", "iphone", "pixel", "oppo", "lava", "cmf",
+    "honor", "infinix", "tecno", "asus", "hp", "dell", "lenovo", "acer", "sony",
+    "boat", "jbl", "noise", "fire-boltt", "bose", "anker",
+)
+
+_SPEC_KEYWORDS = (
+    "5g", "amoled", "oled", "poled", "snapdragon", "dimensity", "helio", "exynos",
+    "gaming", "ois", "120hz", "144hz", "curved", "waterproof", "ip68", "ip69",
+    "fast charging", "wireless charging", "camera", "nfc",
+)
+
+_GENERIC_SHOPPING_WORDS = frozenset({
+    "mobile", "mobiles", "phone", "phones", "smartphone", "smartphones",
+    "smart", "laptop", "laptops", "tablet", "tablets", "earbuds", "earbud",
+    "headphones", "headphone", "watch", "smartwatch", "tv", "television",
+    "5g", "4g", "amoled", "oled", "gaming", "camera", "android", "ram", "rom",
+    "storage", "battery", "processor", "snapdragon", "dimensity", "gb", "tb", "mah",
+    "fast", "charging", "curved", "display", "waterproof", "ip68", "ois", "120hz",
+})
+
+
+def parse_spec_requirements(text: str) -> dict[str, Any]:
+    """Extract structured hardware/product spec requirements from English/Tanglish/Tamil text at 0 LLM tokens."""
+    s = (text or "").strip()
+    low = s.lower()
+    min_ram_gb: Optional[int] = None
+    min_storage_gb: Optional[int] = None
+    min_battery_mah: Optional[int] = None
+
+    m_ram = re.search(r"\b(\d{1,2})\s*gb\s*ram\b", low)
+    if m_ram:
+        v = int(m_ram.group(1))
+        if 2 <= v <= 32:
+            min_ram_gb = v
+
+    m_sto = re.search(r"\b(\d{2,4})\s*(gb|tb)\s*(?:rom|storage|internal)?\b", low)
+    if m_sto:
+        raw_v = int(m_sto.group(1))
+        unit = m_sto.group(2)
+        # Skip if that exact match was actually RAM (e.g. '12 gb ram')
+        after = low[m_sto.end():m_sto.end() + 8]
+        if not re.match(r"^\s*ram\b", after):
+            gb_v = raw_v * 1024 if unit == "tb" else raw_v
+            if gb_v >= 32:
+                min_storage_gb = gb_v
+
+    m_bat = re.search(r"\b(\d{4,5})\s*mah\b", low)
+    if m_bat:
+        bv = int(m_bat.group(1))
+        if 2000 <= bv <= 25000:
+            min_battery_mah = bv
+
+    spec_kws: list[str] = []
+    for kw in _SPEC_KEYWORDS:
+        if re.search(r"(?:^|\b)" + re.escape(kw) + r"(?:\b|$)", low):
+            spec_kws.append(kw)
+
+    brand = ""
+    for br in _BRAND_KEYWORDS:
+        if re.search(r"(?:^|\b)" + re.escape(br) + r"(?:\b|$)", low):
+            brand = br
+            break
+
+    return {
+        "min_ram_gb": min_ram_gb,
+        "min_storage_gb": min_storage_gb,
+        "min_battery_mah": min_battery_mah,
+        "spec_keywords": spec_kws,
+        "brand": brand,
+        "has_constraints": bool(min_ram_gb or min_storage_gb or min_battery_mah or spec_kws or brand),
+    }
+
+
+def _is_generic_category_query(clean_q: str) -> bool:
+    """Return True for category discovery queries ('mobile phones', '8GB RAM 5G smartphone'),
+    False when the user named a specific product model ('Nothing Phone (4b)', 'OnePlus Nord CE 6 Lite 5G')."""
+    toks = [t for t in re.findall(r"[a-z0-9]+", (clean_q or "").lower()) if t]
+    if not toks:
+        return True
+    non_generic: list[str] = []
+    for t in toks:
+        if t in _GENERIC_SHOPPING_WORDS:
+            continue
+        if re.fullmatch(r"\d{1,5}(?:gb|tb|mah|hz|mp|w)?", t):
+            continue
+        non_generic.append(t)
+    # Only a brand word + generic category ('samsung 5g mobile') is still a category discovery search!
+    if not non_generic:
+        return True
+    if len(non_generic) == 1 and non_generic[0] in _BRAND_KEYWORDS:
+        return True
+    return False
+
+
+def _has_explicit_cart_intent(text: str) -> bool:
+    low = (text or "").lower()
+    return bool(
+        re.search(
+            r"(?:\b(?:add\s+(?:it\s+|this\s+)?to\s+(?:my\s+)?cart|cart(?:-la|\s+la|\s+add)|add\s+into\s+cart|"
+            r"put\s+in\s+cart|prepare\s+checkout|buy\s+this|select\s+this|add\s+pannu|cart-la\s+podu|"
+            r"order\s+(?:potru|potturu|podu|podunga|pannu|panna)|potru|potturu)\b|"
+            r"கார்ட்|சேர்க்க|சேர்)",
+            low,
+        )
+    )
+
+
+def _clean_shopping_query_text(source_text: str) -> str:
+    """Translate Tamil/Tanglish shopping phrases into crisp English e-commerce search keywords
+    so conversational filler ('oru nalla mobile thedi kodu', 'cart-la add pannu', 'order potru')
+    NEVER gets typed into Flipkart/Amazon search bars."""
+    cq = (source_text or "").strip()
+    if not cq:
+        return ""
+    # Fix common squashed voice-transcription words so product matching works cleanly
+    typo_fixes = (
+        (r"(?i)\bbareanatomy\b", "bare anatomy"),
+        (r"(?i)\bantidanruff\b", "anti dandruff"),
+        (r"(?i)\bantidandruff\b", "anti dandruff"),
+        (r"(?i)\bantihairfall\b", "anti hairfall"),
+        (r"(?i)\brupess\b", "rupees"),
+    )
+    for pat, rep in typo_fixes:
+        cq = re.sub(pat, rep, cq)
+    # Map common Tamil script nouns before stripping Tamil filler words
+    tamil_map = (
+        (r"ஸ்மார்ட்போன்(?:கள்)?", " smartphone "),
+        (r"மொபைல்(?:கள்)?|போன்(?:கள்)?", " mobile "),
+        (r"லேப்டாப்(?:கள்)?", " laptop "),
+        (r"இயர்பட்ஸ்|ஹெட்போன்", " earbuds "),
+        (r"வாட்ச்", " smartwatch "),
+    )
+    for pat, rep in tamil_map:
+        cq = re.sub(pat, rep, cq)
+    # Remove Tamil script filler / suffix / action tokens (e.g. '-ஐ', 'கார்ட்டில்', 'சேர்க்கவும்', 'தேடு')
+    cq = re.sub(r"-[\u0B80-\u0BFF]+", " ", cq)
+    cq = re.sub(r"[\u0B80-\u0BFF]+", " ", cq)
+
+    # Strip trailing comparison price/rating tags like '— ₹29,999' or '(price ₹29,999)'
+    cq = re.sub(r"(?i)\s*(?:—|–|-)\s*(?:₹|rs\.?|inr)\s*[\d,]+.*$", " ", cq)
+    cq = re.sub(r"(?i)\(\s*price\s*(?:₹|rs\.?|inr)?\s*[\d,]+\s*\)", " ", cq)
+    # Strip explicit budget range phrases ('between 20000 and 30000', '20k to 30k', '₹20,000 - ₹30,000')
+    cq = re.sub(
+        r"(?i)(?:between\s+)?(?:₹|rs\.?|inr)?\s*\d[\d,]*(?:\.\d+)?\s*k?\s*(?:to|and|-|–|—)\s*(?:₹|rs\.?|inr)?\s*\d[\d,]*(?:\.\d+)?\s*k?(?:\s*(?:rupees?|rs\.?|inr|budget(?:-kulla|\s+kulla)?))?",
+        " ",
+        cq,
+    )
+    # Strip currency / Tanglish budget phrases (note: '₹' is non-word so NEVER guard it with '\b'!)
+    cq = re.sub(
+        r"(?i)(?:(?:under|below|within|around|about|upto|up\s+to|with|for|at|budget(?:-kulla|\s+kulla|\s+of)?)\s*)?(?:₹|rs\.?|inr)\s*[\d,]+k?(?:\s*(?:budget(?:-kulla|\s+kulla)?|kulla))?",
+        " ",
+        cq,
+    )
+    cq = re.sub(r"(?i)(?:\b(?:with|for|at)\s+)?\b\d[\d,]*k?\s*(?:-?\s*kulla|rupees?|rupess|rupa|rs\.?|inr)\b", " ", cq)
+    # Strip multi-word English & Tanglish intent wrappers before single-token cleanup
+    cq = re.sub(
+        r"(?i)\b(?:open\s+found\s+product\s+page\s+for|direct\s+page\s+order\s+prepare\s+for|"
+        r"1\s+right\s+option\s+already\s+parsed|already\s+parsed|add(?:\s+it)?\s+(?:in)?to\s+(?:my\s+)?cart|"
+        r"verify(?:\s+the)?\s+cart|do\s+not\s+place(?:\s+the)?\s+order|order\s+poda\s+vendam|"
+        r"order\s+(?:potru|potturu|podu|podunga|pannu)|"
+        r"checkout\s+poga\s+vendam|cart(?:-la|\s+la)\s+add(?:\s+pannitu|\s+pannu)?|"
+        r"search\s+panni|thedi\s+kodu|thedi\s+kudu|spec\s+comparison|current\s+offers(?:\s+analysis)?)\b",
+        " ",
+        cq,
+    )
+    # Strip Tanglish accusative/locative suffixes attached to nouns ('mobile-ai' -> 'mobile', 'phone-a' -> 'phone', 'flipkart-la' -> '')
+    cq = re.sub(r"(?i)\b(?:amazon|flipkart|meesho|shopsy|shopsee)(?:-(?:la|le|il)|(?:\s+la))?\b", " ", cq)
+    cq = re.sub(r"(?i)\b([a-z0-9]{3,})-(?:ai|a|la|le|ku|kku|oda|kulla)\b", r"\1", cq)
+    # Clean natural-language wrappers (English & Tanglish) so search receives crisp product keywords
+    cq = re.sub(
+        r"(?i)\b(?:ultron|please|search(?:\s+for)?|find(?:\s+me)?|show(?:\s+me)?|give(?:\s+me)?|list|suggest|buy|order|shop(?:\s+for)?|"
+        r"compare|comparison|best|top|latest|today|india|reviews?|specs?|specifications?|offers?|analysis|current|"
+        r"prepare\s+checkout|checkout|cart|add|into|check\s+price|price|amount|budget|"
+        r"under\s*[\d,]+k?|below\s*[\d,]+k?|within\s*[\d,]+k?|around\s*[\d,]+k?|"
+        r"rating\s*(?:above|over|>=)?\s*\d(?:\.\d)?\+?|above\s+\d(?:\.\d)?\s*stars?|"
+        r"oru|nalla|thedi|thedu|kodu|kudu|sollu|paaru|venum|vangi|vaangi|eduthu|"
+        r"irukkura|irukka|mela|keezha|kulla|mathum|matrum|illa|enna|entha|indha|andha|"
+        r"seiyya|serkkavum|pannitu|pannu|panni|poda|podu|podunga|potru|potturu|vendam|poga|kaattu|kitta|la|ai)\b",
+        " ",
+        cq,
+    )
+    # Remove leftover count words and leading/trailing articles/prepositions
+    cq = re.sub(
+        r"(?i)\b(?:the|a|an|some|any|distinct|eligible|good|nice|options?|products?|items?|"
+        r"one|two|three|four|five|six|seven|eight|nine|ten|on|in|for|with|and|from|to|of|my|me|this|that)\b",
+        " ",
+        cq,
+    )
+    cq = re.sub(r"(?i)^\s*\d{1,2}\s+(?=[a-z])", " ", cq)
+    cq = re.sub(r"(?i)\b\d{1,2}\s+(?=(?:mobile|phone|smartphone|laptop|earbud|watch|tv|tablet|headphone)s?\b)", " ", cq)
+    cq = re.sub(r"[,.;:!?₹/\\]+", " ", cq)
+    cq = re.sub(r"\s+", " ", cq).strip()
+    return cq
+
+
 def parse_shopping_request(
     raw_text: str,
     *,
@@ -218,23 +419,44 @@ def parse_shopping_request(
     quantity: int = 1,
     query_hint: str = "",
 ) -> dict[str, Any]:
-    """Extract clean shopping query, platform, budget, rating, count, variant, and quantity at 0 LLM tokens."""
+    """Extract clean shopping query, platform, budget range, specs, rating, count, variant, and quantity at 0 LLM tokens."""
     txt = (raw_text or "").strip()
     q_hint = (query_hint or "").strip()
     meta_txt = f"{q_hint} {txt}".strip() if (q_hint and txt and q_hint.lower() not in txt.lower()) else (txt or q_hint)
     plat = normalize_ecommerce_site(site, url, meta_txt)
-    budget = max_budget if max_budget is not None else parse_budget_inr(meta_txt)
+    rng_min, rng_max = parse_budget_range_inr(meta_txt)
+    budget = max_budget if max_budget is not None else (rng_max if rng_max is not None else parse_budget_inr(meta_txt))
+    min_budget = rng_min if (rng_min is not None and (budget is None or rng_min < budget)) else None
     rating = min_rating if min_rating is not None else parse_min_rating(meta_txt)
     qty = quantity if quantity and int(quantity) > 1 else parse_quantity_from_text(meta_txt, default=1)
     req_count = parse_requested_count(meta_txt, default=5, max_count=5)
+    specs_req = parse_spec_requirements(meta_txt)
     low_txt = meta_txt.lower()
-    wants_cheapest = bool(re.search(r"\b(cheapest|lowest\s+price|low\s+to\s+high|most\s+affordable|entry\s+level)\b", low_txt))
+    wants_cheapest = bool(re.search(r"\b(cheapest|lowest\s+price|low\s+to\s+high|most\s+affordable|entry\s+level|kammi\s+price)\b", low_txt))
     wants_best_in_tier = (not wants_cheapest) and bool(
-        re.search(r"\b(best|top|compare|good|flagship|recommended|five|three|four|\d+\s+best)\b", low_txt)
+        re.search(r"\b(best|top|compare|good|nalla|flagship|recommended|five|three|four|\d+\s+best)\b", low_txt)
     )
 
+    # Prefer explicit caller `query_hint` when present so Tanglish `goal` never pollutes search terms!
+    clean_q = _clean_shopping_query_text(q_hint) if q_hint else _clean_shopping_query_text(txt)
+    if len(clean_q) < 2 and txt:
+        clean_q = _clean_shopping_query_text(txt)
+    if len(clean_q) < 2:
+        # If user only gave brand/specs (e.g. '8GB RAM 5G'), fall back cleanly to 'mobile' if phone specs exist
+        if specs_req.get("min_ram_gb") or specs_req.get("min_battery_mah") or "5g" in (specs_req.get("spec_keywords") or []):
+            clean_q = "5G mobile"
+        else:
+            clean_q = q_hint or txt
+
+    # Normalize redundant trailing 'mobile'/'phone' after a specific model name when adding to cart
+    # (e.g. 'OnePlus Nord CE 6 Lite 5G mobile' -> 'OnePlus Nord CE 6 Lite 5G')
+    if not _is_generic_category_query(clean_q):
+        stripped_tail = re.sub(r"(?i)\s+(?:mobile|smartphone|phone)$", "", clean_q).strip()
+        if len(stripped_tail) >= 4 and not _is_generic_category_query(stripped_tail):
+            clean_q = stripped_tail
+
     var_str = (variant or "").strip()
-    if not var_str:
+    if not var_str and not _is_generic_category_query(clean_q):
         found_vars: list[str] = []
         m_size = re.search(r"\bsize\s*[:=]?\s*(xxxl|xxl|xl|xs|[sml]|\d{2})\b", meta_txt, re.I)
         if m_size:
@@ -243,67 +465,27 @@ def parse_shopping_request(
         if m_mem:
             found_vars.append(re.sub(r"\s+", " ", m_mem.group(1).strip()))
         var_str = ", ".join(found_vars)
-
-    def _clean_query_text(source_text: str) -> str:
-        cq = (source_text or "").strip()
-        # Strip trailing comparison price/rating tags like '— ₹29,999' or '(price ₹29,999)'
-        cq = re.sub(r"(?i)\s*(?:—|–|-)\s*(?:₹|rs\.?|inr)\s*[\d,]+.*$", " ", cq)
-        cq = re.sub(r"(?i)\(\s*price\s*(?:₹|rs\.?|inr)?\s*[\d,]+\s*\)", " ", cq)
-        # Strip multi-word English & Tanglish intent wrappers before single-token cleanup
-        cq = re.sub(
-            r"(?i)\b(?:open\s+found\s+product\s+page\s+for|direct\s+page\s+order\s+prepare\s+for|"
-            r"1\s+right\s+option\s+already\s+parsed|already\s+parsed|add(?:\s+it)?\s+to\s+(?:my\s+)?cart|"
-            r"verify(?:\s+the)?\s+cart|do\s+not\s+place(?:\s+the)?\s+order|order\s+poda\s+vendam|"
-            r"checkout\s+poga\s+vendam|cart-la\s+add(?:\s+pannitu|\s+pannu)?|cart\s+la\s+add(?:\s+pannitu|\s+pannu)?)\b",
-            " ",
-            cq,
-        )
-        # Strip currency budget phrases (note: '₹' is non-word so NEVER guard it with '\b'!)
-        cq = re.sub(
-            r"(?i)(?:(?:under|below|within|budget(?:-kulla|\s+kulla|\s+of)?)\s*)?(?:₹|rs\.?|inr)\s*[\d,]+k?(?:\s*budget(?:-kulla|\s+kulla)?)?",
-            " ",
-            cq,
-        )
-        # Clean natural-language wrappers (English & Tanglish) so search receives crisp product keywords
-        cq = re.sub(
-            r"(?i)\b(?:ultron|please|search\s+for|find(?:\s+me)?|show(?:\s+me)?|give(?:\s+me)?|list|suggest|buy|order|shop\s+for|compare|best|top|"
-            r"prepare\s+checkout|add\s+to\s+cart|check\s+price|"
-            r"on\s+(?:amazon|flipkart|meesho|shopsy|shopsee)|(?:amazon|flipkart|meesho|shopsy|shopsee)(?:-la|\s+la)?|"
-            r"under\s*[\d,]+k?|below\s*[\d,]+k?|within\s*[\d,]+k?|"
-            r"budget(?:-kulla|\s+kulla|\s+of)?\s*[\d,]*k?|budget(?:-kulla|\s+kulla)|"
-            r"rating\s*(?:above|over|>=)?\s*\d(?:\.\d)?\+?|cart-la|pannitu|pannu|panni|poda|podu|vendam|poga|kudu|kaattu|thedu|nalla)\b",
-            " ",
-            cq,
-        )
-        # Strip Tanglish accusative suffix like 'phone-a' -> '' or 'mobile-a' -> 'mobile'
-        cq = re.sub(r"(?i)\bphone-a\b", " ", cq)
-        cq = re.sub(r"(?i)\b([a-z0-9]{3,})-a\b", r"\1", cq)
-        # Remove leftover count words and leading/trailing articles/prepositions (e.g. 'the five mobile phones' -> 'mobile phones')
-        cq = re.sub(
-            r"(?i)\b(?:the|a|an|some|any|distinct|eligible|good|options|products|items|one|two|three|four|five|six|seven|eight|nine|ten)\b",
-            " ",
-            cq,
-        )
-        cq = re.sub(r"(?i)^\s*\d{1,2}\s+(?=[a-z])", " ", cq)
-        cq = re.sub(r"(?i)\b\d{1,2}\s+(?=(?:mobile|phone|smartphone|laptop|earbud|watch|tv|tablet|headphone)s?\b)", " ", cq)
-        cq = re.sub(r"[,.;:!?₹]+", " ", cq)
-        cq = re.sub(r"\s+", " ", cq).strip()
-        return cq
-
-    # Prefer explicit caller `query_hint` when present so Tanglish `goal` never pollutes search terms!
-    clean_q = _clean_query_text(q_hint) if q_hint else _clean_query_text(txt)
-    if len(clean_q) < 2 and txt:
-        clean_q = _clean_query_text(txt)
-    if len(clean_q) < 2:
-        clean_q = q_hint or txt
+    elif not var_str:
+        # Still extract explicit size/memory on generic queries for Phase 3 parser compatibility
+        found_vars = []
+        m_size = re.search(r"\bsize\s*[:=]?\s*(xxxl|xxl|xl|xs|[sml]|\d{2})\b", meta_txt, re.I)
+        if m_size:
+            found_vars.append(m_size.group(1).upper())
+        m_mem = re.search(r"\b(\d{1,2}\s*gb\s*(?:ram)?(?:\s*/\s*\d{2,3}\s*gb)?|\d{2,3}\s*gb\s*(?:rom|storage)?)\b", meta_txt, re.I)
+        if m_mem:
+            found_vars.append(re.sub(r"\s+", " ", m_mem.group(1).strip()))
+        var_str = ", ".join(found_vars)
 
     return {
         "platform": plat,
         "platform_name": ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title()),
         "clean_query": clean_q,
+        "is_generic_query": _is_generic_category_query(clean_q),
+        "min_budget": min_budget,
         "max_budget": budget,
         "min_rating": rating,
         "requested_count": req_count,
+        "requested_specs": specs_req,
         "wants_best_in_tier": wants_best_in_tier,
         "wants_cheapest": wants_cheapest,
         "variant": var_str,
@@ -391,7 +573,14 @@ def parse_food_grocery_request(
 # ── Compact Read-Only DOM Extractors (0 LLM Tokens) ─────────────────────────
 
 _EXTRACT_PRODUCTS_JS = r"""(() => {
+  window.__ultronCardSeq = window.__ultronCardSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const isVis = el => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+  };
   const walkText = el => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const a = [];
@@ -404,21 +593,24 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
   };
   const out = [];
   const seen = new Set();
+  const isAmazonHost = /amazon\./i.test(location.hostname || '');
   // Support Amazon, Flipkart (2026 DOM + legacy), Meesho, Shopsy, and generic e-commerce product cards
-  const selectors = [
-    '[data-component-type="s-search-result"]',
-    '[data-asin]:not([data-asin=""])',
-    '[data-id]',
-    'div.tUxRFH',
-    'div._75nlfW > div',
-    '[data-testid*="product" i]',
-    '[class*="ProductCard" i]',
-    '[class*="NewProductCard" i]',
-    '.product-card',
-    '.product-item',
-    'article.product',
-    'article[data-product]'
-  ];
+  const selectors = isAmazonHost
+    ? ['[data-component-type="s-search-result"]']
+    : [
+        '[data-component-type="s-search-result"]',
+        '[data-asin]:not([data-asin=""])',
+        '[data-id]',
+        'div.tUxRFH',
+        'div._75nlfW > div',
+        '[data-testid*="product" i]',
+        '[class*="ProductCard" i]',
+        '[class*="NewProductCard" i]',
+        '.product-card',
+        '.product-item',
+        'article.product',
+        'article[data-product]'
+      ];
   const nodes = [];
   const seenNodes = new Set();
   for (const sel of selectors) {
@@ -437,56 +629,99 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
     .trim();
   for (const card of nodes) {
     const txt = clean(walkText(card));
-    if (txt.length < 12 || txt.length > 2200) continue;
-    const priceM = txt.match(/(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?/i);
-    const priceNum = priceM ? parsePrice(priceM[0]) : null;
+    if (txt.length < 12 || txt.length > 2600) continue;
+
+    // Selling price: on Amazon prefer structured non-strikethrough `.a-price` so MRP/EMI NEVER leaks in!
+    let priceText = '';
+    let priceNum = null;
+    if (isAmazonHost) {
+      const offEl = card.querySelector('.a-price:not([data-a-strike="true"]) .a-offscreen');
+      const wholeEl = card.querySelector('.a-price:not([data-a-strike="true"]) .a-price-whole');
+      if (offEl) {
+        const pOff = parsePrice(clean(offEl.innerText || offEl.textContent || ''));
+        if (pOff !== null) { priceNum = pOff; priceText = `₹${Math.round(pOff).toLocaleString('en-IN')}`; }
+      }
+      if (priceNum === null && wholeEl) {
+        const wClean = clean(wholeEl.innerText || '').replace(/[^\d,]/g, '');
+        if (wClean) { priceNum = parseFloat(wClean.replace(/,/g, '')); priceText = `₹${wClean}`; }
+      }
+    }
+    if (priceNum === null) {
+      const priceM = txt.match(/(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?/i);
+      if (priceM) {
+        priceText = priceM[0];
+        priceNum = parsePrice(priceM[0]);
+      }
+    }
     if (priceNum === null) continue;
 
-    // Extract clean product title — check Flipkart 2026 (.RG5Slk), legacy (.KzDlHZ/.wjcEIp), headings, and card img[alt];
-    // NEVER fall back to outer card <a> containing specs + ratings!
-    const titleEl = card.querySelector('.RG5Slk, .KzDlHZ, .wjcEIp, h2 a, h2, h3, .product-title, [data-testid*="title" i], [class*="ProductTitle" i], a[title]');
-    const imgEl = card.querySelector('img[src*="rukminim"], img[src*="flixcart"], img[src*="media-amazon"], img[alt]:not([alt=""]), img');
+    // Extract clean product title — check Amazon h2, Flipkart 2026 (.RG5Slk), legacy (.KzDlHZ/.wjcEIp), headings, and img[alt]
+    const titleEl = card.querySelector('.RG5Slk, .KzDlHZ, .wjcEIp, h2 a span, h2 span, h2 a, h2, h3, .product-title, [data-testid*="title" i], [class*="ProductTitle" i], a[title]');
+    const imgEl = card.querySelector('img.s-image, img[src*="rukminim"], img[src*="flixcart"], img[src*="media-amazon"], img[alt]:not([alt=""]), img');
     const imgAlt = imgEl ? stripBadges(imgEl.getAttribute('alt') || '') : '';
     let title = stripBadges(titleEl ? (titleEl.getAttribute('title') || walkText(titleEl)) : '');
-    if ((!title || title.length < 3 || title.length > 140) && imgAlt && imgAlt.length >= 4 && !/^(image|product|flipkart|assured)$/i.test(imgAlt)) {
+    if ((!title || title.length < 3 || title.length > 165) && imgAlt && imgAlt.length >= 4 && !/^(image|image placeholder|product|flipkart|assured)$/i.test(imgAlt)) {
       title = imgAlt;
     }
     if (!title || title.length < 3) {
       const leaf = Array.from(card.querySelectorAll('div, span, a')).find(el => {
         if (el.children.length > 0) return false;
         const t = stripBadges(el.innerText || '');
-        return t.length >= 6 && t.length <= 115 && !/^(?:₹|Rs\.?|INR|\$|\d[\d,]*\s*(?:Ratings?|Reviews?)|%|\d\.\d|Lowest price|Super Deals|Hot Deal|Off on Exchange|Bank Offer)/i.test(t);
+        return t.length >= 6 && t.length <= 125 && !/^(?:₹|Rs\.?|INR|\$|\d[\d,]*\s*(?:Ratings?|Reviews?)|%|\d\.\d|Lowest price|Super Deals|Hot Deal|Off on Exchange|Bank Offer)/i.test(t);
       });
-      title = leaf ? stripBadges(leaf.innerText || '') : stripBadges(txt.slice(0, 85));
+      title = leaf ? stripBadges(leaf.innerText || '') : stripBadges(txt.slice(0, 95));
     }
     if (!title || title.length < 3) continue;
 
-    const linkEl = card.querySelector('a[href*="/p/"], a[href*="/dp/"]') || card.querySelector('a[href]') || (card.tagName === 'A' ? card : null);
-    const href = linkEl ? (linkEl.href || '') : '';
+    const linkEl = card.querySelector('a[href*="/p/"], a[href*="/dp/"]') || card.querySelector('h2 a[href]') || card.querySelector('a[href]') || (card.tagName === 'A' ? card : null);
+    let href = linkEl ? (linkEl.href || '') : '';
     let pid = (card.getAttribute('data-id') || card.getAttribute('data-asin') || '').trim();
     if (!pid && href) {
       const pm = href.match(/[?&]pid=([A-Z0-9]+)/i) || href.match(/\/dp\/([A-Z0-9]{10})/i);
       if (pm) pid = pm[1];
     }
+    // Canonical Amazon /dp/<ASIN> URL avoids broken /sspa/click ad redirects and guarantees exact ASIN match!
+    if (isAmazonHost && pid && /^[A-Z0-9]{10}$/i.test(pid) && (!href || /\/sspa\/click/i.test(href) || !/\/dp\//i.test(href))) {
+      href = `${location.origin}/dp/${pid}`;
+    }
     const dedupKey = pid ? `pid:${pid.toLowerCase()}` : `t:${title.toLowerCase()}`;
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);
 
+    const isSponsored = Boolean(
+      card.classList.contains('AdHolder') ||
+      /\bsponsored\b/i.test(txt.slice(0, 180)) ||
+      (linkEl && /\/sspa\/click/i.test(linkEl.getAttribute('href') || ''))
+    );
+
     const imgSrc = imgEl ? (imgEl.currentSrc || imgEl.src || '').trim() : '';
-    const rrFullM = txt.match(/\b([1-5](?:\.\d)?)\s*([\d,]+\s*Ratings?(?:\s*&\s*[\d,]+\s*Reviews?)?)/i);
-    const ratingM = rrFullM || txt.match(/\b([1-5](?:\.\d)?)\s*(?:★|⭐|stars?|out\s+of\s+5|ratings?)/i) || txt.match(/\b([1-5]\.\d)\b/);
-    const ratingStr = ratingM ? ratingM[1] : '';
-    const reviewsStr = rrFullM && rrFullM[2] ? clean(rrFullM[2]) : '';
+    let ratingStr = '';
+    let reviewsStr = '';
+    if (isAmazonHost) {
+      const amzStar = card.querySelector('i[class*="a-star-"] span.a-icon-alt, span[aria-label*="out of 5 stars"]');
+      const amzStarTxt = clean(amzStar ? (amzStar.textContent || amzStar.getAttribute('aria-label') || '') : '');
+      const rm = amzStarTxt.match(/\b([1-5](?:\.\d)?)\s*out\s+of\s+5/i);
+      if (rm) ratingStr = rm[1];
+      const amzRev = card.querySelector('a[href*="#customerReviews"] span, span.s-underline-text');
+      const rvt = clean(amzRev ? (amzRev.innerText || '') : '');
+      if (rvt && /[\d.]/.test(rvt)) reviewsStr = rvt;
+    }
+    if (!ratingStr) {
+      const rrFullM = txt.match(/(?<![\d,])([1-5](?:\.\d)?)(?![\d,])\s*([\d,]+\s*Ratings?(?:\s*&\s*[\d,]+\s*Reviews?)?)/i);
+      const ratingM = rrFullM || txt.match(/(?<![\d,])([1-5](?:\.\d)?)(?![\d,])\s*(?:★|⭐|stars?|out\s+of\s+5|ratings?)/i) || txt.match(/(?<![\d,])([1-5]\.\d)(?![\d,])/);
+      ratingStr = ratingM ? ratingM[1] : '';
+      if (rrFullM && rrFullM[2]) reviewsStr = clean(rrFullM[2]);
+    }
     const specLines = Array.from(card.querySelectorAll('li, .spec, .specs')).map(x => clean(x.innerText)).filter(Boolean).slice(0, 8);
-    const deliveryM = txt.match(/(?:free\s+delivery[^\n|]{0,30}|delivery\s+by\s+[^|\n]{3,35}|arrives\s+[^|\n]{3,35}|tomorrow|in\s+\d+\s+days)/i);
-    const sellerM = txt.match(/(?:seller|sold\s+by|supplier)[:\s]+([^|\n]{2,45})/i);
+    const deliveryM = txt.match(/(?:free\s+delivery[^\n|]{0,35}|delivery\s+by\s+[^|\n]{3,35}|arrives\s+[^|\n]{3,35}|tomorrow|in\s+\d+\s+days)/i);
+    const sellerM = txt.match(/(?:^|\b)(?:sold\s+by|supplier)[:\s]+([^|\n]{2,45})/i);
     const oos = /\b(out\s+of\s+stock|currently\s+unavailable|sold\s+out|not\s+available|coming\s+soon)\b/i.test(txt);
     const lowStockM = txt.match(/\b(only\s+\d+\s+left(?:\s+in\s+stock)?)\b/i);
     const availability = oos ? 'Out of Stock' : (lowStockM ? clean(lowStockM[1]) : 'In Stock');
     out.push({
       pid,
-      title: title.slice(0, 140),
-      price_text: priceM ? priceM[0] : '',
+      title: title.slice(0, 160),
+      price_text: priceText,
       price_num: priceNum,
       rating: ratingStr,
       rating_num: ratingStr ? parseFloat(ratingStr) : null,
@@ -497,9 +732,111 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
       seller: sellerM ? clean(sellerM[1]) : '',
       availability,
       in_stock: !oos,
+      sponsored: isSponsored,
       href: href.slice(0, 450),
     });
     if (out.length >= 24) break;
+  }
+
+  // Semantic React-Native-Web product-grid fallback (e.g. Shopsy 2026 where cards are plain <div>s with NO [data-id] or <a>!)
+  if (out.length === 0) {
+    const priceLeaves = Array.from(document.querySelectorAll('div, span, p, h5')).filter(el => {
+      if (!isVis(el) || el.children.length > 0 || el.closest('header, nav, footer')) return false;
+      const r = el.getBoundingClientRect();
+      return r.top > 100 && /^₹\s*[\d,]+(?:\.\d{1,2})?$/.test(clean(el.innerText || ''));
+    });
+    const usedBoxes = new Set();
+    for (const pl of priceLeaves) {
+      let cur = pl.parentElement;
+      let best = null;
+      for (let d = 0; d < 10 && cur; d++) {
+        const r = cur.getBoundingClientRect();
+        const imgs = cur.querySelectorAll('img');
+        const bt = clean(cur.innerText || '');
+        if (imgs.length >= 1 && r.width >= 140 && r.width <= 480 && r.height >= 180 && r.height <= 680 && bt.length >= 16 && bt.length <= 650) {
+          best = cur;
+          const par = cur.parentElement;
+          if (par && par.querySelectorAll('img[src*="rukminim"], img[src*="flixcart"], img[src*="meesho"], img').length > imgs.length) {
+            break;
+          }
+        }
+        cur = cur.parentElement;
+      }
+      if (!best || usedBoxes.has(best)) continue;
+      usedBoxes.add(best);
+
+      const lines = (best.innerText || '').split('\n').map(clean).filter(Boolean);
+      const isMetaLine = l => /^(?:₹\s*[\d,]+(?:\.\d{1,2})?|\d{1,2}%\s*off|bank\s+offer|hot\s+deal|bestseller|ad|sponsored|free\s+delivery|trending|only\s+few\s+left|\([\d,]+\)|[1-5](?:\.\d)?|★|⭐)$/i.test(l);
+      const titleLine = lines.find(l => l.length >= 6 && !isMetaLine(l)) || '';
+      if (!titleLine) continue;
+
+      const priceLines = lines.filter(l => /^₹\s*[\d,]+(?:\.\d{1,2})?$/.test(l));
+      if (!priceLines.length) continue;
+      const p0 = parsePrice(priceLines[0]);
+      if (p0 === null) continue;
+      // On Shopsy/Meesho selling price appears first (lower than crossed-out MRP)
+      let priceText = priceLines[0];
+      let priceNum = p0;
+      if (priceLines.length >= 2) {
+        const p1 = parsePrice(priceLines[1]);
+        if (p1 !== null && p1 < p0 && p1 >= p0 * 0.15) {
+          priceText = priceLines[1];
+          priceNum = p1;
+        }
+      }
+
+      let ratingStr = '';
+      let reviewsStr = '';
+      for (let i = 0; i < lines.length; i++) {
+        if (/^[1-5](?:\.\d)?$/.test(lines[i])) {
+          const nxt = lines[i + 1] || '';
+          if (/^\([\d,]+\)$/.test(nxt) || /ratings?/i.test(nxt)) {
+            ratingStr = lines[i];
+            reviewsStr = nxt;
+            break;
+          }
+        }
+      }
+
+      const imgEl = best.querySelector('img');
+      const imgSrc = imgEl ? (imgEl.currentSrc || imgEl.src || '').trim() : '';
+      const aEl = best.querySelector('a[href*="/p/"], a[href*="/dp/"]') || best.querySelector('a[href]') || best.closest('a[href]');
+      const href = aEl ? (aEl.href || '') : '';
+      let pid = '';
+      if (href) {
+        const pm = href.match(/[?&]pid=([A-Z0-9]+)/i) || href.match(/\/p\/([a-z0-9]+)/i);
+        if (pm) pid = pm[1];
+      }
+      const dedupKey = pid ? `pid:${pid.toLowerCase()}` : `t:${titleLine.toLowerCase()}`;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+
+      const clickTarget = imgEl || best;
+      const cid = clickTarget.getAttribute('data-ultron-card-click') || ('u_card_' + (window.__ultronCardSeq++));
+      clickTarget.setAttribute('data-ultron-card-click', cid);
+      const isSponsored = lines.some(l => /^(?:ad|sponsored)$/i.test(l));
+      const oos = /\b(out\s+of\s+stock|currently\s+unavailable|sold\s+out)\b/i.test(lines.join(' '));
+
+      out.push({
+        pid,
+        title: titleLine.slice(0, 160),
+        price_text: priceText,
+        price_num: priceNum,
+        rating: ratingStr,
+        rating_num: ratingStr ? parseFloat(ratingStr) : null,
+        reviews_text: reviewsStr,
+        image_url: imgSrc.slice(0, 360),
+        specs: [],
+        delivery: lines.find(l => /free\s+delivery/i.test(l)) || '',
+        seller: '',
+        availability: oos ? 'Out of Stock' : 'In Stock',
+        in_stock: !oos,
+        sponsored: isSponsored,
+        href: href.slice(0, 450),
+        card_selector: `[data-ultron-card-click="${cid}"]`,
+      });
+      if (out.length >= 24) break;
+    }
   }
   return out;
 })()"""
@@ -1003,17 +1340,48 @@ def discover_urls_for_query(query: str, max_results: int = 5) -> list[dict[str, 
     return out
 
 
+def parse_budget_range_inr(text: str) -> tuple[Optional[float], Optional[float]]:
+    """Parse explicit INR price ranges like '20000 to 30000', '20k-30k', 'between 15000 and 25000'."""
+    s = (text or "").strip().lower().replace(",", "")
+    if not s:
+        return None, None
+    m = re.search(
+        r"(?:between\s+)?(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(k)?\s*(?:to|and|-|–|—)\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(k)?\b",
+        s,
+    )
+    if not m:
+        return None, None
+    try:
+        v1 = float(m.group(1)) * (1000.0 if m.group(2) else 1.0)
+        v2 = float(m.group(3)) * (1000.0 if m.group(4) else 1.0)
+        # Guard against matching RAM/storage like '8-128' or dates like '12-31'
+        if v1 >= 100 and v2 > v1:
+            return v1, v2
+    except Exception:
+        pass
+    return None, None
+
+
 def parse_budget_inr(text: str) -> Optional[float]:
-    """Parse Indian or numeric budget strings like '₹30,000', '30k', 'under 25000', 'under 80'."""
+    """Parse Indian or numeric budget strings like '₹30,000', '30k', 'under 25000', '30000-kulla', 'under 80'."""
     s = (text or "").strip().lower().replace(",", "")
     if not s:
         return None
-    m_k = re.search(r"(?:₹|rs\.?|inr|under|below|budget|within)?\s*(\d+(?:\.\d+)?)\s*k\b", s)
+    _rmin, rmax = parse_budget_range_inr(s)
+    if rmax is not None:
+        return rmax
+    m_k = re.search(r"(?:₹|rs\.?|inr|under|below|budget|within|around)?\s*(\d+(?:\.\d+)?)\s*k(?:\b|-?kulla)", s)
     if m_k:
         return float(m_k.group(1)) * 1000.0
-    m_n = re.search(r"(?:₹|rs\.?|inr|under|below|budget|within)\s*(?:₹|rs\.?|inr)?\s*(\d{2,8})\b", s)
+    m_n = re.search(r"(?:₹|rs\.?|inr|under|below|budget(?:-kulla|\s+kulla)?|within|around)\s*(?:₹|rs\.?|inr)?\s*(\d{2,8})\b", s)
     if m_n:
         return float(m_n.group(1))
+    m_ta = re.search(r"\b(\d{3,8})\s*(?:-?\s*kulla|rupees?|rupess|rupa|rs\.?|inr)\b", s)
+    if m_ta:
+        return float(m_ta.group(1))
+    m_with = re.search(r"\b(?:with|for|at)\s+(\d{3,6})\b", s)
+    if m_with:
+        return float(m_with.group(1))
     m_plain = re.fullmatch(r"\d{2,8}", s)
     if m_plain:
         return float(m_plain.group(0))
@@ -1036,75 +1404,133 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
   const cutM = fullBody.match(cutRe);
   const body = cutM ? fullBody.slice(0, cutM.index) : fullBody;
 
-  const h1Text = clean(document.querySelector('h1')?.innerText || '');
-  const titleText = h1Text || clean(document.title || '');
-  const h1Pos = h1Text ? body.indexOf(h1Text) : -1;
+  // Title: prefer Amazon #productTitle / h1#title, else skip Amazon pqv-ingress/EMI h1s, else clean Shopsy document.title
+  const prodTitleEl = document.querySelector('#productTitle, h1#title');
+  let h1Text = clean(prodTitleEl?.innerText || '');
+  if (!h1Text) {
+    const goodH1 = Array.from(document.querySelectorAll('h1')).find(h => {
+      if (!isVis(h)) return false;
+      if (/^(?:pqv-ingress|attach-warranty-header|pqv-title)$/i.test(h.id || '')) return false;
+      const t = clean(h.innerText || '');
+      return t.length >= 4 && !/^(?:product\s+summary|standard\s+plans|add\s+to\s+your\s+order|about\s+this\s+item|product\s+information|replacement)/i.test(t);
+    });
+    h1Text = clean(goodH1?.innerText || '');
+  }
+  const cleanDocTitle = clean(document.title || '')
+    .replace(/\s*Price\s+in\s+India\s*-\s*Buy\s+.*$/i, '')
+    .replace(/\s*:\s*(?:Amazon\.in|Shopsy\.in|Flipkart\.com|Meesho)[^|]*$/i, '')
+    .replace(/\s*\|\s*(?:Amazon\.in|Shopsy\.in|Flipkart\.com|Meesho).*$/i, '')
+    .trim();
+  const titleText = h1Text || cleanDocTitle || clean(document.title || '');
+  const h1Pos = h1Text ? body.indexOf(h1Text) : (titleText ? body.indexOf(titleText.slice(0, 32)) : -1);
   const afterH1 = h1Pos >= 0 ? body.slice(h1Pos) : body;
   const pidM = location.href.match(/[?&]pid=([A-Z0-9]+)/i) || location.href.match(/\/dp\/([A-Z0-9]{10})/i);
   const pagePid = pidM ? pidM[1] : '';
 
   // Primary product hero image ONLY from top product gallery (above Similar Products)
   let heroImg = '';
-  const heroImgs = Array.from(document.querySelectorAll('img')).filter(img => {
-    if (!isVis(img)) return false;
-    const r = img.getBoundingClientRect();
-    const src = img.currentSrc || img.src || '';
-    if (!src || src.startsWith('data:') || r.width < 120 || r.height < 120) return false;
-    if (img.closest('header, nav, footer')) return false;
-    return true;
-  });
-  if (heroImgs.length) {
-    heroImgs.sort((a, b) => (a.getBoundingClientRect().top + window.scrollY) - (b.getBoundingClientRect().top + window.scrollY));
-    const preferred = heroImgs.find(i => /rukminim|flixcart|media-amazon|meesho|product|mobile/i.test(i.currentSrc || i.src || '')) || heroImgs[0];
-    heroImg = (preferred.currentSrc || preferred.src || '').slice(0, 360);
+  const amzLanding = document.querySelector('#landingImage, #imgTagWrapperId img');
+  if (amzLanding && isVis(amzLanding)) {
+    heroImg = (amzLanding.currentSrc || amzLanding.src || '').slice(0, 360);
+  }
+  if (!heroImg) {
+    const heroImgs = Array.from(document.querySelectorAll('img')).filter(img => {
+      if (!isVis(img)) return false;
+      const r = img.getBoundingClientRect();
+      const src = img.currentSrc || img.src || '';
+      if (!src || src.startsWith('data:') || r.width < 120 || r.height < 120) return false;
+      if (img.closest('header, nav, footer')) return false;
+      return true;
+    });
+    if (heroImgs.length) {
+      heroImgs.sort((a, b) => (a.getBoundingClientRect().top + window.scrollY) - (b.getBoundingClientRect().top + window.scrollY));
+      const preferred = heroImgs.find(i => /rukminim|flixcart|media-amazon|meesho|product|mobile/i.test(i.currentSrc || i.src || '')) || heroImgs[0];
+      heroImg = (preferred.currentSrc || preferred.src || '').slice(0, 360);
+    }
   }
 
   const specs = [];
   const seen = new Set();
   const addSpec = line => {
-    const c = clean(line).slice(0, 150);
+    const c = clean(line).replace(/^[•·\-–]\s*/, '').trim().slice(0, 160);
     if (!c || c.length < 4) return;
-    if (/^(?:My Profile|Flipkart Plus|Orders|Wishlist|Become a Seller|Rewards|Gift Cards|Notification|24x7 Customer|Advertise|Download App|All details|Showcase|Specifications|Warranty|Manufacturer info|Show More|Product highlights)$/i.test(c)) return;
+    if (/^(?:My Profile|Flipkart Plus|Orders|Wishlist|Become a Seller|Rewards|Gift Cards|Notification|24x7 Customer|Advertise|Download App|All details|Showcase|Specifications|Warranty|Manufacturer info|Show More|Product highlights|Highlights)$/i.test(c)) return;
+    if (/(?:emi\s+plan|interest\s*\(pa\)|installment|standard\s+plans|₹\s*[\d,]+\s*x\s*\d+\s*m)/i.test(c)) return;
     if (!seen.has(c.toLowerCase())) { seen.add(c.toLowerCase()); specs.push(c); }
   };
 
-  // 1. Flipkart 2026 Product highlights block (<div> layout between 'Product highlights' and 'All details' / 'Protection plans')
-  const hiM = body.match(/Product\s+highlights\s*\n([\s\S]{10,1200}?)(?:\n\s*(?:All\s+details|Showcase|Specifications|Protection\s+plans|Digital\s+plans|Ratings\s*&\s*Reviews|Questions\s+and\s+Answers)\b|$)/i);
+  // 0. Amazon structured product overview tables & About-this-item bullets (avoids hidden EMI modal tables!)
+  for (const tr of Array.from(document.querySelectorAll('#productOverview_feature_div tr, #productDetails_techSpec_section_1 tr, #productDetails_detailBullets_sections1 tr')).slice(0, 30)) {
+    if (!isVis(tr)) continue;
+    const cells = Array.from(tr.querySelectorAll('th, td')).map(c => clean(c.innerText)).filter(Boolean);
+    if (cells.length >= 2) addSpec(`${cells[0]}: ${cells.slice(1).join(' ')}`);
+    if (specs.length >= 16) break;
+  }
+  for (const li of Array.from(document.querySelectorAll('#feature-bullets li')).slice(0, 12)) {
+    if (!isVis(li)) continue;
+    const t = clean(li.innerText);
+    if (t.length >= 8 && !/^see\s+more\s+product\s+details$/i.test(t)) addSpec(t);
+    if (specs.length >= 16) break;
+  }
+
+  // 1. Flipkart 2026 & Shopsy 'Highlights' / 'Product highlights' block
+  const hiM = body.match(/(?:Product\s+highlights|Highlights)\s*\n([\s\S]{10,1200}?)(?:\n\s*(?:Product\s+Highlights|All\s+details|Showcase|Specifications|Protection\s+plans|Digital\s+plans|Frequently\s+Bought|Ratings\s*&\s*Reviews|Questions\s+and\s+Answers)\b|$)/i);
   if (hiM && hiM[1]) {
     for (const ln of hiM[1].split('\n')) {
-      const t = clean(ln);
+      const t = clean(ln).replace(/^[•·]\s*/, '').trim();
       if (t.length >= 4 && t.length <= 150) addSpec(t);
-      if (specs.length >= 14) break;
+      if (specs.length >= 16) break;
     }
   }
-  // 2. HTML specification tables (Amazon / Flipkart legacy / generic e-commerce)
-  for (const tr of Array.from(document.querySelectorAll('table tr')).slice(0, 50)) {
-    const cells = Array.from(tr.querySelectorAll('th, td')).map(c => clean(c.innerText)).filter(Boolean);
-    if (cells.length >= 2) {
-      addSpec(`${cells[0]}: ${cells.slice(1).join(' ')}`);
+  // 2. Visible HTML specification tables (Flipkart legacy / generic e-commerce; skip hidden EMI tables!)
+  if (specs.length < 10) {
+    for (const tr of Array.from(document.querySelectorAll('table tr')).slice(0, 50)) {
+      if (!isVis(tr)) continue;
+      if (tr.closest('[class*="emi" i], [id*="emi" i]')) continue;
+      const cells = Array.from(tr.querySelectorAll('th, td')).map(c => clean(c.innerText)).filter(Boolean);
+      if (cells.length >= 2) {
+        addSpec(`${cells[0]}: ${cells.slice(1).join(' ')}`);
+      }
+      if (specs.length >= 16) break;
     }
-    if (specs.length >= 16) break;
   }
   // 3. Bullet spec lists (excluding nav/header menus!)
   if (specs.length < 6) {
     for (const li of Array.from(document.querySelectorAll('li, .spec-item, [data-spec]')).slice(0, 90)) {
-      if (li.closest('header, nav, footer')) continue;
+      if (!isVis(li) || li.closest('header, nav, footer')) continue;
       const t = clean(li.innerText);
-      if (t.length >= 6 && t.length <= 145 && /\b(gb|ram|rom|mah|mp|inch|cm|snapdragon|dimensity|helio|exynos|bionic|tensor|processor|camera|battery|display|warranty|5g|amoled|hz|cotton|fabric|material|weight|bluetooth|waterproof|watt|size|color|colour)\b/i.test(t)) {
+      if (t.length >= 6 && t.length <= 145 && /\b(gb|ram|rom|mah|mp|inch|cm|snapdragon|dimensity|helio|exynos|bionic|tensor|processor|camera|battery|display|warranty|5g|amoled|hz|cotton|fabric|material|weight|bluetooth|waterproof|watt|size|color|colour|mic|playtime|anc)\b/i.test(t)) {
         addSpec(t);
       }
       if (specs.length >= 16) break;
     }
   }
 
-  // Extract ACTUAL displayed selling price anchored AFTER h1 (avoids picking wrong variant tile or EMI/bank-offer price!)
+  // Extract ACTUAL displayed selling price: check Amazon structured corePrice first, then Flipkart/Shopsy priceZone!
   let priceText = '';
   let priceNum = null;
+  const amzWhole = document.querySelector('#corePriceDisplay_desktop_feature_div .priceToPay .a-price-whole, #corePrice_feature_div .priceToPay .a-price-whole, .priceToPay .a-price-whole, #corePriceDisplay_desktop_feature_div .a-price:not([data-a-strike="true"]) .a-price-whole');
+  if (amzWhole && isVis(amzWhole)) {
+    const w = clean(amzWhole.innerText || '').replace(/[^\d,]/g, '');
+    if (w) {
+      priceNum = parseFloat(w.replace(/,/g, ''));
+      priceText = `₹${w}`;
+    }
+  }
+  if (priceNum === null) {
+    const amzOff = document.querySelector('#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen, #priceblock_ourprice, #priceblock_dealprice');
+    if (amzOff) {
+      const m = clean(amzOff.textContent || amzOff.innerText || '').match(/(?:₹|Rs\.?|INR|\$)\s*([\d,]+(?:\.\d{1,2})?)/i);
+      if (m) { priceText = clean(m[0]); priceNum = parseFloat(m[1].replace(/,/g, '')); }
+    }
+  }
   const priceZone = afterH1.slice(0, 900);
-  const fkPriceM = priceZone.match(/\d{1,2}%\s*(?:off)?\s*(?:₹\s*)?[\d,]+\s*(₹\s*[\d,]+)/i);
-  if (fkPriceM) {
-    priceText = clean(fkPriceM[1]);
-    priceNum = parseFloat(fkPriceM[1].replace(/[^\d.]/g, ''));
+  if (priceNum === null) {
+    const fkPriceM = priceZone.match(/\d{1,2}%\s*(?:off)?\s*(?:₹\s*)?[\d,]+\s*(₹\s*[\d,]+)/i);
+    if (fkPriceM) {
+      priceText = clean(fkPriceM[1]);
+      priceNum = parseFloat(fkPriceM[1].replace(/[^\d.]/g, ''));
+    }
   }
   if (priceNum === null) {
     const reP = /(?:₹|Rs\.?|INR|\$)\s*([\d,]+(?:\.\d{1,2})?)/gi;
@@ -1112,7 +1538,7 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
     while ((m = reP.exec(priceZone)) !== null) {
       const beforeCtx = priceZone.slice(Math.max(0, m.index - 28), m.index).toLowerCase();
       const afterCtx = priceZone.slice(m.index + m[0].length, m.index + m[0].length + 28).toLowerCase();
-      if (/(?:\+|buy\s+at|from|up\s*to|upto|save|exchange|emi|@|fee)\s*$/.test(beforeCtx)) continue;
+      if (/(?:\+|buy\s+at|from|up\s*to|upto|save|exchange|emi|@|fee|cashback|instant\s+discount)\s*$/.test(beforeCtx)) continue;
       if (/^\s*(?:off|\/m|\/day|\/quarter|x\s*\d|protect\s+promise|with\s+bank|cashback)/.test(afterCtx)) continue;
       const v = parseFloat(m[1].replace(/,/g, ''));
       if (!isNaN(v) && v > 0) {
@@ -1130,49 +1556,89 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
     }
   }
 
-  // Seller (cleanly strip 'See other sellers', ratings, and tenure suffix)
+  // Seller: check Amazon structured merchant block first, then anchor line-start (NEVER match 'Become a Seller'!)
   let seller = '';
-  const sellerM = afterH1.match(/(?:Seller|Sold\s+by|Supplier)[:\s]+([^\n]{2,90})/i) || body.match(/(?:Seller|Sold\s+by|Supplier)[:\s]+([^\n]{2,90})/i);
-  if (sellerM) {
-    seller = clean(sellerM[1])
-      .replace(/\s*(?:See\s+other\s+sellers|View\s+more|\d\.\d\s*[•★]|•\s*\d+).*$/i, '')
-      .trim();
+  const amzSellerEl = document.querySelector('#sellerProfileTriggerId, #merchant-info, #merchantInfoFeature_feature_div');
+  if (amzSellerEl && isVis(amzSellerEl)) {
+    const st = clean(amzSellerEl.innerText || '');
+    const sm = st.match(/sold\s+by\s+([^.|\n]{2,70}?)(?:\s+and\s+fulfilled|\s+fulfilled|\.$|$)/i);
+    seller = clean(sm ? sm[1] : st.replace(/^sold\s+by\s*/i, '')).slice(0, 70);
   }
-
-  // Delivery (handles multi-line 'Delivery by\nTomorrow, 11 PM' cleanly)
-  let delivery = '';
-  const delivM = afterH1.match(/(?:Delivery\s+by[\s\n]+[^\n]{2,45}|Free\s+delivery[^\n]{0,55}|Arrives\s+[^\n]{3,55}|Estimated\s+delivery[^\n]{3,55})/i)
-    || body.match(/(?:Delivery\s+by[\s\n]+[^\n]{2,45}|Free\s+delivery[^\n]{0,55}|Arrives\s+[^\n]{3,55})/i);
-  if (delivM) delivery = clean(delivM[0]);
-
-  // Rating & reviews count from afterH1
-  let ratingStr = '';
-  let reviewsStr = '';
-  const rrM = afterH1.match(/\b([1-5](?:\.\d)?)\s*(?:★|⭐|\|)?\s*([\d,]+\s*Ratings?(?:\s*&\s*[\d,]+\s*Reviews?)?)/i);
-  if (rrM) {
-    ratingStr = rrM[1];
-    reviewsStr = clean(rrM[2]);
-  } else {
-    const rPipeM = afterH1.match(/\b([1-5](?:\.\d)?)\s*\|\s*([\d,]+)\b/);
-    if (rPipeM) {
-      ratingStr = rPipeM[1];
-      reviewsStr = `${rPipeM[2]} Ratings`;
-    } else {
-      const rSimple = afterH1.match(/\b([1-5](?:\.\d)?)\s*(?:★|⭐|out\s+of\s+5|stars?)/i);
-      if (rSimple) ratingStr = rSimple[1];
+  if (!seller) {
+    const sellerM = afterH1.match(/(?:^|\n)\s*(?:Seller|Sold\s+by|Supplier)\s*[:\n]\s*([^\n]{2,90})/i)
+      || body.match(/(?:^|\n)\s*(?:Seller|Sold\s+by|Supplier)\s*[:\n]\s*([^\n]{2,90})/i);
+    if (sellerM) {
+      const candS = clean(sellerM[1])
+        .replace(/\s*(?:See\s+other\s+sellers|View\s+more|\d\.\d\s*[•★]|•\s*\d+).*$/i, '')
+        .trim();
+      if (candS && !/^(?:add\s+to\s+cart|buy\s+now|login|enter\s+pincode|cart)$/i.test(candS)) {
+        seller = candS;
+      }
     }
   }
 
-  // Availability strictly scoped to main product section (NOT Similar Products!)
-  const oosZone = afterH1.slice(0, 1400);
+  // Delivery: check Amazon structured delivery block first, then regex
+  let delivery = '';
+  const amzDelivEl = document.querySelector('#mir-layout-DELIVERY_BLOCK, #deliveryBlockMessage');
+  if (amzDelivEl && isVis(amzDelivEl)) {
+    delivery = clean(amzDelivEl.innerText || '').replace(/\s*Details\s*$/i, '').slice(0, 120);
+  }
+  if (!delivery) {
+    const delivM = afterH1.match(/(?:Delivery\s+by[\s\n]+[^\n]{2,45}|Free\s+delivery[^\n]{0,55}|Arrives\s+[^\n]{3,55}|Estimated\s+delivery[^\n]{3,55})/i)
+      || body.match(/(?:Delivery\s+by[\s\n]+[^\n]{2,45}|Free\s+delivery[^\n]{0,55}|Arrives\s+[^\n]{3,55})/i);
+    if (delivM) delivery = clean(delivM[0]);
+  }
+
+  // Rating & reviews count: Amazon structured #acrPopover first, else safe lookaround so '1,07,995' or '1 ★ 13,438' histogram NEVER yields rating '1'!
+  let ratingStr = '';
+  let reviewsStr = '';
+  const amzPop = document.querySelector('#acrPopover, span[data-hook="rating-out-of-text"]');
+  if (amzPop) {
+    const rt = clean(amzPop.getAttribute('title') || amzPop.innerText || '');
+    const rm = rt.match(/\b([1-5](?:\.\d)?)\s*out\s+of\s+5/i);
+    if (rm) ratingStr = rm[1];
+  }
+  const amzRevEl = document.querySelector('#acrCustomerReviewText');
+  if (amzRevEl && isVis(amzRevEl)) {
+    reviewsStr = clean(amzRevEl.innerText || '');
+  }
+  // Scope rating search BEFORE the Ratings & Reviews breakdown histogram (which starts with '1 ★ ...')!
+  const histCut = afterH1.search(/\n\s*Ratings\s*&\s*Reviews\b/i);
+  const ratingZone = histCut > 80 ? afterH1.slice(0, histCut) : afterH1.slice(0, 1200);
+  if (!ratingStr) {
+    const rrM = ratingZone.match(/(?<![\d,])([1-5](?:\.\d)?)(?![\d,])\s*(?:★|⭐|\|)?\s*([\d,]+\s*Ratings?(?:\s*&\s*[\d,]+\s*Reviews?)?)/i);
+    if (rrM) {
+      ratingStr = rrM[1];
+      reviewsStr = reviewsStr || clean(rrM[2]);
+    } else {
+      const rPipeM = ratingZone.match(/(?<![\d,])([1-5](?:\.\d)?)(?![\d,])\s*\|\s*([\d,]+)\b/);
+      if (rPipeM) {
+        ratingStr = rPipeM[1];
+        reviewsStr = reviewsStr || `${rPipeM[2]} Ratings`;
+      } else {
+        const rSimple = ratingZone.match(/(?<![\d,])([1-5]\.\d)(?![\d,])\s*(?:★|⭐|out\s+of\s+5|stars?)/i);
+        if (rSimple) ratingStr = rSimple[1];
+      }
+    }
+  }
+  if (!reviewsStr) {
+    const revOnly = afterH1.match(/\b([\d,]+\s*ratings?(?:\s*[\n&]+\s*[\d,]+\s*reviews?)?)/i);
+    if (revOnly) reviewsStr = clean(revOnly[1]);
+  }
+
+  // Availability strictly scoped to main product section (Amazon #availability first, NOT Similar Products!)
+  const amzAvailEl = document.querySelector('#availability');
+  const amzAvailTxt = (amzAvailEl && isVis(amzAvailEl)) ? clean(amzAvailEl.innerText || '') : '';
+  const oosZone = amzAvailTxt || afterH1.slice(0, 1400);
   const oos = /\b(out\s+of\s+stock|currently\s+unavailable|sold\s+out|notify\s+me\s+when\s+available|coming\s+soon)\b/i.test(oosZone);
   const lowStockM = oosZone.match(/\b(only\s+\d+\s+left(?:\s+in\s+stock)?|hurry,\s+only\s+\d+\s+left|in\s+stock)\b/i);
   const availability = oos ? 'Out of Stock' : (lowStockM ? clean(lowStockM[1]) : 'In Stock');
 
-  // Inspect available variants (buttons/swatches/radios/select options)
+  // Inspect available variants (buttons/swatches/radios/Amazon twister/Shopsy color chips)
   const variants = [];
   const varSeen = new Set();
   const varSelectors = [
+    '#twister li', '#twister-plus-inline-twister li', '[id^="variation_"] li', '[id^="inline-twister-row-"] li',
     '[data-variant]', '[data-size]', '[data-color]', '[data-option]',
     '.variant-option', '.variant-btn', '.swatch', '.size-option', '.color-option',
     '[class*="variant" i] button', '[class*="size" i] button', '[class*="color" i] button',
@@ -1181,16 +1647,27 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
   for (const sel of varSelectors) {
     for (const el of document.querySelectorAll(sel)) {
       if (!isVis(el)) continue;
-      const lbl = clean(el.getAttribute('data-variant') || el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '');
-      if (!lbl || lbl.length > 48 || varSeen.has(lbl.toLowerCase())) continue;
+      const imgIn = el.querySelector('img[alt]:not([alt=""])');
+      const rawLbl = clean(
+        el.getAttribute('data-variant') ||
+        el.getAttribute('aria-label') ||
+        el.getAttribute('title') ||
+        (imgIn ? imgIn.getAttribute('alt') : '') ||
+        el.innerText || ''
+      ).replace(/^click\s+to\s+select\s+/i, '').trim();
+      const lbl = rawLbl.split('\n')[0].trim();
+      if (!lbl || lbl.length > 48 || /^₹/.test(lbl) || varSeen.has(lbl.toLowerCase())) continue;
       varSeen.add(lbl.toLowerCase());
-      const disabled = Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true' || /\b(disabled|out-of-stock|oos)\b/i.test(el.className || ''));
+      const clsStr = typeof el.className === 'string' ? el.className : '';
+      const disabled = Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true' || /\b(disabled|out-of-stock|oos|swatchUnavailable)\b/i.test(clsStr));
+      const innerBtn = el.querySelector('button, input');
       const selected = Boolean(
         el.getAttribute('aria-checked') === 'true' ||
         el.getAttribute('aria-pressed') === 'true' ||
         el.getAttribute('aria-selected') === 'true' ||
+        (innerBtn && (innerBtn.getAttribute('aria-checked') === 'true' || innerBtn.getAttribute('aria-pressed') === 'true')) ||
         el.checked ||
-        /\b(selected|active|is-selected)\b/i.test(el.className || '')
+        /\b(selected|active|is-selected|swatchSelect|selected-swatch)\b/i.test(clsStr)
       );
       const vid = el.getAttribute('data-ultron-vid') || ('u_var_' + (window.__ultronVarSeq++));
       el.setAttribute('data-ultron-vid', vid);
@@ -1198,6 +1675,33 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
       if (variants.length >= 20) break;
     }
     if (variants.length >= 20) break;
+  }
+  // Shopsy/RNW Color swatch list directly after "Color: <Selected>" (strictly scoped to compact swatch box!)
+  if (variants.length === 0) {
+    const colHdr = Array.from(document.querySelectorAll('div, span')).find(e => isVis(e) && e.children.length <= 2 && /^color\s*:\s*\S/i.test(clean(e.innerText || '')) && clean(e.innerText || '').length <= 50);
+    if (colHdr) {
+      let box = colHdr.parentElement;
+      for (let d = 0; d < 3 && box; d++) {
+        const t = clean(box.innerText || '');
+        if (/add\s+to\s+cart|buy\s+now|ratings\s*&\s*reviews/i.test(t) || t.length > 350) { box = null; break; }
+        if (t.length > 22) break;
+        box = box.parentElement;
+      }
+      if (box) {
+        const selColM = clean(colHdr.innerText || '').match(/^color\s*:\s*(.+)$/i);
+        const selColLow = selColM ? clean(selColM[1]).toLowerCase() : '';
+        for (const el of box.querySelectorAll('div, span, button')) {
+          if (!isVis(el) || el.children.length > 0 || el === colHdr || colHdr.contains(el)) continue;
+          const lbl = clean(el.innerText || '');
+          if (!lbl || lbl.length < 2 || lbl.length > 30 || /^(?:color\s*:|add\s+to\s+cart|buy\s+now|more|₹|\d+%)/i.test(lbl) || varSeen.has(lbl.toLowerCase())) continue;
+          varSeen.add(lbl.toLowerCase());
+          const vid = el.getAttribute('data-ultron-vid') || ('u_var_' + (window.__ultronVarSeq++));
+          el.setAttribute('data-ultron-vid', vid);
+          variants.push({ label: lbl, selected: Boolean(selColLow && lbl.toLowerCase() === selColLow), available: true, selector: `[data-ultron-vid="${vid}"]` });
+          if (variants.length >= 16) break;
+        }
+      }
+    }
   }
 
   // Inspect quantity control
@@ -1226,18 +1730,58 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
   let atcSelector = '';
   let atcLabel = '';
   let atcKind = '';
+  // Pass 0: Explicit visible Amazon #add-to-cart-button (avoids hidden duplicate #add-to-cart-button inside collapsed buybox!)
+  const amzAtcVis = Array.from(document.querySelectorAll('#add-to-cart-button, input[name="submit.add-to-cart"]')).find(isVis);
+  if (amzAtcVis) {
+    const aid = amzAtcVis.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
+    amzAtcVis.setAttribute('data-ultron-atc-id', aid);
+    atcSelector = `[data-ultron-atc-id="${aid}"]`;
+    atcLabel = clean(amzAtcVis.value || amzAtcVis.innerText || 'Add to Cart').slice(0, 60);
+    atcKind = 'text_button';
+  }
   const clickables = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"], a')).filter(isVis);
-  // Pass 1: Normal text/aria Add-to-Cart buttons
-  for (const el of clickables) {
-    const txt = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '');
-    if (isDangerOrNav(el, txt)) continue;
-    if (/\badd\s+to\s+(?:cart|bag|basket)\b/i.test(txt)) {
-      const aid = el.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-      el.setAttribute('data-ultron-atc-id', aid);
+  // Pass 1: Normal text/aria Add-to-Cart buttons (native buttons + React-Native-Web <div> buttons like Flipkart/Shopsy!)
+  if (!atcSelector) {
+    for (const el of clickables) {
+      const txt = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '');
+      if (isDangerOrNav(el, txt)) continue;
+      if (/\badd\s+to\s+(?:cart|bag|basket)\b/i.test(txt)) {
+        const aid = el.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
+        el.setAttribute('data-ultron-atc-id', aid);
+        atcSelector = `[data-ultron-atc-id="${aid}"]`;
+        atcLabel = txt.slice(0, 60) || 'Add to Cart';
+        atcKind = 'text_button';
+        break;
+      }
+    }
+  }
+  // Pass 1b: React-Native-Web <div> / <span> "Add to cart" button (no role="button", e.g. Flipkart 2026 non-mobile products!)
+  if (!atcSelector) {
+    const divCands = Array.from(document.querySelectorAll('div, span')).filter(el => {
+      if (!isVis(el) || el.closest('header, nav, [role="banner"], footer')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.top < 110 || r.width < 65 || r.width > 420 || r.height < 24 || r.height > 76) return false;
+      const t = clean(el.innerText || '');
+      if (!/^add\s+to\s+(?:cart|bag|basket)$/i.test(t)) return false;
+      if (el.children.length > 3) return false;
+      // Ignore secondary recommendation carousels below the main product action bar
+      const sec = el.closest('[class*="similar" i], [class*="recommend" i]');
+      if (sec) return false;
+      return true;
+    });
+    if (divCands.length) {
+      // Pick the topmost main action-bar container (preferring the outer ~230x44 button box over inner text span)
+      divCands.sort((a, b) => {
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        if (Math.abs(ra.top - rb.top) > 40) return ra.top - rb.top;
+        return (rb.width * rb.height) - (ra.width * ra.height);
+      });
+      const hit = divCands[0];
+      const aid = hit.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
+      hit.setAttribute('data-ultron-atc-id', aid);
       atcSelector = `[data-ultron-atc-id="${aid}"]`;
-      atcLabel = txt.slice(0, 60) || 'Add to Cart';
+      atcLabel = clean(hit.innerText || 'Add to cart').slice(0, 60);
       atcKind = 'text_button';
-      break;
     }
   }
   // Pass 2: Icon-based Add-to-Cart button (SVG/icon-only button with cart/bag cues or adjacent to Buy Now)
@@ -1269,7 +1813,7 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
       const r = el.getBoundingClientRect();
       if (r.top < 120 || r.height < 28 || r.height > 78 || r.width < 80 || r.width > 360) return false;
       const t = clean(el.innerText || '');
-      return /^buy\s+with\s+emi\b/i.test(t) || /^buy\s+now\b/i.test(t);
+      return /^buy\s+with\s+emi\b/i.test(t) || /^buy\s+now\b/i.test(t) || /^buy\s+at\s*₹/i.test(t);
     });
     // Prefer leftmost Buy action on the bar (e.g. "Buy with EMI", else "Buy now")
     anchors.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
@@ -1315,15 +1859,48 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
     }
   }
 
-  const colM = body.match(/Selected\s+Color:\s*([^\n]{2,40})/i);
+  // Pass 4: Detect "Go to cart" / "Go to bag" on product action bar (means product is ALREADY in cart!)
+  let alreadyInCart = false;
+  let goToCartSelector = '';
+  if (!atcSelector) {
+    const gtcCands = Array.from(document.querySelectorAll('button, [role="button"], a, div, span')).filter(el => {
+      if (!isVis(el) || el.closest('header, nav, [role="banner"], footer')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.top < 110 || r.width < 60 || r.width > 420 || r.height < 22 || r.height > 78) return false;
+      if ((el.tagName === 'DIV' || el.tagName === 'SPAN') && el.children.length > 3) return false;
+      return /^go\s+to\s+(?:cart|bag|basket)$/i.test(clean(el.innerText || el.getAttribute('aria-label') || ''));
+    });
+    if (gtcCands.length) {
+      gtcCands.sort((a, b) => {
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        if (Math.abs(ra.top - rb.top) > 40) return ra.top - rb.top;
+        return (rb.width * rb.height) - (ra.width * ra.height);
+      });
+      let target = gtcCands[0];
+      let cur = target;
+      for (let i = 0; i < 6 && cur; i++) {
+        const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+        if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { target = cur; break; }
+        cur = cur.parentElement;
+      }
+      const gid = target.getAttribute('data-ultron-gtc-id') || ('u_gtc_' + (window.__ultronAtcSeq++));
+      target.setAttribute('data-ultron-gtc-id', gid);
+      alreadyInCart = true;
+      goToCartSelector = `[data-ultron-gtc-id="${gid}"]`;
+    }
+  }
+
+  const colM = body.match(/(?:Selected\s+)?Color\s*:\s*([^\n]{2,40})/i);
+  const amzCol = clean(document.querySelector('#variation_color_name .selection, #inline-twister-expanded-dimension-text-color_name')?.innerText || '');
+  const amzVar = clean(document.querySelector('#variation_size_name .selection, #inline-twister-expanded-dimension-text-size_name')?.innerText || '');
   const varLabelM = body.match(/Variant:\s*([^\n]{2,40})/i);
 
   return {
     url: location.href,
     pid: pagePid,
     title: titleText,
-    selected_color: colM ? clean(colM[1]) : '',
-    selected_variant: varLabelM ? clean(varLabelM[1]) : '',
+    selected_color: amzCol || (colM ? clean(colM[1]) : ''),
+    selected_variant: amzVar || (varLabelM ? clean(varLabelM[1]) : ''),
     price_text: priceText,
     price_num: priceNum,
     rating: ratingStr,
@@ -1341,6 +1918,8 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
     atc_label: atcLabel,
     atc_selector: atcSelector,
     atc_rect: atcRect,
+    already_in_cart: alreadyInCart,
+    go_to_cart_selector: goToCartSelector,
   };
 })()"""
 
@@ -1501,30 +2080,31 @@ _VERIFY_CART_JS = r"""(() => {
   const seen = new Set();
   const rowSelectors = [
     '[data-cart-item]', '.cart-item', '.cart-row', 'tr.cart-item',
-    '[data-testid*="cart-item" i]', '.sc-list-item', '#cart-items > *',
+    '[data-testid*="cart-item" i]', '#sc-active-cart .sc-list-item[data-asin]', '.sc-list-item', '#cart-items > *',
     '[class*="CartItem" i]', '[class*="cart-line" i]'
   ];
   const rows = [];
   const seenNodes = new Set();
   for (const sel of rowSelectors) {
     for (const el of document.querySelectorAll(sel)) {
+      if (el.closest('#sc-saved-cart, [data-name="SavedForLater"]')) continue;
       if (!seenNodes.has(el) && isVis(el)) { seenNodes.add(el); rows.push(el); }
     }
   }
   for (const row of rows) {
     const txt = clean(row.innerText || '');
     if (txt.length < 3) continue;
-    const titleEl = row.querySelector('[data-item-title], .item-title, .cart-item-title, .product-title, h3, h4, strong, a');
+    const titleEl = row.querySelector('.sc-product-title, [data-item-title], .item-title, .cart-item-title, .product-title, h3, h4, strong, a');
     const title = clean(titleEl ? titleEl.innerText : txt.split('\n')[0]).slice(0, 140);
     if (!title) continue;
-    // Read quantity from explicit attr / select / input / stepper / "Qty: N"
+    // Read quantity from explicit attr / select / input / stepper / Amazon data-a-selector="value" / "Qty: N"
     let qty = null;
     const qAttr = row.getAttribute('data-qty') || row.getAttribute('data-quantity');
     if (qAttr && /^\d+$/.test(qAttr.trim())) qty = parseInt(qAttr.trim(), 10);
     if (qty === null) {
       const qSel = row.querySelector('select[name*="qty" i], select[name*="quantity" i], select');
       const qInp = row.querySelector('input[type="number"], input[name*="qty" i]');
-      const qSpan = row.querySelector('[data-qty-value], .qty-value, .item-qty, [data-testid*="qty" i]');
+      const qSpan = row.querySelector('[data-a-selector="value"], [data-qty-value], .qty-value, .item-qty, [data-testid*="qty" i]');
       if (qSel && /^\d+$/.test((qSel.value || '').trim())) qty = parseInt(qSel.value, 10);
       else if (qInp && /^\d+$/.test((qInp.value || '').trim())) qty = parseInt(qInp.value, 10);
       else if (qSpan) {
@@ -1541,7 +2121,7 @@ _VERIFY_CART_JS = r"""(() => {
     const linkEl = row.querySelector('a[href*="/p/"], a[href*="/dp/"]') || row.querySelector('a[href]');
     const href = linkEl ? (linkEl.href || '') : '';
     const pidM = href.match(/[?&]pid=([A-Z0-9]+)/i) || href.match(/\/dp\/([A-Z0-9]{10})/i);
-    const pid = row.getAttribute('data-pid') || (pidM ? pidM[1] : '');
+    const pid = row.getAttribute('data-pid') || row.getAttribute('data-asin') || (pidM ? pidM[1] : '');
     const priceM = txt.match(/(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?/i);
     const key = `${pid ? pid.toLowerCase() : title.toLowerCase()}|${variant.toLowerCase()}`;
     if (seen.has(key)) continue;
@@ -1678,18 +2258,29 @@ _VERIFY_CART_JS = r"""(() => {
       const nextL = lines[titleIdx + 1] || '';
       const variant = (nextL && nextL.length <= 60 && !isSkipLine(nextL) && !/^₹/.test(nextL)) ? nextL : '';
 
-      // Selling price: prefer price right after discount % + MRP (e.g. '44%', '₹49,999', '₹27,999'), ignoring Fees/Trust Shield!
+      // Selling price: prefer price right after discount % + MRP (Flipkart '44%\n₹49,999\n₹27,999' OR Shopsy '89% off ₹1,949 ₹198')!
       let priceText = '';
       let priceNum = null;
-      const pctIdx = lines.findIndex(l => /^\d{1,2}%$/.test(l));
-      if (pctIdx >= 0) {
-        const pLines = lines.slice(pctIdx + 1, pctIdx + 5).filter(l => /^₹\s*[\d,]+$/.test(l));
-        if (pLines.length >= 2) {
-          priceText = pLines[1];
-          priceNum = parsePrice(pLines[1]);
-        } else if (pLines.length === 1) {
-          priceText = pLines[0];
-          priceNum = parsePrice(pLines[0]);
+      const inlineDiscM = bt.match(/\d{1,2}%\s*(?:off)?\s*₹\s*([\d,]+)\s*₹\s*([\d,]+)/i);
+      if (inlineDiscM) {
+        const pMrp = parseFloat(inlineDiscM[1].replace(/,/g, ''));
+        const pSell = parseFloat(inlineDiscM[2].replace(/,/g, ''));
+        if (!isNaN(pSell) && pSell > 0 && pSell <= pMrp) {
+          priceText = `₹${inlineDiscM[2]}`;
+          priceNum = pSell;
+        }
+      }
+      if (priceNum === null) {
+        const pctIdx = lines.findIndex(l => /^\d{1,2}%(?:\s*off)?$/i.test(l));
+        if (pctIdx >= 0) {
+          const pLines = lines.slice(pctIdx + 1, pctIdx + 5).filter(l => /^₹\s*[\d,]+$/.test(l));
+          if (pLines.length >= 2) {
+            priceText = pLines[1];
+            priceNum = parsePrice(pLines[1]);
+          } else if (pLines.length === 1) {
+            priceText = pLines[0];
+            priceNum = parsePrice(pLines[0]);
+          }
         }
       }
       if (priceNum === null) {
@@ -1731,7 +2322,7 @@ _VERIFY_CART_JS = r"""(() => {
   const cTxt = clean(cartBox.innerText || '');
   const subM = cTxt.match(/(?:subtotal|item\s+total|items\s+total|selling\s+price|price\s*\(\d+\s*items?\))[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
   const delivM = cTxt.match(/(?:delivery\s+(?:fee|charge|charges?)|protect\s+promise\s+fee|\bfees)[:\s]*((?:free|(?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?))/i);
-  const totalM = cTxt.match(/(?:total\s+amount|grand\s+total|to\s+pay|order\s+total|cart\s+total|total)[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
+  const totalM = cTxt.match(/(?:total\s+customer\s+price|total\s+amount|grand\s+total|to\s+pay|order\s+total|cart\s+total|total)[:\s]*((?:₹|Rs\.?|INR|\$)\s*[\d,]+(?:\.\d{1,2})?)/i);
 
   // 3. Locate safe "View Cart / Go to Cart" link (NEVER Checkout / Pay / Place Order!)
   let cartLinkSel = '';
@@ -1902,11 +2493,24 @@ def _match_cart_contents(
 
 def _base_product_model_key(title: str) -> str:
     """Normalize a product title to its base model name so two color/storage variants of the
-    same phone (e.g. 'Nothing Phone (4b) (White, 128 GB)' & '(Black, 128 GB)') are recognized as one model."""
+    same phone (e.g. 'Nothing Phone (4b) (White, 128 GB)' & '(Black, 128 GB)', or Amazon
+    'Moto g37 Power 5G, Pantone Blue, 4GB | 7000mAh...') are recognized as one model."""
     s = (title or "").strip()
+    # Strip Amazon pipe-separated marketing spec suffixes ('| 6.67-inch HD+ | 7000mAh...')
+    if "|" in s:
+        head = s.split("|", 1)[0].strip()
+        if len(head) >= 8:
+            s = head
+    # Strip trailing comma-separated color/RAM/storage segments on Amazon ('..., Pantone Blue, 4GB RAM, 64GB')
+    s = re.sub(
+        r",\s*(?:pantone|midnight|bahama|limelight|spotlight|mosaic|black|white|blue|green|red|silver|gold|grey|gray|orange|purple|pink|\d{1,2}\s*gb\b).*$",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
     while True:
         new_s = re.sub(
-            r"\s*\((?:[^()]*\b(?:gb|tb|ram|rom|black|white|blue|green|red|silver|gold|grey|gray|pink|purple|orange|yellow|mint|cosmic|matte|mosaic|burgundy|wave|twilight|shadow|prismatic|phantom|midnight|pearl|titanium)\b[^()]*)\)\s*$",
+            r"\s*\((?:[^()]*(?:\d+\s*(?:gb|tb)|\b(?:ram|rom|storage|black|white|blue|green|red|silver|gold|grey|gray|pink|purple|orange|yellow|mint|cosmic|matte|mosaic|burgundy|wave|twilight|shadow|prismatic|phantom|midnight|pearl|titanium|pantone|bahama|limelight|spotlight|eternal|monaco|fluidity|corsair|cilantro|sapphire|titan)\b)[^()]*)\)\s*$",
             "",
             s,
             flags=re.IGNORECASE,
@@ -1958,6 +2562,8 @@ def _image_stem(url: str) -> str:
         return ""
     path = urlparse(url).path
     fname = path.rsplit("/", 1)[-1].lower()
+    # Normalize Amazon CDN resize variants (e.g. '61hjqntxnfl._ac_uy327_fmwebp_ql65_.jpg' <-> '61hjqntxnfl._sx679_.jpg')
+    fname = re.sub(r"\._[^/]+_\.[a-z0-9]+$", "", fname)
     return re.sub(r"\.[a-z0-9]+$", "", fname)
 
 
@@ -2137,6 +2743,7 @@ def _clean_select_product_name(raw: str) -> str:
 def _match_product_candidate(
     select_product: str,
     products: list[dict[str, Any]],
+    target_price: Optional[float] = None,
 ) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
     """Deterministically resolve `select_product` against verified products without guessing.
     Returns `(chosen_or_None, ambiguous_candidates)`."""
@@ -2177,31 +2784,62 @@ def _match_product_candidate(
     if len(exact) == 1:
         return exact[0], []
 
-    # 3. Direct substring or high token overlap match
+    # 3. Direct substring or high token overlap match (strictly verifying model-number tokens!)
+    # Normalize spaced model codes like 'CE 6' <-> 'CE6', 'Note 15' <-> 'Note15', 'Phone 4b' <-> 'Phone4b'
+    # and squashed typos ('bareanatomy' <-> 'bare anatomy', 'antidanruff' <-> 'anti dandruff')!
+    def _norm_model_str(txt: str) -> str:
+        s_m = (txt or "").lower()
+        s_m = re.sub(r"\bbareanatomy\b", "bare anatomy", s_m)
+        s_m = re.sub(r"\bantidanruff\b|\bantidandruff\b", "anti dandruff", s_m)
+        s_m = re.sub(r"\b\d{1,4}\s*(?:gb|tb|mah|mp|w|hz)\b", " ", s_m)
+        s_m = re.sub(r"\b[45]g\b", " ", s_m)
+        s_m = re.sub(r"\b([a-z]{1,4})\s+(\d{1,3}[a-z]?)\b", r"\1\2", s_m)
+        return s_m
+
+    sp_model_s = _norm_model_str(sp_low)
+    model_num_toks = [t for t in re.findall(r"[a-z0-9]+", sp_model_s) if any(ch.isdigit() for ch in t) and t != "5g"]
+    # Also compute bare-digit-less core overlap after removing optional '5g'
+    sp_no_5g = re.sub(r"\b5g\b", " ", sp_model_s)
+
     scored: list[tuple[float, dict[str, Any]]] = []
     for p in products:
         pt = (p.get("title") or "").strip()
         pt_low = pt.lower()
         pt_norm = re.sub(r"[^a-z0-9]+", " ", pt_low).strip()
-        ov_full = max(_token_overlap_score(sp_clean, pt), _token_overlap_score(pt, sp_clean))
-        # Also test base model + full title match (so 'realme X7 5G (Space Silver, 128 GB) (8 GB RAM)'
-        # matches search card 'realme X7 5G (Space Silver, 128 GB)' cleanly!)
+        pt_model_s = _norm_model_str(pt_low)
+        pt_tok_set = set(re.findall(r"[a-z0-9]+", pt_model_s))
+        # NEVER match a wrong model number (e.g. 'Nord CE 6 Lite' / 'ce6' MUST NOT match 'Nord CE 4 Lite' / 'ce4'!)
+        if model_num_toks and not all(mt in pt_tok_set for mt in model_num_toks):
+            continue
+        ov_full = max(
+            _token_overlap_score(sp_clean, pt),
+            _token_overlap_score(pt, sp_clean),
+            _token_overlap_score(sp_no_5g, pt_model_s),
+        )
         sp_in_pt = bool(sp_norm and sp_norm in pt_norm)
         pt_in_sp = bool(pt_norm and len(pt_norm) >= 8 and pt_norm in sp_norm)
-        if sp_in_pt or pt_in_sp or ov_full >= 0.75:
-            score = ov_full + (0.35 if sp_in_pt else 0.0) + (0.25 if pt_in_sp else 0.0)
+        if sp_in_pt or pt_in_sp or ov_full >= 0.70:
+            price_bonus = 0.0
+            p_num = p.get("price_num")
+            if isinstance(target_price, (int, float)) and target_price > 0 and isinstance(p_num, (int, float)):
+                diff = abs(p_num - target_price)
+                if diff <= max(15.0, target_price * 0.05):
+                    price_bonus = 0.30
+                elif diff <= max(50.0, target_price * 0.12):
+                    price_bonus = 0.12
+            score = ov_full + (0.35 if sp_in_pt else 0.0) + (0.25 if pt_in_sp else 0.0) + price_bonus
             scored.append((score, p))
 
     if len(scored) == 1:
         return scored[0][1], []
     if len(scored) > 1:
         scored.sort(key=lambda x: x[0], reverse=True)
-        # Accept top candidate ONLY if it strictly separates from runner-up (e.g. exact color/storage match)
+        # Accept top candidate ONLY if it strictly separates from runner-up (e.g. exact color/storage/price match)
         if (scored[0][0] - scored[1][0]) >= 0.18:
             return scored[0][1], []
         return None, [p for _, p in scored[:6]]
 
-    return None, products[:6]
+    return None, []
 
 
 def _token_already_satisfied_on_product_page(
@@ -2271,13 +2909,79 @@ def _token_already_satisfied_on_product_page(
     return False
 
 
+def _evaluate_product_spec_match(p: dict[str, Any], spec_req: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate a verified product strictly against user-requested hardware specs (RAM, storage, battery, brand, keywords)."""
+    if not spec_req or not spec_req.get("has_constraints"):
+        return {"checked": False, "matched_all": True, "score": 1.0, "matched": [], "missed": []}
+    blob = " ".join(
+        [
+            str(p.get("title") or ""),
+            " ".join(str(x) for x in (p.get("specs") or [])),
+            " ".join(str(v) for v in (p.get("structured_specs") or {}).values() if v),
+        ]
+    ).lower()
+    matched: list[str] = []
+    missed: list[str] = []
+
+    req_brand = str(spec_req.get("brand") or "").lower()
+    if req_brand:
+        if re.search(r"(?:^|\b)" + re.escape(req_brand) + r"(?:\b|$)", (p.get("title") or "").lower()):
+            matched.append(f"brand:{req_brand}")
+        else:
+            missed.append(f"brand:{req_brand}")
+
+    min_ram = spec_req.get("min_ram_gb")
+    if isinstance(min_ram, int):
+        rams = [int(x) for x in re.findall(r"\b(\d{1,2})\s*gb\s*ram\b", blob)]
+        if rams and max(rams) >= min_ram:
+            matched.append(f"ram>={min_ram}GB")
+        else:
+            missed.append(f"ram>={min_ram}GB")
+
+    min_sto = spec_req.get("min_storage_gb")
+    if isinstance(min_sto, int):
+        stos = []
+        for num_s, unit in re.findall(r"\b(\d{2,4})\s*(gb|tb)\s*(?:rom|storage)?\b", blob):
+            n = int(num_s) * (1024 if unit == "tb" else 1)
+            if n >= 32:
+                stos.append(n)
+        if stos and max(stos) >= min_sto:
+            matched.append(f"storage>={min_sto}GB")
+        else:
+            missed.append(f"storage>={min_sto}GB")
+
+    min_bat = spec_req.get("min_battery_mah")
+    if isinstance(min_bat, int):
+        bats = [int(x) for x in re.findall(r"\b(\d{4,5})\s*mah\b", blob)]
+        if bats and max(bats) >= min_bat:
+            matched.append(f"battery>={min_bat}mAh")
+        else:
+            missed.append(f"battery>={min_bat}mAh")
+
+    for kw in (spec_req.get("spec_keywords") or []):
+        if re.search(r"(?:^|\b)" + re.escape(kw) + r"(?:\b|$)", blob):
+            matched.append(kw)
+        else:
+            missed.append(kw)
+
+    total = len(matched) + len(missed)
+    return {
+        "checked": True,
+        "matched_all": len(missed) == 0,
+        "score": round(len(matched) / total, 2) if total else 1.0,
+        "matched": matched,
+        "missed": missed,
+    }
+
+
 class ShoppingWorkflow:
     def __init__(self, engine: Optional[AutonomousBrowserEngine] = None) -> None:
         self.engine = engine or get_autonomous_browser_engine()
         self.client = self.engine.client
-        # Remember recently verified comparisons per platform (15-min TTL) so follow-up
-        # voice "add that phone to cart" opens the exact verified product URL directly!
+        # Remember recently verified comparisons & last added item per platform (15-min TTL)
+        # so follow-up voice "add that phone" or "remove other items keep only this" works seamlessly!
         self._recent_comparisons: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._last_added_item: dict[str, str] = {}
 
     def _resolve_cart_url(self, plat: str, current_url: str) -> str:
         if current_url:
@@ -2285,6 +2989,57 @@ class ShoppingWorkflow:
             if parsed.hostname in ("127.0.0.1", "localhost"):
                 return f"{parsed.scheme}://{parsed.netloc}/cart?platform={quote_plus(plat)}"
         return ECOMMERCE_PLATFORMS.get(plat, {}).get("cart", "")
+
+    def _is_local_mock(self, url_str: str) -> bool:
+        try:
+            host = (urlparse(url_str or "").hostname or "").lower()
+            return host in ("127.0.0.1", "localhost")
+        except Exception:
+            return False
+
+    def _user_forbade_checkout(self, text: str) -> bool:
+        low = (text or "").lower()
+        return bool(
+            re.search(
+                r"\b(?:order\s+poda\s+vendam|checkout\s+poga\s+vendam|only\s+add\s+to\s+cart|"
+                r"just\s+add\s+to\s+cart|do\s+not\s+(?:proceed\s+to\s+checkout|place\s+(?:the\s+)?order)|"
+                r"don'?t\s+(?:proceed\s+to\s+checkout|place\s+(?:the\s+)?order)|stop\s+(?:at|in)\s+cart)\b",
+                low,
+            )
+        )
+
+    def _wait_for_cart_hydrated(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        timeout_s: float = 4.8,
+    ) -> dict[str, Any]:
+        """Poll /viewcart until React/SPA cart items OR an explicit empty/login state renders
+        so we NEVER report a false 0-item failure during Flipkart's brief loading flash."""
+        deadline = time.monotonic() + timeout_s
+        last_info: dict[str, Any] = {}
+        while True:
+            info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+            last_info = info or last_info
+            if info and (info.get("items_count") or 0) > 0:
+                return info
+            # Check if the page explicitly finished rendering an empty/login/checkout state
+            r_st = self.client.eval_js(
+                "(() => { const t = (document.body?.innerText || '').slice(0, 3000); "
+                "return { len: t.trim().length, ready: /your\\s+cart\\s+is\\s+empty|missing\\s+cart\\s+items|login\\s+to\\s+see|place\\s+order|proceed\\s+to\\s+buy/i.test(t) }; })()",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            st = (r_st.data or {}).get("result") if r_st.ok else {}
+            if isinstance(st, dict) and st.get("ready") and st.get("len", 0) > 40:
+                # Re-run once right after hydration cue in case items rendered simultaneously
+                info2 = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                return info2 or last_info
+            if time.monotonic() >= deadline or self.engine.is_cancelled():
+                return last_info
+            time.sleep(0.35)
 
     def _inspect_and_verify_cart(
         self,
@@ -2296,7 +3051,7 @@ class ShoppingWorkflow:
         expected_qty: int,
         expected_variant: str,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Read actual DOM cart contents (opening View Cart if needed, NEVER Checkout/Pay)
+        """Read actual DOM cart contents (opening View Cart if needed, waiting for full SPA hydration)
         and adjust cart quantity if the product page only added 1 unit."""
         cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
         match = _match_cart_contents(
@@ -2306,24 +3061,38 @@ class ShoppingWorkflow:
             expected_variant=expected_variant,
         )
 
-        # If line items are not rendered inline on the product page, open View Cart / cart URL safely
+        # If line items are not rendered inline on the product page (or we landed on Amazon's
+        # '/cart/smart-wagon' interstitial!), open the REAL full View Cart URL cleanly!
         if not match["item_found"]:
+            prev_url = str(cart_info.get("url") or task.current_url or "")
+            cart_url = self._resolve_cart_url(plat, prev_url)
             cart_link = str(cart_info.get("cart_link_selector") or "").strip()
-            navigated_cart = False
-            if cart_link:
+            is_interstitial = bool(re.search(r"/cart/smart-wagon|/huc/view|/gp/huc", prev_url, re.I))
+            landed_on_cart = bool(re.search(r"/(?:viewcart|gp/cart/view|cart|bag)\b", prev_url, re.I)) and not is_interstitial
+            if not landed_on_cart and cart_link:
                 r_cl = self.client.click(cart_link, session=sess, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
                 if r_cl.ok:
-                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=3.5, cancel_event=self.engine._cancel_event)
-                    navigated_cart = True
-            if not navigated_cart:
-                cart_url = self._resolve_cart_url(plat, str(cart_info.get("url") or task.current_url or ""))
-                if cart_url and cart_url.rstrip("/") != str(cart_info.get("url") or "").rstrip("/"):
-                    r_cu = self.client.open(cart_url, session=sess, cancel_event=self.engine._cancel_event)
-                    task.cli_commands += 1
-                    if r_cu.ok:
-                        self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=3.5, cancel_event=self.engine._cancel_event)
-            cart_info = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                    # Wait briefly for SPA/full navigation to actually reach the full cart view
+                    for _ in range(6):
+                        time.sleep(0.3)
+                        r_u = self.client.eval_js("location.href", session=sess, cancel_event=self.engine._cancel_event)
+                        task.cli_commands += 1
+                        cur_u = str((r_u.data or {}).get("result") or "") if r_u.ok else ""
+                        if cur_u and not re.search(r"/cart/smart-wagon|/huc/view", cur_u, re.I) and (re.search(r"/(?:viewcart|gp/cart/view|cart|bag)\b", cur_u, re.I) or cur_u != prev_url):
+                            landed_on_cart = True
+                            break
+            if not landed_on_cart and cart_url and cart_url.rstrip("/") != prev_url.rstrip("/"):
+                r_cu = self.client.open(cart_url, session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_cu.ok:
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+            else:
+                self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=3.5, cancel_event=self.engine._cancel_event)
+
+            # Wait for cart SPA hydration before reading DOM rows (prevents 150ms blank-flash false failures!)
+            is_local = self._is_local_mock(prev_url or cart_url)
+            cart_info = self._wait_for_cart_hydrated(task=task, sess=sess, timeout_s=1.2 if is_local else 4.8)
             if cart_info.get("url"):
                 task.current_url = str(cart_info["url"])
             match = _match_cart_contents(
@@ -2407,15 +3176,41 @@ class ShoppingWorkflow:
         def _attempt_dom_js_click(cur_det: dict[str, Any]) -> tuple[bool, str, str]:
             atc_kind = str(cur_det.get("atc_kind") or "dom_fallback")
             r_dom = self.client.eval_js(
-                "(() => { "
-                "const el = document.querySelector('[data-ultron-atc-id]') || "
-                "Array.from(document.querySelectorAll('button,[role=\"button\"],a')).find(e => "
-                "e.offsetParent && !e.closest('header,nav,footer') && "
-                "!/buy\\s+now|checkout|place\\s+order|pay\\s+now/i.test((e.innerText||'')+' '+(e.getAttribute('aria-label')||'')) && "
-                "(/add\\s+to\\s+(?:cart|bag|basket)/i.test((e.innerText||'')+' '+(e.getAttribute('aria-label')||'')) || "
-                "(e.querySelector('svg,i,img') && /cart|bag|atc/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-testid')||'')+' '+(e.id||'')+' '+(typeof e.className==='string'?e.className:''))))); "
-                "if (el) { el.scrollIntoView({block:'center', behavior:'instant'}); el.click(); return (el.innerText || el.getAttribute('aria-label') || 'Icon Add to Cart').trim(); } "
-                "return ''; })()",
+                r"""(() => {
+                  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+                  const isVis = e => { if (!e) return false; const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden'; };
+                  let el = document.querySelector('[data-ultron-atc-id]');
+                  if (!el || !isVis(el)) {
+                    el = Array.from(document.querySelectorAll('#add-to-cart-button, input[name="submit.add-to-cart"], button, [role="button"], a')).find(e =>
+                      isVis(e) && !e.closest('header,nav,[role="banner"],footer') &&
+                      !/buy\s+now|checkout|place\s+order|pay\s+now/i.test((e.innerText||e.value||'')+' '+(e.getAttribute('aria-label')||'')) &&
+                      (/add\s+to\s+(?:cart|bag|basket)/i.test((e.innerText||e.value||'')+' '+(e.getAttribute('aria-label')||'')) ||
+                       (e.querySelector('svg,i,img') && /cart|bag|atc/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-testid')||'')+' '+(e.id||'')+' '+(typeof e.className==='string'?e.className:''))))
+                    );
+                  }
+                  if (!el) {
+                    const divHit = Array.from(document.querySelectorAll('div, span')).find(e => {
+                      if (!isVis(e) || e.closest('header,nav,[role="banner"],footer') || e.children.length > 3) return false;
+                      const r = e.getBoundingClientRect();
+                      return r.top >= 110 && r.width >= 60 && r.width <= 420 && r.height >= 22 && r.height <= 78 && /^add\s+to\s+(?:cart|bag|basket)$/i.test(clean(e.innerText || ''));
+                    });
+                    if (divHit) {
+                      el = divHit;
+                      let cur = divHit;
+                      for (let i = 0; i < 6 && cur; i++) {
+                        const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+                        if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { el = cur; break; }
+                        cur = cur.parentElement;
+                      }
+                    }
+                  }
+                  if (el) {
+                    el.scrollIntoView({block:'center', behavior:'instant'});
+                    el.click();
+                    return clean(el.innerText || el.value || el.getAttribute('aria-label') || 'Add to Cart');
+                  }
+                  return '';
+                })()""",
                 session=sess,
                 cancel_event=self.engine._cancel_event,
             )
@@ -2425,10 +3220,17 @@ class ShoppingWorkflow:
                 return True, atc_kind, f"Clicked '{res_txt}' via DOM fallback"
             return False, "", "DOM fallback click failed"
 
+        # 0. Already-in-cart fast-path ("Go to cart" on Flipkart/Shopsy product bar after login!)
+        if det_info.get("already_in_cart") and det_info.get("go_to_cart_selector"):
+            r_gtc = self.client.click(str(det_info["go_to_cart_selector"]), session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if r_gtc.ok:
+                return True, "already_in_cart", "Item already in cart — clicked 'Go to cart'", recovery_meta
+
         # 1. Try real pointer click first (if occluded by a safe promo overlay, pointer click fails cleanly!)
         clicked, kind, detail = _attempt_pointer_click(det_info, obs_now)
         if not clicked:
-            # 2. Failed-action recovery: dismiss ONLY safe informational modals (NEVER login/CAPTCHA/payment!), scroll & retry!
+            # 2. Failed-action recovery: re-tag fresh DOM (handles React re-hydration removing custom attr!) & retry!
             recovery_meta["attempted"] = True
             dm = self.engine.interactions.dismiss_safe_modals(session=sess, cancel_event=self.engine._cancel_event)
             task.cli_commands += dm.cli_commands
@@ -2436,6 +3238,12 @@ class ShoppingWorkflow:
             recovery_meta["dismissed_modals"] = dismissed_n
             self.engine.interactions.scroll_verified(direction="up", px=450, session=sess, cancel_event=self.engine._cancel_event)
             fresh_det = _eval_js_dict(self.client, _EXTRACT_PRODUCT_DETAIL_JS, task=task, engine=self.engine)
+            if fresh_det and fresh_det.get("already_in_cart") and fresh_det.get("go_to_cart_selector"):
+                r_gtc2 = self.client.click(str(fresh_det["go_to_cart_selector"]), session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_gtc2.ok:
+                    recovery_meta["strategy"] = "already_in_cart_go_to_cart"
+                    return True, "already_in_cart", "Item already in cart — clicked 'Go to cart'", recovery_meta
             obs_retry = self.engine.observe_page(task, wait_for_hydration=False)
             clicked, kind, detail = _attempt_pointer_click(fresh_det or det_info, obs_retry)
             if clicked:
@@ -2453,6 +3261,1684 @@ class ShoppingWorkflow:
                         detail = f"{detail}; recovery failed ({fb_msg})"
         return clicked, kind, detail, recovery_meta
 
+    def _read_checkout_summary(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+    ) -> dict[str, Any]:
+        """Read live Flipkart /viewcheckout (or generic checkout Order Summary) DOM:
+        delivery address, Change button, SuperCoins checkbox & balance, items + Qty pills,
+        Total Amount, and Continue button (all with React-Native-Web onClick tagging!)."""
+        js = r"""(() => {
+          window.__ultronChkSeq = window.__ultronChkSeq || 1;
+          const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+          const isVis = el => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+          };
+          const tagReactClickable = (leaf, prefix) => {
+            if (!leaf) return '';
+            let cur = leaf;
+            let best = leaf;
+            for (let i = 0; i < 8 && cur; i++) {
+              const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+              if (pk && cur[pk] && typeof cur[pk].onClick === 'function') {
+                best = cur;
+                break;
+              }
+              if (cur.tagName === 'BUTTON' || cur.tagName === 'A' || cur.getAttribute('role') === 'button') {
+                best = cur;
+                break;
+              }
+              cur = cur.parentElement;
+            }
+            const id = best.getAttribute('data-ultron-chk') || (prefix + '_' + (window.__ultronChkSeq++));
+            best.setAttribute('data-ultron-chk', id);
+            return `[data-ultron-chk="${id}"]`;
+          };
+
+          const rawBody = (document.body && document.body.innerText) || '';
+          const body = clean(rawBody);
+          const url = location.href;
+
+          // 1. Deliver-to address block
+          let deliverTo = { name: '', tag: '', address: '', phone: '', summary: '' };
+          const dIdx = rawBody.search(/Deliver\s+to\s*:/i);
+          if (dIdx >= 0) {
+            const seg = rawBody.slice(dIdx, dIdx + 480).split('\n').map(clean).filter(Boolean);
+            const stopRe = /^(?:Pay\s+Using\s+SuperCoins|Qty\s*:\s*\d+|Price\s+Details|Donate\s+to|Order\s+Summary)/i;
+            const useful = [];
+            for (let i = 1; i < seg.length; i++) {
+              if (stopRe.test(seg[i])) break;
+              if (/^change$/i.test(seg[i])) continue;
+              useful.push(seg[i]);
+            }
+            for (const ln of useful) {
+              if (/^(?:home|work|office)$/i.test(ln) && !deliverTo.tag) deliverTo.tag = ln.toUpperCase();
+              else if (/^\+?\d[\d\s-]{8,13}$/.test(ln) && !deliverTo.phone) deliverTo.phone = ln;
+              else if (!deliverTo.name && ln.length <= 45) deliverTo.name = ln;
+              else if (!deliverTo.address && ln.length >= 8) deliverTo.address = ln;
+            }
+            deliverTo.summary = [deliverTo.name, deliverTo.tag ? `[${deliverTo.tag}]` : '', deliverTo.address, deliverTo.phone].filter(Boolean).join(' — ');
+          }
+
+          // 2. Change address button
+          const chgLeaf = Array.from(document.querySelectorAll('div, span, button, a')).find(el =>
+            isVis(el) && el.children.length === 0 && !el.closest('header, nav, footer') &&
+            el.getBoundingClientRect().top > 80 && el.getBoundingClientRect().top < 560 &&
+            /^change$/i.test(clean(el.innerText || ''))
+          );
+          const changeSel = tagReactClickable(chgLeaf, 'chg');
+
+          // 3. SuperCoins card & checkbox
+          const supercoins = { available: false, balance: 0, save_text: '', checked: false, checkbox_selector: '' };
+          const scLeaf = Array.from(document.querySelectorAll('div, span, label, p')).find(el =>
+            isVis(el) && el.children.length === 0 && /^pay\s+using\s+supercoins$/i.test(clean(el.innerText || ''))
+          );
+          if (scLeaf) {
+            let scBox = scLeaf.parentElement;
+            for (let i = 0; i < 6 && scBox; i++) {
+              const t = clean(scBox.innerText || '');
+              if (/available\s+balance|save\s+extra|supercoins/i.test(t) && t.length >= 25 && t.length <= 360) break;
+              scBox = scBox.parentElement;
+            }
+            const scTxt = clean((scBox && scBox.innerText) || '');
+            const balM = scTxt.match(/available\s+balance\s*:?\s*(\d+)/i);
+            const saveM = scTxt.match(/(save\s+extra\s*₹\s*[\d,]+\s+using\s+\d+\s+supercoins|using\s+\d+\s+supercoins)/i);
+            supercoins.balance = balM ? parseInt(balM[1], 10) : 0;
+            supercoins.save_text = saveM ? clean(saveM[1]) : '';
+            supercoins.available = Boolean(scLeaf && (supercoins.balance > 0 || supercoins.save_text || /pay\s+using\s+supercoins/i.test(scTxt)));
+
+            // Check native <input type="checkbox"> OR Flipkart React-Native-Web 20x20 checkbox box
+            const natCb = scBox ? scBox.querySelector('input[type="checkbox"]') : null;
+            if (natCb) {
+              supercoins.checked = Boolean(natCb.checked);
+              const cid = natCb.getAttribute('data-ultron-chk') || ('sc_cb_' + (window.__ultronChkSeq++));
+              natCb.setAttribute('data-ultron-chk', cid);
+              supercoins.checkbox_selector = `[data-ultron-chk="${cid}"]`;
+            } else if (scBox) {
+              const sr = scLeaf.getBoundingClientRect();
+              const cbBox = Array.from(scBox.querySelectorAll('div, span')).find(el => {
+                if (!isVis(el) || el === scLeaf || el.contains(scLeaf)) return false;
+                const r = el.getBoundingClientRect();
+                return r.width >= 14 && r.width <= 30 && r.height >= 14 && r.height <= 30 && Math.abs(r.top - sr.top) <= 14 && r.left < sr.left;
+              });
+              if (cbBox) {
+                const bg = (getComputedStyle(cbBox).backgroundColor || '').toLowerCase();
+                const hasCheck = Boolean(cbBox.querySelector('svg, img, path')) || (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' && bg !== 'rgb(255, 255, 255)');
+                supercoins.checked = Boolean(hasCheck || cbBox.getAttribute('aria-checked') === 'true');
+                supercoins.checkbox_selector = tagReactClickable(cbBox, 'sc_cb');
+              } else {
+                supercoins.checkbox_selector = tagReactClickable(scLeaf, 'sc_cb');
+              }
+            }
+          }
+
+          // 4. Order Summary items & Qty pills
+          const items = [];
+          const qtyPills = Array.from(document.querySelectorAll('div, button, span')).filter(el => {
+            if (!isVis(el) || el.closest('header, nav, footer')) return false;
+            const r = el.getBoundingClientRect();
+            return r.width >= 40 && r.width <= 150 && r.height >= 18 && r.height <= 50 && /^qty\s*:\s*\d+$/i.test(clean(el.innerText || ''));
+          });
+          // Deduplicate nested pills at the same position (prefer innermost compact pill)
+          const uniquePills = [];
+          for (const p of qtyPills) {
+            const pr = p.getBoundingClientRect();
+            const existing = uniquePills.findIndex(u => Math.abs(u.getBoundingClientRect().top - pr.top) < 18 && Math.abs(u.getBoundingClientRect().left - pr.left) < 18);
+            if (existing < 0) uniquePills.push(p);
+            else {
+              const er = uniquePills[existing].getBoundingClientRect();
+              if ((pr.width * pr.height) < (er.width * er.height)) uniquePills[existing] = p;
+            }
+          }
+          for (const pill of uniquePills) {
+            const qm = clean(pill.innerText).match(/(\d+)/);
+            const qty = qm ? parseInt(qm[1], 10) : 1;
+            const qSel = tagReactClickable(pill, 'qty');
+            // Walk up to find card containing title & price
+            let card = pill.parentElement;
+            for (let d = 0; d < 10 && card; d++) {
+              const ct = clean(card.innerText || '');
+              if (ct.length >= 25 && ct.length <= 1600 && /₹\s*[\d,]+/.test(ct)) break;
+              card = card.parentElement;
+            }
+            const lines = ((card && card.innerText) || '').split('\n').map(clean).filter(Boolean);
+            const skipL = l => /^(?:qty\s*:\s*\d+|zoom|\d+(?:\.\d)?|•|\([\d,]+\)|\d{1,2}%|₹\s*[\d,]+|or\s+pay.*|delivery\s+.*|save\s+for\s+later|remove|buy\s+this\s+now|plus|f-assured)$/i.test(l);
+            const title = (lines.find(l => l.length >= 6 && !skipL(l)) || '').slice(0, 150);
+            const prices = lines.filter(l => /^₹\s*[\d,]+$/.test(l));
+            const priceText = prices.length >= 2 ? prices[1] : (prices[0] || '');
+            items.push({ title, qty, price_text: priceText, qty_selector: qSel });
+          }
+
+          // 5. Total Amount & Continue button
+          const totM = body.match(/(?:total\s+amount|amount\s+payable|to\s+pay|grand\s+total)\s*:?\s*(₹\s*[\d,]+(?:\.\d{1,2})?)/i);
+          const totalAmount = totM ? clean(totM[1]) : '';
+          const totalNum = totM ? parseFloat(totM[1].replace(/[^\d.]/g, '')) : null;
+          const contLeaf = Array.from(document.querySelectorAll('div, span, button, a')).find(el =>
+            isVis(el) && el.children.length === 0 && !el.closest('header, nav, footer') &&
+            /^continue$/i.test(clean(el.innerText || ''))
+          );
+          const continueSel = tagReactClickable(contLeaf, 'cont');
+
+          const isOrderSummary = Boolean(
+            /\/(?:viewcheckout|checkout)\b/i.test(url) &&
+            (deliverTo.summary || continueSel || supercoins.available || items.length > 0)
+          );
+
+          return {
+            url,
+            is_order_summary: isOrderSummary,
+            deliver_to: deliverTo,
+            change_address_selector: changeSel,
+            supercoins,
+            items,
+            total_amount: totalAmount,
+            total_num: totalNum,
+            continue_selector: continueSel,
+          };
+        })()"""
+        return _eval_js_dict(self.client, js, task=task, engine=self.engine)
+
+    def _read_saved_addresses_modal(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+    ) -> dict[str, Any]:
+        """Extract all saved addresses + 'Add New' button from Flipkart's 'Select delivery address' modal."""
+        js = r"""(() => {
+          window.__ultronAddrSeq = window.__ultronAddrSeq || 1;
+          const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+          const isVis = el => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
+          };
+          const tagReact = (el, prefix) => {
+            if (!el) return '';
+            let cur = el, best = el;
+            for (let i = 0; i < 8 && cur; i++) {
+              const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+              if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { best = cur; break; }
+              if (cur.tagName === 'BUTTON' || cur.tagName === 'A' || cur.getAttribute('role') === 'button') { best = cur; break; }
+              cur = cur.parentElement;
+            }
+            const id = best.getAttribute('data-ultron-addr') || (prefix + '_' + (window.__ultronAddrSeq++));
+            best.setAttribute('data-ultron-addr', id);
+            return `[data-ultron-addr="${id}"]`;
+          };
+
+          // Locate the 'Select delivery address' modal root container
+          const hdrLeaf = Array.from(document.querySelectorAll('div, span, h1, h2, h3')).find(el =>
+            isVis(el) && el.children.length === 0 && /^select\s+delivery\s+address$/i.test(clean(el.innerText || ''))
+          );
+          let modal = hdrLeaf ? hdrLeaf.parentElement : null;
+          for (let i = 0; i < 8 && modal; i++) {
+            const t = clean(modal.innerText || '');
+            if (/saved\s+addresses/i.test(t) && t.length > 60 && t.length < 6000) break;
+            modal = modal.parentElement;
+          }
+          if (!modal) {
+            return { open: false, addresses: [], add_new_selector: '' };
+          }
+
+          const addLeaf = Array.from(modal.querySelectorAll('div, span, button, a')).find(el =>
+            isVis(el) && el.children.length === 0 && /^(?:\+?\s*)?(?:add\s+new|add\s+(?:a\s+)?new\s+address)$/i.test(clean(el.innerText || ''))
+          );
+          const addSel = tagReact(addLeaf, 'addnew');
+
+          // Extract clickable saved address cards inside modal (each card has __reactProps.onClick and name + street)
+          const cards = [];
+          const seenTxt = new Set();
+          const candidates = Array.from(modal.querySelectorAll('div, li, label, button')).filter(el => {
+            if (!isVis(el)) return false;
+            const pk = Object.keys(el).find(k => k.startsWith('__reactProps'));
+            const hasClick = Boolean(
+              (pk && el[pk] && typeof el[pk].onClick === 'function') ||
+              el.tagName === 'LABEL' || el.tagName === 'BUTTON' || el.getAttribute('role') === 'radio'
+            );
+            if (!hasClick) return false;
+            const t = clean(el.innerText || '');
+            if (t.length < 22 || t.length > 420) return false;
+            if (/select\s+delivery\s+address|saved\s+addresses|^add\s+new$/i.test(t)) return false;
+            return true;
+          });
+          for (const card of candidates) {
+            // Skip wrapper divs that contain another candidate card
+            if (candidates.some(other => other !== card && card.contains(other))) continue;
+            const lines = (card.innerText || '').split('\n').map(clean).filter(Boolean);
+            const fullTxt = clean(card.innerText || '');
+            if (!fullTxt || seenTxt.has(fullTxt.toLowerCase())) continue;
+            seenTxt.add(fullTxt.toLowerCase());
+            const selected = lines.some(l => /^selected$/i.test(l)) || card.getAttribute('aria-checked') === 'true';
+            const cleanLines = lines.filter(l => !/^selected$/i.test(l));
+            const name = cleanLines[0] || '';
+            const address = cleanLines.slice(1).join(', ');
+            const id = card.getAttribute('data-ultron-addr') || ('addr_' + (window.__ultronAddrSeq++));
+            card.setAttribute('data-ultron-addr', id);
+            cards.push({
+              index: cards.length + 1,
+              name,
+              address,
+              summary: `${name} — ${address}`.slice(0, 180),
+              selected,
+              selector: `[data-ultron-addr="${id}"]`,
+            });
+          }
+          return { open: true, addresses: cards, add_new_selector: addSel };
+        })()"""
+        return _eval_js_dict(self.client, js, task=task, engine=self.engine)
+
+    def _apply_supercoins_choice(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        use_supercoins: bool,
+    ) -> dict[str, Any]:
+        """Toggle Flipkart's Pay Using SuperCoins checkbox and objectively verify both
+        checkbox state and live Total Amount update."""
+        before = self._read_checkout_summary(task=task, sess=sess)
+        sc = before.get("supercoins") or {}
+        if not sc.get("available"):
+            return {"ok": True, "available": False, "applied": False, "reason": "SuperCoins not available on this order."}
+        already = bool(sc.get("checked"))
+        if already == bool(use_supercoins):
+            return {
+                "ok": True,
+                "available": True,
+                "applied": already,
+                "before_total": before.get("total_amount"),
+                "after_total": before.get("total_amount"),
+                "verified": True,
+            }
+        cb_sel = str(sc.get("checkbox_selector") or "")
+        if not cb_sel:
+            return {"ok": False, "available": True, "applied": already, "verified": False, "reason": "SuperCoins checkbox selector not found."}
+
+        r_clk = self.client.click(cb_sel, session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        if not r_clk.ok:
+            return {"ok": False, "available": True, "applied": already, "verified": False, "reason": r_clk.error}
+
+        # Poll up to 2.5s for live Total Amount / checkbox update
+        after = before
+        before_num = before.get("total_num")
+        verified = False
+        for _ in range(6):
+            time.sleep(0.4)
+            after = self._read_checkout_summary(task=task, sess=sess)
+            sc_a = after.get("supercoins") or {}
+            after_num = after.get("total_num")
+            price_changed = (
+                isinstance(before_num, (int, float))
+                and isinstance(after_num, (int, float))
+                and ((use_supercoins and after_num < before_num) or ((not use_supercoins) and after_num > before_num))
+            )
+            if bool(sc_a.get("checked")) == bool(use_supercoins) or price_changed:
+                verified = True
+                break
+        return {
+            "ok": verified,
+            "available": True,
+            "applied": bool(use_supercoins) if verified else already,
+            "verified": verified,
+            "before_total": before.get("total_amount"),
+            "after_total": after.get("total_amount"),
+        }
+
+    def _continue_to_payment_step(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+    ) -> dict[str, Any]:
+        """Click Continue on Order Summary (and Accept & Continue if open-box popup appears)
+        and STOP STRICTLY when the Payment Options screen loads — NEVER clicking Pay/Confirm."""
+        handoff = self._proceed_to_payment_window(
+            task=task,
+            sess=sess,
+            plat=plat,
+            plat_name=plat_name,
+            stop_at_order_summary=False,
+        )
+        task.extracted_data["payment_handoff"] = handoff
+        task.remaining_steps = ["User chooses preferred payment method and completes payment directly in Chrome"]
+        out = self.engine.finish_task(
+            task,
+            BrowserTaskStatus.COMPLETED_AND_VERIFIED if handoff.get("ok") else BrowserTaskStatus.PARTIALLY_COMPLETED,
+        )
+        sc_meta = task.extracted_data.get("supercoins_choice") or {}
+        sc_note = ""
+        if sc_meta.get("available"):
+            if sc_meta.get("applied"):
+                sc_note = f" SuperCoins applied ({sc_meta.get('before_total') or ''} → {sc_meta.get('after_total') or ''})."
+            else:
+                sc_note = " SuperCoins skipped as requested."
+        if handoff.get("stage") == "payment_window_open":
+            out["message"] = (
+                f"{sc_note.strip()} Clicked Continue and opened the {plat_name} Payment window in Chrome — "
+                "please choose your preferred payment method and complete payment directly."
+            ).strip()
+        elif handoff.get("stage") == "checkout_login_required":
+            out["message"] = f"{plat_name} checkout requires login/OTP directly in Chrome."
+        else:
+            out["message"] = f"{sc_note.strip()} Clicked Continue on {plat_name} checkout — please complete payment directly in Chrome.".strip()
+        return out
+
+    def _ask_supercoins_or_proceed(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        use_supercoins: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """Step B of interactive checkout: if SuperCoins are available on Order Summary, ask Boss
+        whether to use them (or apply the explicit choice), then click Continue to open Payment!"""
+        summary = self._read_checkout_summary(task=task, sess=sess)
+        task.extracted_data["order_summary"] = summary
+        sc = summary.get("supercoins") or {}
+
+        if sc.get("available"):
+            if use_supercoins is None:
+                bal = sc.get("balance") or 0
+                save_t = sc.get("save_text") or "SuperCoins discount available"
+                tot = summary.get("total_amount") or ""
+                addr_s = (summary.get("deliver_to") or {}).get("summary") or "your selected address"
+                task.remaining_steps = ["Confirm SuperCoins usage", "Click Continue to open Payment window"]
+                return self.engine.request_user_input(
+                    task,
+                    "checkout_supercoins",
+                    f"Delivery address ready ({addr_s}). Current total: {tot}. "
+                    f"You have {bal} SuperCoins available ({save_t}). "
+                    "Would you like to use your SuperCoins? (Say yes to apply SuperCoins, or no to continue without SuperCoins.)",
+                    missing_fields=["use_supercoins"],
+                    resume_cb=lambda u: self._resume_supercoins_step(
+                        task=task, sess=sess, plat=plat, plat_name=plat_name, user_values=u or {}
+                    ),
+                )
+            sc_res = self._apply_supercoins_choice(task=task, sess=sess, use_supercoins=bool(use_supercoins))
+            task.extracted_data["supercoins_choice"] = sc_res
+            task.note_step(
+                f"SuperCoins {'applied' if sc_res.get('applied') else 'not applied'} (verified={sc_res.get('verified')}, total={sc_res.get('after_total')})"
+            )
+
+        return self._continue_to_payment_step(task=task, sess=sess, plat=plat, plat_name=plat_name)
+
+    def _resume_supercoins_step(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        user_values: dict[str, Any],
+    ) -> dict[str, Any]:
+        raw_choice = user_values.get("use_supercoins")
+        if isinstance(raw_choice, bool):
+            choice: Optional[bool] = raw_choice
+        else:
+            txt = str(raw_choice or user_values.get("text") or user_values.get("goal") or "").strip().lower()
+            if re.search(r"\b(no|nope|don'?t|skip|vendam|vena|illai|without|cancel)\b", txt):
+                choice = False
+            elif re.search(r"\b(yes|yeah|yep|use|apply|tick|check|ok|okay|sure|poda|podu|pannu|aama|aamam)\b", txt):
+                choice = True
+            else:
+                choice = None
+        if choice is None:
+            return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name, use_supercoins=None)
+        return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name, use_supercoins=choice)
+
+    def _create_new_delivery_address(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        provided: dict[str, Any],
+        return_to_checkout: bool = True,
+        save_approved: bool = True,
+    ) -> dict[str, Any]:
+        """Google-Form-style interactive new delivery address creation on Flipkart (/account/addresses
+        classic semantic HTML form — zero GPS/map blocker!). NEVER invents personal info; preserves
+        exact spelling; verifies every entered field; saves and selects the new address in checkout."""
+        # Normalize field keys from flexible natural-language / JSON input
+        key_map = {
+            "full_name": "name", "recipient": "name", "recipient_name": "name",
+            "mobile": "phone", "mobile_number": "phone", "phone_number": "phone",
+            "pin": "pincode", "pin_code": "pincode", "zip": "pincode", "postal_code": "pincode",
+            "area": "locality", "colony": "locality",
+            "street": "address", "address_line": "address", "address_line_1": "address", "house": "address", "full_address": "address",
+            "district": "city", "town": "city",
+            "type": "address_type", "tag": "address_type", "label": "address_type",
+            "alt_phone": "alternate_phone", "alternate": "alternate_phone",
+        }
+        vals: dict[str, str] = {}
+        for k, v in (provided or {}).items():
+            if v is None or str(v).strip() == "":
+                continue
+            nk = key_map.get(re.sub(r"[^a-z0-9]+", "_", str(k).strip().lower()).strip("_"), re.sub(r"[^a-z0-9]+", "_", str(k).strip().lower()).strip("_"))
+            vals[nk] = str(v).strip()
+
+        # Check required personal fields BEFORE navigating away or guessing anything!
+        req_specs = [
+            ("name", "Full Name"),
+            ("phone", "10-digit Mobile Number"),
+            ("pincode", "6-digit Pincode"),
+            ("locality", "Locality / Area"),
+            ("address", "Address (House No., Building, Street)"),
+            ("city", "City / District / Town"),
+            ("state", "State (e.g. Tamil Nadu)"),
+        ]
+        missing = [label for key, label in req_specs if not vals.get(key)]
+        if missing:
+            task.extracted_data["new_address_collected"] = vals
+            task.remaining_steps = ["Collect new delivery address details", "Fill & save address", "Select new address & check SuperCoins"]
+            return self.engine.request_user_input(
+                task,
+                "checkout_new_address",
+                "To create your new delivery address (preserving your exact spelling), please share: "
+                + ", ".join(missing)
+                + " (plus optional Home/Work type, Landmark, or Alternate Phone).",
+                missing_fields=[key for key, _ in req_specs if not vals.get(key)],
+                resume_cb=lambda u: self._create_new_delivery_address(
+                    task=task,
+                    sess=sess,
+                    plat=plat,
+                    plat_name=plat_name,
+                    provided={**vals, **(u or {})},
+                    return_to_checkout=return_to_checkout,
+                    save_approved=save_approved,
+                ),
+            )
+
+        # Open Flipkart Manage Addresses classic form (clean semantic <input>/<textarea>/<select>, no map wall!)
+        addr_url = "https://www.flipkart.com/account/addresses"
+        r_o = self.client.open(addr_url, session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        if not r_o.ok:
+            return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Could not open Manage Addresses: {r_o.error}")
+        self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+        time.sleep(1.0)
+
+        # Click 'ADD A NEW ADDRESS' if form inputs aren't already visible
+        r_open_fm = self.client.eval_js(
+            r"""(() => {
+              const ni = document.querySelector('input[name="name"]');
+              if (ni && ni.offsetParent !== null) return 'already_open';
+              const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+              const el = Array.from(document.querySelectorAll('div, button, span')).find(e => e.offsetParent !== null && e.children.length <= 2 && /^add\s+a\s+new\s+address$/i.test(clean(e.innerText || '')));
+              if (!el) return '';
+              el.setAttribute('data-ultron-add-addr', '1');
+              return 'tagged';
+            })()""",
+            session=sess,
+            cancel_event=self.engine._cancel_event,
+        )
+        task.cli_commands += 1
+        st_fm = str((r_open_fm.data or {}).get("result") or "") if r_open_fm.ok else ""
+        if st_fm == "tagged":
+            self.client.click('[data-ultron-add-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            time.sleep(1.2)
+
+        # Fill each field smoothly (scroll only if needed, React-compatible value setter + input/change events, verify readback!)
+        field_order = [
+            ("name", 'input[name="name"]', vals["name"]),
+            ("phone", 'input[name="phone"]', re.sub(r"\D", "", vals["phone"])[-10:]),
+            ("pincode", 'input[name="pincode"]', re.sub(r"\D", "", vals["pincode"])[:6]),
+            ("locality", 'input[name="addressLine2"]', vals["locality"]),
+            ("address", 'textarea[name="addressLine1"]', vals["address"]),
+            ("city", 'input[name="city"]', vals["city"]),
+            ("landmark", 'input[name="landmark"]', vals.get("landmark", "")),
+            ("alternate_phone", 'input[name="alternatePhone"]', re.sub(r"\D", "", vals.get("alternate_phone", ""))[-10:] if vals.get("alternate_phone") else ""),
+        ]
+        fill_report: dict[str, Any] = {}
+        for fkey, sel, fval in field_order:
+            if not fval:
+                continue
+            r_set = self.client.eval_js(
+                f"""(() => {{
+                  const el = document.querySelector({json.dumps(sel)});
+                  if (!el) return {{ ok: false, reason: 'not_found' }};
+                  const r = el.getBoundingClientRect();
+                  if (r.top < 60 || r.bottom > window.innerHeight - 60) {{
+                    el.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
+                  }}
+                  el.focus();
+                  const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+                  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                  if (setter) setter.call(el, {json.dumps(fval)}); else el.value = {json.dumps(fval)};
+                  el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                  el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                  el.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                  return {{ ok: el.value === {json.dumps(fval)}, actual: el.value }};
+                }})()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            res_d = (r_set.data or {}).get("result") if r_set.ok else {}
+            fill_report[fkey] = res_d
+            # After pincode, pause briefly so Flipkart's pincode lookup finishes before we verify city/state
+            if fkey == "pincode":
+                time.sleep(1.0)
+
+        # Select State dropdown cleanly
+        want_state = vals.get("state", "")
+        if want_state:
+            r_st = self.client.eval_js(
+                f"""(() => {{
+                  const sel = document.querySelector('select[name="state"]');
+                  if (!sel) return {{ ok: false, reason: 'not_found' }};
+                  const want = {json.dumps(want_state.lower())};
+                  const opt = Array.from(sel.options).find(o => (o.text || '').trim().toLowerCase() === want || (o.value || '').trim().toLowerCase() === want || (o.text || '').trim().toLowerCase().includes(want));
+                  if (!opt) return {{ ok: false, reason: 'option_not_found' }};
+                  sel.value = opt.value;
+                  sel.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                  sel.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                  return {{ ok: sel.value === opt.value, actual: opt.text }};
+                }})()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            fill_report["state"] = (r_st.data or {}).get("result") if r_st.ok else {}
+
+        # Select Address Type (Home / Work)
+        want_type = "Work" if re.search(r"work|office", vals.get("address_type", ""), re.I) else "Home"
+        r_tp = self.client.eval_js(
+            f"""(() => {{
+              const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+              const lbl = Array.from(document.querySelectorAll('label, div, span')).find(e => e.children.length <= 2 && clean(e.innerText || '').toLowerCase() === {json.dumps(want_type.lower())});
+              if (!lbl) return {{ ok: false }};
+              lbl.click();
+              const inp = lbl.querySelector('input[type="radio"]') || (lbl.htmlFor ? document.getElementById(lbl.htmlFor) : null);
+              if (inp && !inp.checked) inp.click();
+              return {{ ok: true, selected: {json.dumps(want_type)} }};
+            }})()""",
+            session=sess,
+            cancel_event=self.engine._cancel_event,
+        )
+        task.cli_commands += 1
+        fill_report["address_type"] = (r_tp.data or {}).get("result") if r_tp.ok else {}
+        task.extracted_data["new_address_fill_report"] = fill_report
+
+        failed_req = [k for k in ("name", "phone", "pincode", "locality", "address", "city", "state") if not (fill_report.get(k) or {}).get("ok")]
+        if failed_req:
+            return self.engine.finish_task(
+                task,
+                BrowserTaskStatus.PARTIALLY_COMPLETED,
+                error=f"Filled address form, but could not verify field(s): {', '.join(failed_req)}. The address form is open in Chrome for inspection.",
+            )
+
+        # Click SAVE button and verify saved address appears!
+        r_sv_tag = self.client.eval_js(
+            r"""(() => {
+              const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+              const btn = Array.from(document.querySelectorAll('button, input[type="submit"], div')).find(e =>
+                e.offsetParent && e.children.length <= 1 && /^(?:save|save\s+address|save\s+and\s+deliver\s+here)$/i.test(clean(e.innerText || e.value || ''))
+              );
+              if (!btn) return false;
+              btn.setAttribute('data-ultron-save-addr', '1');
+              return true;
+            })()""",
+            session=sess,
+            cancel_event=self.engine._cancel_event,
+        )
+        task.cli_commands += 1
+        if not (r_sv_tag.ok and r_sv_tag.data.get("result") is True):
+            return self.engine.finish_task(task, BrowserTaskStatus.PARTIALLY_COMPLETED, error="All address fields filled & verified, but SAVE button was not found.")
+
+        self.client.click('[data-ultron-save-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        time.sleep(2.2)
+
+        # Verify the newly saved address now appears in Manage Addresses (and form closed without error)
+        r_ver = self.client.eval_js(
+            f"""(() => {{
+              const body = (document.body?.innerText || '').toLowerCase();
+              const hasName = body.includes({json.dumps(vals['name'].lower())});
+              const hasPin = body.includes({json.dumps(re.sub(r'\\D', '', vals['pincode'])[:6])});
+              const pi = document.querySelector('input[name="pincode"]');
+              const formStillOpen = Boolean(pi && pi.offsetParent !== null);
+              return {{ saved: Boolean(hasName && hasPin && !formStillOpen), hasName, hasPin, formStillOpen }};
+            }})()""",
+            session=sess,
+            cancel_event=self.engine._cancel_event,
+        )
+        task.cli_commands += 1
+        ver_d = (r_ver.data or {}).get("result") if r_ver.ok else {}
+        task.extracted_data["new_address_saved"] = ver_d
+        if not ver_d.get("saved"):
+            return self.engine.finish_task(
+                task,
+                BrowserTaskStatus.PARTIALLY_COMPLETED,
+                error="Clicked SAVE on the new address form, but Flipkart still shows the form or validation message. Please check the visible browser.",
+            )
+        task.note_step(f"Created & saved new delivery address for '{vals['name']}' ({vals['pincode']})")
+
+        if not return_to_checkout:
+            out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out["message"] = f"Created and saved your new {plat_name} delivery address for {vals['name']} ({vals['locality']}, {vals['city']} - {vals['pincode']})."
+            return out
+
+        # Return to /viewcheckout, select the newly created address, and proceed to SuperCoins question!
+        co_url = "https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART"
+        self.client.open(co_url, session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+        time.sleep(1.5)
+        return self._switch_saved_address_in_checkout(
+            task=task,
+            sess=sess,
+            plat=plat,
+            plat_name=plat_name,
+            address_query=f"{vals['name']} {vals['address'][:25]}",
+        )
+
+    def _switch_saved_address_in_checkout(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        address_query: str = "",
+    ) -> dict[str, Any]:
+        """Open Flipkart's 'Select delivery address' modal via Change, list saved addresses,
+        or select the requested saved address and verify Deliver-to updated!"""
+        modal = self._read_saved_addresses_modal(task=task, sess=sess)
+        if not modal.get("open"):
+            summary = self._read_checkout_summary(task=task, sess=sess)
+            chg_sel = str(summary.get("change_address_selector") or "")
+            if chg_sel:
+                self.client.click(chg_sel, session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                time.sleep(1.8)
+                modal = self._read_saved_addresses_modal(task=task, sess=sess)
+
+        addrs = modal.get("addresses") or []
+        task.extracted_data["saved_addresses"] = addrs
+        if not addrs:
+            return self.engine.finish_task(
+                task,
+                BrowserTaskStatus.PARTIALLY_COMPLETED,
+                error="Could not read saved delivery addresses modal on Flipkart checkout. Please pick your address directly in Chrome.",
+            )
+
+        # Resolve requested saved address (by 1-based number / ordinal OR name/street match)
+        chosen_addr: Optional[dict[str, Any]] = None
+        aq = (address_query or "").strip()
+        if aq:
+            ord_m = re.match(r"^(?:address\s+|option\s+|#)?(\d{1,2}|first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)\b", aq.lower())
+            ord_map = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5, "sixth": 6, "6th": 6}
+            if ord_m:
+                tok = ord_m.group(1)
+                idx = (int(tok) if tok.isdigit() else ord_map.get(tok, 0)) - 1
+                if 0 <= idx < len(addrs):
+                    chosen_addr = addrs[idx]
+            if chosen_addr is None:
+                # Token overlap against name + address
+                scored = [(_token_overlap_score(aq, f"{a.get('name', '')} {a.get('address', '')}"), a) for a in addrs]
+                scored.sort(key=lambda x: x[0], reverse=True)
+                if scored and scored[0][0] >= 0.45 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+                    chosen_addr = scored[0][1]
+
+        if chosen_addr is None:
+            lines = [f"{a['index']}. {a['summary']}" + (" [Currently Selected]" if a.get("selected") else "") for a in addrs]
+            task.remaining_steps = ["Pick saved address or add new address", "Check SuperCoins & open Payment window"]
+            return self.engine.request_user_input(
+                task,
+                "checkout_address_pick",
+                "Here are your saved delivery addresses:\n"
+                + "\n".join(lines)
+                + "\nWhich number/name should I deliver to? (Or say 'add new address' to create a new one, or 'keep current'.)",
+                missing_fields=["address_choice"],
+                resume_cb=lambda u: self._resume_address_step(
+                    task=task, sess=sess, plat=plat, plat_name=plat_name, user_values=u or {}
+                ),
+            )
+
+        # Click the chosen saved address card and verify Deliver-to updates!
+        self.client.click(str(chosen_addr["selector"]), session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        time.sleep(2.0)
+        # Some Flipkart flows show a 'Deliver Here' button after selecting an address card
+        r_dh = self.client.eval_js(
+            r"""(() => {
+              const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+              const b = Array.from(document.querySelectorAll('div, button, span')).find(e => e.offsetParent && e.children.length <= 1 && /^deliver\s+here$/i.test(clean(e.innerText || '')));
+              if (!b) return false;
+              b.setAttribute('data-ultron-dh', '1');
+              return true;
+            })()""",
+            session=sess,
+            cancel_event=self.engine._cancel_event,
+        )
+        task.cli_commands += 1
+        if r_dh.ok and r_dh.data.get("result") is True:
+            self.client.click('[data-ultron-dh="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            time.sleep(2.0)
+
+        after_sum = self._read_checkout_summary(task=task, sess=sess)
+        task.extracted_data["selected_address"] = after_sum.get("deliver_to")
+        task.note_step(f"Switched delivery address to: {(after_sum.get('deliver_to') or {}).get('summary') or chosen_addr['summary']}")
+        return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name)
+
+    def _resume_address_step(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        user_values: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Handle Boss's reply to the Delivery Address prompt (keep / switch saved / create new)."""
+        if user_values.get("keep_address") is True:
+            return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name)
+        # Check if Boss already supplied new address details directly
+        addr_keys = {"name", "full_name", "phone", "mobile", "pincode", "locality", "address", "city", "state"}
+        if any(k in user_values for k in addr_keys):
+            return self._create_new_delivery_address(
+                task=task, sess=sess, plat=plat, plat_name=plat_name, provided=user_values, return_to_checkout=True
+            )
+        txt = str(
+            user_values.get("address_choice")
+            or user_values.get("text")
+            or user_values.get("goal")
+            or ""
+        ).strip()
+        low = txt.lower()
+        # If Boss asks right here on Order Summary to remove other items / remove all items from cart,
+        # handle it cleanly and automatically return to Order Summary (Address -> SuperCoins -> Payment)!
+        if re.search(r"\b(remove\s+all|clear\s+(?:my\s+)?cart|empty\s+(?:my\s+)?cart|ella\s+items?)\b", low):
+            return self.manage_cart_items(
+                site=plat, remove_all=True, proceed_to_checkout=False, headed=(sess == AgentBrowserClient.SESSION_INTERACTIVE), user_request=txt
+            )
+        if re.search(r"\b(remove\s+other|keep\s+only|delete\s+other|remove\s+them)\b", low):
+            return self.manage_cart_items(
+                site=plat,
+                keep_item=str(user_values.get("selected_product") or self._last_added_item.get(plat) or ""),
+                keep_only=True,
+                proceed_to_checkout=True,
+                headed=(sess == AgentBrowserClient.SESSION_INTERACTIVE),
+                user_request=txt,
+            )
+        if re.search(r"\b(new\s+address|add\s+new|create\s+(?:a\s+)?new|pudhu\s+address|puthu\s+address)\b", low):
+            return self._create_new_delivery_address(
+                task=task, sess=sess, plat=plat, plat_name=plat_name, provided={}, return_to_checkout=True
+            )
+        if re.search(r"\b(no|no\s+need|keep|same\s+address|continue|proceed|dont\s+change|don'?t\s+change|vendam|vena|paravala|idhe\s+podhum)\b", low) and not re.search(r"\b(change\s+to|switch\s+to|deliver\s+to)\b", low):
+            return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name)
+        # Otherwise Boss wants to list or pick a saved address
+        cleaned_q = re.sub(r"(?i)\b(?:change|switch|select|pick|use|deliver\s+to|show|saved|delivery|address|addresses|pannu|maathu|mathu)\b", " ", txt).strip()
+        return self._switch_saved_address_in_checkout(
+            task=task, sess=sess, plat=plat, plat_name=plat_name, address_query=cleaned_q
+        )
+
+    def _wait_for_checkout_summary_hydrated(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        timeout_s: float = 5.5,
+    ) -> dict[str, Any]:
+        """Poll Flipkart /viewcheckout until Order Summary (Deliver to / SuperCoins / Continue)
+        actually hydrates in the DOM so we NEVER read a blank loading spinner!"""
+        deadline = time.monotonic() + timeout_s
+        last: dict[str, Any] = {}
+        while True:
+            cur = self._read_checkout_summary(task=task, sess=sess)
+            last = cur or last
+            if cur and cur.get("is_order_summary") and (
+                (cur.get("deliver_to") or {}).get("summary")
+                or cur.get("continue_selector")
+                or (cur.get("supercoins") or {}).get("available")
+                or cur.get("items")
+            ):
+                return cur
+            if time.monotonic() >= deadline or self.engine.is_cancelled():
+                return last
+            time.sleep(0.45)
+
+    def _run_interactive_checkout_summary(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        chosen_title: str = "",
+        verified_qty: int = 1,
+        verified_total: str = "",
+    ) -> dict[str, Any]:
+        """Pause cleanly on Flipkart /viewcheckout Order Summary:
+        1. Ask whether to keep, switch saved, or create a new delivery address.
+        2. Then (if SuperCoins are available) ask whether to apply SuperCoins.
+        3. Then click Continue and STOP strictly at Step 3 Payment Window!"""
+        summary = self._wait_for_checkout_summary_hydrated(task=task, sess=sess, timeout_s=5.0)
+        task.extracted_data["order_summary"] = summary
+        if not summary.get("is_order_summary"):
+            return self._continue_to_payment_step(task=task, sess=sess, plat=plat, plat_name=plat_name)
+
+        addr_s = (summary.get("deliver_to") or {}).get("summary") or "your current saved address"
+        tot = summary.get("total_amount") or verified_total or ""
+        sc = summary.get("supercoins") or {}
+        sc_hint = f" (SuperCoins available: {sc.get('balance')} — {sc.get('save_text')})" if sc.get("available") else ""
+        sum_items = summary.get("items") or []
+        item_desc = chosen_title or ((sum_items[0].get("title") if sum_items else "") or "your item")
+        qty_disp = (sum_items[0].get("qty") if sum_items else None) or verified_qty
+        extra_items_hint = ""
+        if len(sum_items) > 1:
+            names = ", ".join(str(x.get("title") or "item")[:40] for x in sum_items[:4])
+            extra_items_hint = (
+                f" Note: Your checkout currently has {len(sum_items)} items ({names}) — "
+                "say 'remove other items, keep only this' if you only want this item."
+            )
+
+        task.remaining_steps = [
+            "Confirm or change delivery address",
+            "Confirm SuperCoins usage (if available)",
+            "Click Continue to open Payment window",
+        ]
+        return self.engine.request_user_input(
+            task,
+            "checkout_address",
+            f"Verified '{item_desc}' (Qty: {qty_disp}, Total: {tot}) and opened Order Summary on {plat_name}.{sc_hint}{extra_items_hint} "
+            f"Current delivery address: {addr_s}. "
+            "Do you want to change your delivery address (switch saved address / add a new address), or keep this address?",
+            missing_fields=["address_choice"],
+            resume_cb=lambda u: self._resume_address_step(
+                task=task, sess=sess, plat=plat, plat_name=plat_name, user_values=u or {}
+            ),
+        )
+
+    def handle_checkout_address(
+        self,
+        *,
+        site: str = "flipkart",
+        keep_address: bool = False,
+        address_choice: str = "",
+        create_new: bool = False,
+        new_address_fields: Optional[dict[str, Any]] = None,
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Direct entry point for keeping, switching saved, or creating a new Flipkart delivery address."""
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        plat = normalize_ecommerce_site(site, "", user_request)
+        plat_name = ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title())
+        task = self.engine.start_task(
+            user_request or f"Manage {plat_name} delivery address",
+            workflow="shopping_checkout_address",
+            website="https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART",
+            session_name=sess,
+            remaining_steps=["Manage delivery address", "Check SuperCoins & open Payment window"],
+        )
+        if create_new or new_address_fields:
+            return self._create_new_delivery_address(
+                task=task,
+                sess=sess,
+                plat=plat,
+                plat_name=plat_name,
+                provided=new_address_fields or {},
+                return_to_checkout=True,
+            )
+        # Ensure we are on /viewcheckout
+        r_u = self.client.eval_js("location.href", session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        cur_u = str((r_u.data or {}).get("result") or "") if r_u.ok else ""
+        if not re.search(r"/(?:viewcheckout|checkout)\b", cur_u, re.I):
+            self.client.open("https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART", session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+        self._wait_for_checkout_summary_hydrated(task=task, sess=sess, timeout_s=5.0)
+        if keep_address:
+            return self._ask_supercoins_or_proceed(task=task, sess=sess, plat=plat, plat_name=plat_name)
+        return self._switch_saved_address_in_checkout(
+            task=task, sess=sess, plat=plat, plat_name=plat_name, address_query=address_choice
+        )
+
+    def handle_checkout_supercoins(
+        self,
+        *,
+        use_supercoins: Optional[bool] = None,
+        site: str = "flipkart",
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Direct entry point to apply/skip SuperCoins on /viewcheckout and click Continue to Payment."""
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        plat = normalize_ecommerce_site(site, "", user_request)
+        plat_name = ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title())
+        task = self.engine.start_task(
+            user_request or f"Apply SuperCoins & proceed to {plat_name} Payment",
+            workflow="shopping_checkout_supercoins",
+            website="https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART",
+            session_name=sess,
+            remaining_steps=["Handle SuperCoins", "Click Continue to open Payment window"],
+        )
+        self._wait_for_checkout_summary_hydrated(task=task, sess=sess, timeout_s=4.5)
+        return self._ask_supercoins_or_proceed(
+            task=task, sess=sess, plat=plat, plat_name=plat_name, use_supercoins=use_supercoins
+        )
+
+    def manage_cart_items(
+        self,
+        *,
+        site: str = "flipkart",
+        keep_item: str = "",
+        remove_item: str = "",
+        keep_only: bool = False,
+        remove_all: bool = False,
+        proceed_to_checkout: Optional[bool] = None,
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Remove unwanted/other items OR remove ALL items from the live cart (handling Flipkart's
+        async XHR removal & confirmation popup cleanly), verify remaining cart contents, and on
+        live keep-only flows automatically click Place Order -> Address -> SuperCoins -> Payment!"""
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        plat = normalize_ecommerce_site(site, "", user_request)
+        plat_name = ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title())
+        cart_url = ECOMMERCE_PLATFORMS.get(plat, {}).get("cart", "")
+        task = self.engine.start_task(
+            user_request or (f"Remove all items from {plat_name} cart" if remove_all else f"Remove unwanted items from {plat_name} cart"),
+            workflow="shopping_cart_manage",
+            website=cart_url,
+            session_name=sess,
+            remaining_steps=[
+                f"Open {plat_name} cart",
+                "Remove all items & verify empty cart" if remove_all else "Remove unwanted items, verify cart & continue to Order Summary",
+            ],
+        )
+
+        # Open /viewcart cleanly and wait for SPA hydration
+        r_u = self.client.eval_js("location.href", session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        cur_u = str((r_u.data or {}).get("result") or "") if r_u.ok else ""
+        if not re.search(r"/(?:viewcart|cart|bag)\b", cur_u, re.I) and cart_url:
+            self.client.open(cart_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+            cur_u = cart_url
+        is_local = self._is_local_mock(cur_u)
+        cart_info = self._wait_for_cart_hydrated(task=task, sess=sess, timeout_s=1.5 if is_local else 4.8)
+        items = cart_info.get("items") or []
+        if not items:
+            out_empty = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED if remove_all else BrowserTaskStatus.PARTIALLY_COMPLETED)
+            out_empty["message"] = f"Your {plat_name} cart is already empty (0 items)."
+            return out_empty
+
+        # Determine keep_item fallback from the JUST-ADDED item first, then recent comparison!
+        keep_clean = _clean_select_product_name(keep_item)
+        if keep_only and not remove_all and not keep_clean:
+            keep_clean = _clean_select_product_name(self._last_added_item.get(plat) or "")
+            if not keep_clean:
+                rec = self._recent_comparisons.get(plat)
+                if rec and rec[1]:
+                    keep_clean = _clean_select_product_name(str(rec[1][0].get("title") or ""))
+
+        def _cart_title_score(want: str, title: str) -> float:
+            w_norm = re.sub(r"[^a-z0-9]+", " ", (want or "").lower()).strip()
+            t_norm = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+            if not w_norm or not t_norm:
+                return 0.0
+            w_toks = {t for t in w_norm.split() if len(t) >= 2 or t.isdigit()}
+            t_toks = {t for t in t_norm.split() if len(t) >= 2 or t.isdigit()}
+            if not w_toks or not t_toks:
+                return 0.0
+            inter = len(w_toks & t_toks)
+            union = len(w_toks | t_toks)
+            jacc = inter / union
+            miss_ratio = (len(w_toks) - inter) / len(w_toks)
+            bonus = 0.50 if w_norm == t_norm else (0.20 if (w_norm in t_norm or t_norm in w_norm) else 0.0)
+            return jacc + bonus - (0.30 * miss_ratio)
+
+        removed_titles: list[str] = []
+        for _pass in range(min(15, len(items) + 2)):
+            cur_cart = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+            cur_items = cur_cart.get("items") or []
+            if not cur_items:
+                break
+            target_row = None
+            if remove_all:
+                target_row = cur_items[0]
+            elif keep_only and keep_clean:
+                # Pick STRICTLY the single highest-scoring exact match to keep (so two same-brand
+                # items like 'Anti-Dandruff' vs 'Anti-Hair Fall' never both get kept!)
+                if len(cur_items) <= 1:
+                    break
+                scored_keep = [(_cart_title_score(keep_clean, str(it.get("title") or "")), idx, it) for idx, it in enumerate(cur_items)]
+                scored_keep.sort(key=lambda x: x[0], reverse=True)
+                best_score, best_keep_idx, _ = scored_keep[0]
+                if best_score < 0.35:
+                    break
+                for idx, it in enumerate(cur_items):
+                    if idx != best_keep_idx:
+                        target_row = it
+                        break
+            elif remove_item:
+                rm_clean = _clean_select_product_name(remove_item)
+                scored_rm = [(_cart_title_score(rm_clean, str(it.get("title") or "")), it) for it in cur_items]
+                scored_rm.sort(key=lambda x: x[0], reverse=True)
+                if scored_rm and scored_rm[0][0] >= 0.45:
+                    # Only remove once when targeting a named item unless exact duplicate exists
+                    if not any(str(scored_rm[0][1].get("title") or "").lower() == rt.lower() for rt in removed_titles):
+                        target_row = scored_rm[0][1]
+            if target_row is None:
+                break
+
+            row_sel = str(target_row.get("row_selector") or "")
+            target_title = str(target_row.get("title") or "item")
+            # Tag the Remove button inside this exact cart row (supporting React-Native-Web onClick!)
+            r_tag = self.client.eval_js(
+                f"""(() => {{
+                  const row = document.querySelector({json.dumps(row_sel)});
+                  if (!row) return '';
+                  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                  const leaf = Array.from(row.querySelectorAll('div, button, a, span')).find(e => e.offsetParent && e.children.length === 0 && /^(?:remove|delete)$/i.test(clean(e.innerText || '')));
+                  if (!leaf) return '';
+                  let cur = leaf, best = leaf;
+                  for (let i = 0; i < 6 && cur && cur !== row; i++) {{
+                    const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+                    if (pk && cur[pk] && typeof cur[pk].onClick === 'function') {{ best = cur; break; }}
+                    cur = cur.parentElement;
+                  }}
+                  best.setAttribute('data-ultron-rm-btn', '1');
+                  return '[data-ultron-rm-btn="1"]';
+                }})()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            rm_sel = str((r_tag.data or {}).get("result") or "") if r_tag.ok else ""
+            if not rm_sel:
+                break
+            prev_cnt = len(cur_items)
+            self.client.click(rm_sel, session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            time.sleep(0.9)
+
+            # Handle Flipkart's confirmation popup ("Remove Item" -> "Remove") if shown!
+            r_conf = self.client.eval_js(
+                r"""(() => {
+                  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+                  const leaves = Array.from(document.querySelectorAll('div, button, span')).filter(e => {
+                    if (!e.offsetParent || e.children.length > 1) return false;
+                    return /^remove$/i.test(clean(e.innerText || ''));
+                  });
+                  for (const lf of leaves) {
+                    const box = lf.closest('[role="dialog"], [aria-modal="true"]') || lf.parentElement?.parentElement;
+                    const bt = clean((box && box.innerText) || '');
+                    if (/cancel|are\s+you\s+sure|remove\s+item/i.test(bt)) {
+                      let cur = lf, best = lf;
+                      for (let i = 0; i < 6 && cur; i++) {
+                        const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+                        if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { best = cur; break; }
+                        cur = cur.parentElement;
+                      }
+                      best.setAttribute('data-ultron-rm-conf', '1');
+                      return true;
+                    }
+                  }
+                  return false;
+                })()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            if r_conf.ok and r_conf.data.get("result") is True:
+                self.client.click('[data-ultron-rm-conf="1"]', session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                time.sleep(0.8)
+
+            # POLL up to 4.5s for async XHR removal to actually reduce item count in live DOM!
+            # (Fixes false "unable to remove" voice mismatch when Flipkart's removal XHR takes ~1.5s!)
+            removed_verified = False
+            poll_deadline = time.monotonic() + (2.0 if is_local else 4.8)
+            while time.monotonic() < poll_deadline and not self.engine.is_cancelled():
+                chk_cart = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                chk_items = chk_cart.get("items") or []
+                if len(chk_items) < prev_cnt:
+                    removed_verified = True
+                    break
+                time.sleep(0.4)
+            if removed_verified:
+                removed_titles.append(target_title)
+            else:
+                break
+
+        final_cart = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+        rem_items = final_cart.get("items") or []
+        task.extracted_data["removed_items"] = removed_titles
+        task.extracted_data["remaining_items"] = rem_items
+        task.extracted_data["cart_total"] = final_cart.get("grand_total") or final_cart.get("subtotal") or ""
+
+        if remove_all:
+            ok_empty = len(rem_items) == 0
+            out_all = self.engine.finish_task(
+                task,
+                BrowserTaskStatus.COMPLETED_AND_VERIFIED if ok_empty else BrowserTaskStatus.PARTIALLY_COMPLETED,
+            )
+            out_all["message"] = (
+                f"Removed all {len(removed_titles)} item(s) ({', '.join(removed_titles)}) from your {plat_name} cart. Your cart is now empty."
+                if ok_empty
+                else f"Removed {len(removed_titles)} item(s), but {len(rem_items)} item(s) still remain in your {plat_name} cart."
+            )
+            return out_all
+
+        # On real Flipkart/Amazon keep-only flows, automatically continue to Place Order -> Address -> SuperCoins -> Payment!
+        want_continue_co = (
+            bool(proceed_to_checkout)
+            if proceed_to_checkout is not None
+            else (bool(keep_only) and not is_local and plat in ("flipkart", "amazon") and not self._user_forbade_checkout(user_request))
+        )
+        if want_continue_co and rem_items:
+            handoff = self._proceed_to_payment_window(
+                task=task, sess=sess, plat=plat, plat_name=plat_name, stop_at_order_summary=True
+            )
+            # Verified fallback if Flipkart's /viewcart Place Order button didn't navigate after DOM removal
+            if plat == "flipkart" and handoff.get("stage") not in ("order_summary_open", "payment_window_open", "checkout_login_required"):
+                co_url = "https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART"
+                self.client.open(co_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+                time.sleep(1.5)
+                handoff = self._proceed_to_payment_window(
+                    task=task, sess=sess, plat=plat, plat_name=plat_name, stop_at_order_summary=True
+                )
+            if handoff.get("stage") == "order_summary_open":
+                res_sum = self._run_interactive_checkout_summary(
+                    task=task,
+                    sess=sess,
+                    plat=plat,
+                    plat_name=plat_name,
+                    chosen_title=str(rem_items[0].get("title") or ""),
+                    verified_qty=int(rem_items[0].get("quantity") or 1),
+                    verified_total=str(final_cart.get("grand_total") or ""),
+                )
+                if removed_titles and isinstance(res_sum, dict) and res_sum.get("message"):
+                    res_sum["message"] = (
+                        f"Removed {len(removed_titles)} other item(s) ({', '.join(removed_titles)}) from your cart and clicked Place Order. "
+                        + str(res_sum["message"])
+                    )
+                return res_sum
+
+        out = self.engine.finish_task(
+            task,
+            BrowserTaskStatus.COMPLETED_AND_VERIFIED if (removed_titles or len(rem_items) <= 1) else BrowserTaskStatus.PARTIALLY_COMPLETED,
+        )
+        rem_str = ", ".join(f"{it['title']} (Qty {it['quantity']})" for it in rem_items) or "empty"
+        out["message"] = (
+            f"Removed {len(removed_titles)} item(s) ({', '.join(removed_titles) or 'none needed'}) from your {plat_name} cart. "
+            f"Remaining in cart: {rem_str} (Total: {task.extracted_data['cart_total'] or 'check cart'})."
+        )
+        return out
+
+    def update_cart_quantity(
+        self,
+        *,
+        quantity: int,
+        site: str = "flipkart",
+        item_name: str = "",
+        delta: int = 0,
+        headed: bool = True,
+        user_request: str = "",
+    ) -> dict[str, Any]:
+        """Update product quantity directly on Flipkart /viewcheckout OR /viewcart (via Flipkart's
+        Qty: N dropdown pill or standard select/stepper), wait for price recalculation, and verify!"""
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        plat = normalize_ecommerce_site(site, "", user_request)
+        plat_name = ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title())
+        task = self.engine.start_task(
+            user_request or f"Update product quantity on {plat_name}",
+            workflow="shopping_quantity",
+            website=ECOMMERCE_PLATFORMS.get(plat, {}).get("cart", ""),
+            session_name=sess,
+            remaining_steps=["Locate item Qty control", "Select new quantity & verify updated total"],
+        )
+
+        # Inspect current screen (/viewcheckout OR /viewcart)
+        r_u = self.client.eval_js("location.href", session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        cur_u = str((r_u.data or {}).get("result") or "") if r_u.ok else ""
+        if not re.search(r"/(?:viewcheckout|checkout|viewcart|cart|bag)\b", cur_u, re.I):
+            cart_url = ECOMMERCE_PLATFORMS.get(plat, {}).get("cart", "")
+            if cart_url:
+                self.client.open(cart_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                self._wait_for_cart_hydrated(task=task, sess=sess, timeout_s=4.5)
+
+        # Locate target item's Qty pill & current qty
+        js_find_qty = f"""(() => {{
+          const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+          const isVis = el => {{ const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden'; }};
+          const wantItem = {json.dumps(_clean_select_product_name(item_name).lower())};
+          const pills = Array.from(document.querySelectorAll('div, button, span')).filter(el => {{
+            if (!isVis(el) || el.closest('header, nav, footer')) return false;
+            const r = el.getBoundingClientRect();
+            return r.width >= 40 && r.width <= 150 && r.height >= 18 && r.height <= 50 && /^qty\\s*:\\s*\\d+$/i.test(clean(el.innerText || ''));
+          }});
+          const uniq = [];
+          for (const p of pills) {{
+            const pr = p.getBoundingClientRect();
+            const idx = uniq.findIndex(u => Math.abs(u.getBoundingClientRect().top - pr.top) < 18 && Math.abs(u.getBoundingClientRect().left - pr.left) < 18);
+            if (idx < 0) uniq.push(p);
+            else if ((pr.width * pr.height) < (uniq[idx].getBoundingClientRect().width * uniq[idx].getBoundingClientRect().height)) uniq[idx] = p;
+          }}
+          let chosen = uniq[0] || null;
+          if (wantItem && uniq.length > 1) {{
+            for (const p of uniq) {{
+              let box = p.parentElement;
+              for (let d = 0; d < 9 && box; d++) {{
+                if ((box.innerText || '').toLowerCase().includes(wantItem.slice(0, 18))) {{ chosen = p; break; }}
+                box = box.parentElement;
+              }}
+              if (chosen === p) break;
+            }}
+          }}
+          if (!chosen) return {{ found: false }};
+          const qm = clean(chosen.innerText).match(/(\\d+)/);
+          const curQty = qm ? parseInt(qm[1], 10) : 1;
+          const r = chosen.getBoundingClientRect();
+          chosen.setAttribute('data-ultron-qty-pill', '1');
+          return {{ found: true, cur_qty: curQty, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], selector: '[data-ultron-qty-pill="1"]' }};
+        }})()"""
+        qf = _eval_js_dict(self.client, js_find_qty, task=task, engine=self.engine)
+        if not qf.get("found"):
+            return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Could not find a visible 'Qty:' dropdown on {plat_name}.")
+
+        cur_qty = int(qf.get("cur_qty") or 1)
+        target_qty = max(1, min(10, (cur_qty + delta) if delta else int(quantity or 1)))
+        if target_qty == cur_qty:
+            out_same = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out_same["message"] = f"Quantity is already {cur_qty} on {plat_name}."
+            return out_same
+
+        pill_rect = qf.get("rect") or [56, 518, 75, 32]
+        # 1. Click Qty pill to open dropdown popup
+        self.client.click(str(qf["selector"]), session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        time.sleep(0.8)
+
+        # 2. Pick exact target option anchored near the pill's x/y (NEVER clicking header 'More'!)
+        want_label = str(target_qty) if target_qty <= 3 else "more"
+        js_pick_opt = f"""(() => {{
+          const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+          const px = {int(pill_rect[0])}, py = {int(pill_rect[1])};
+          const want = {json.dumps(want_label)};
+          const cands = Array.from(document.querySelectorAll('div, li, button, span')).filter(el => {{
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            if (r.width < 20 || r.width > 220 || r.height < 16 || r.height > 60 || st.display === 'none' || st.visibility === 'hidden') return false;
+            if (Math.abs(r.left - px) > 120 || r.top < py - 40 || r.top > py + 280) return false;
+            return clean(el.innerText || '').toLowerCase() === want && el.children.length <= 1;
+          }});
+          if (!cands.length) return '';
+          cands.sort((a, b) => (a.getBoundingClientRect().width * a.getBoundingClientRect().height) - (b.getBoundingClientRect().width * b.getBoundingClientRect().height));
+          let cur = cands[0], best = cands[0];
+          for (let i = 0; i < 6 && cur; i++) {{
+            const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+            if (pk && cur[pk] && typeof cur[pk].onClick === 'function') {{ best = cur; break; }}
+            cur = cur.parentElement;
+          }}
+          best.setAttribute('data-ultron-qty-opt', '1');
+          return '[data-ultron-qty-opt="1"]';
+        }})()"""
+        r_opt = self.client.eval_js(js_pick_opt, session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        opt_sel = str((r_opt.data or {}).get("result") or "") if r_opt.ok else ""
+        if not opt_sel:
+            return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Opened Qty dropdown on {plat_name}, but option '{want_label}' was not found.")
+
+        self.client.click(opt_sel, session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        time.sleep(0.9)
+
+        # If target_qty > 3, Flipkart opens an 'Enter Quantity' input modal -> fill target_qty + Apply!
+        if target_qty > 3:
+            r_m = self.client.eval_js(
+                f"""(() => {{
+                  const inp = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.name !== 'q');
+                  if (!inp) return false;
+                  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+                  if (setter) setter.call(inp, {json.dumps(str(target_qty))}); else inp.value = {json.dumps(str(target_qty))};
+                  inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                  inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+                  const btn = Array.from(document.querySelectorAll('button, div, span')).find(e => e.offsetParent && e.children.length <= 1 && /^(?:apply|save|ok|confirm)$/i.test(clean(e.innerText || '')));
+                  if (btn) {{ btn.setAttribute('data-ultron-qty-apply', '1'); return true; }}
+                  return false;
+                }})()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            if r_m.ok and r_m.data.get("result") is True:
+                self.client.click('[data-ultron-qty-apply="1"]', session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+
+        # Poll up to 3.0s and objectively VERIFY Qty updated in DOM + read new Total Amount!
+        actual_qty = cur_qty
+        new_total = ""
+        for _ in range(7):
+            time.sleep(0.45)
+            chk = _eval_js_dict(self.client, js_find_qty, task=task, engine=self.engine)
+            actual_qty = int(chk.get("cur_qty") or cur_qty)
+            if actual_qty == target_qty:
+                sum_now = self._read_checkout_summary(task=task, sess=sess)
+                new_total = sum_now.get("total_amount") or ""
+                if not new_total:
+                    vc_now = _eval_js_dict(self.client, _VERIFY_CART_JS, task=task, engine=self.engine)
+                    new_total = vc_now.get("grand_total") or vc_now.get("subtotal") or ""
+                break
+
+        verified = actual_qty == target_qty
+        task.extracted_data["quantity_update"] = {
+            "before": cur_qty,
+            "requested": target_qty,
+            "actual": actual_qty,
+            "verified": verified,
+            "updated_total": new_total,
+        }
+        out = self.engine.finish_task(
+            task,
+            BrowserTaskStatus.COMPLETED_AND_VERIFIED if verified else BrowserTaskStatus.FAILED,
+            error="" if verified else f"Clicked quantity {target_qty} on {plat_name}, but live DOM still shows Qty: {actual_qty}.",
+        )
+        if verified:
+            out["message"] = f"Updated quantity from {cur_qty} to {actual_qty} on {plat_name}" + (f" (new Total Amount: {new_total})." if new_total else ".")
+        return out
+
+    def _proceed_to_payment_window(
+        self,
+        *,
+        task: BrowserTaskState,
+        sess: str,
+        plat: str,
+        plat_name: str,
+        stop_at_order_summary: bool = False,
+    ) -> dict[str, Any]:
+        """Advance safely from an open verified multi-step cart (e.g. Flipkart /viewcart 'Place Order'
+        -> /viewcheckout Order Summary -> 'Continue') UNTIL either Order Summary (when interactive
+        address/SuperCoins confirmation is requested) OR Payment Options window is visible,
+        and STOP STRICTLY BEFORE ANY PAYMENT / FINAL ORDER CONFIRMATION!
+        NEVER clicks Pay / Pay Now / Pay ₹... / Confirm Order / COD / UPI / Card / OTP."""
+        probe_step_js = r"""(() => {
+          window.__ultronCoSeq = window.__ultronCoSeq || 1;
+          const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+          const isVis = el => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 18 && r.height > 16 && st.display !== 'none' && st.visibility !== 'hidden';
+          };
+          const body = clean((document.body && document.body.innerText) || '');
+          const url = location.href;
+          // Detect Payment Options window (HARD STOP!)
+          const paymentHits = [];
+          for (const [k, rx] of [
+            ['payment_options', /\b(payment\s+options|select\s+a?\s*payment\s+method|choose\s+payment|how\s+would\s+you\s+like\s+to\s+pay)\b/i],
+            ['upi', /\b(upi|google\s*pay|phonepe|paytm|bhim\s+upi)\b/i],
+            ['cards', /\b(credit\s*\/\s*debit|debit\s*\/\s*credit|add\s+new\s+card|card\s+number|cvv)\b/i],
+            ['netbanking', /\b(net\s*banking|wallets?|cash\s+on\s+delivery)\b/i],
+          ]) {
+            if (rx.test(body)) paymentHits.push(k);
+          }
+          const isPaymentScreen = (
+            (/\/(?:viewcheckout|checkout|payments?|buy\/payselect)\b/i.test(url) && paymentHits.length >= 2) ||
+            (paymentHits.includes('payment_options') && paymentHits.length >= 2) ||
+            (paymentHits.includes('upi') && paymentHits.includes('cards'))
+          );
+          const isLoginScreen = /\b(enter\s+email\/mobile\s+number|request\s+otp|verify\s+otp|sign\s+in\s+to\s+your\s+account)\b/i.test(body) && !isPaymentScreen;
+          const isOrderSummary = Boolean(
+            /\/(?:viewcheckout|checkout)\b/i.test(url) && !isPaymentScreen && !isLoginScreen &&
+            (/\bdeliver\s+to\s*:/i.test(body) || /\bpay\s+using\s+supercoins\b/i.test(body) || /\border\s+summary\b/i.test(body))
+          );
+
+          // Locate safe intermediate button ONLY (NEVER Pay / Pay ₹ / Confirm Order / COD!)
+          const isForbidden = txt => /\b(pay\s+now|pay\s*₹|pay\s+rs|make\s+payment|confirm\s+order|confirm\s*&\s*pay|place\s+your\s+order|complete\s+order|cash\s+on\s+delivery|submit\s+order|finish\s+order)\b/i.test(txt);
+          const findBtn = (patterns) => {
+            const cands = [];
+            for (const el of document.querySelectorAll('button, [role="button"], input[type="submit"], a, div, span')) {
+              if (!isVis(el) || el.closest('header, nav, footer')) continue;
+              if ((el.tagName === 'DIV' || el.tagName === 'SPAN') && el.children.length > 3) continue;
+              const r = el.getBoundingClientRect();
+              if (r.width < 45 || r.width > 420 || r.height < 16 || r.height > 84) continue;
+              const t = clean(el.innerText || el.value || el.getAttribute('aria-label') || '');
+              if (!t || t.length > 42 || isForbidden(t)) continue;
+              for (const rx of patterns) {
+                if (rx.test(t)) {
+                  // Walk up to attach React onClick handler when present!
+                  let clickTarget = el;
+                  let cur = el;
+                  for (let i = 0; i < 6 && cur; i++) {
+                    const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+                    if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { clickTarget = cur; break; }
+                    cur = cur.parentElement;
+                  }
+                  cands.push({ el: clickTarget, text: t, area: r.width * r.height, top: r.top });
+                  break;
+                }
+              }
+            }
+            if (!cands.length) return null;
+            cands.sort((a, b) => (b.el.tagName === 'BUTTON' ? 1 : 0) - (a.el.tagName === 'BUTTON' ? 1 : 0) || b.area - a.area);
+            const hit = cands[0];
+            const id = hit.el.getAttribute('data-ultron-co-btn') || ('u_co_' + (window.__ultronCoSeq++));
+            hit.el.setAttribute('data-ultron-co-btn', id);
+            return { selector: `[data-ultron-co-btn="${id}"]`, text: hit.text };
+          };
+
+          const placeOrderBtn = /\/(?:viewcart|cart|bag)\b/i.test(url)
+            ? findBtn([/^place\s+order$/i, /^proceed\s+to\s+(?:buy|checkout)(?:\s*\(\d+\s*items?\))?$/i])
+            : null;
+          const acceptContinueBtn = /\/(?:viewcheckout|checkout)\b/i.test(url) && !isPaymentScreen
+            ? findBtn([/^accept\s*&\s*continue$/i, /^accept\s+and\s+continue$/i])
+            : null;
+          const continueBtn = /\/(?:viewcheckout|checkout)\b/i.test(url) && !isPaymentScreen
+            ? findBtn([/^continue$/i, /^continue\s+to\s+payment$/i])
+            : null;
+
+          return {
+            url,
+            is_payment_screen: isPaymentScreen,
+            is_order_summary: isOrderSummary,
+            payment_signals: paymentHits,
+            is_login_screen: isLoginScreen,
+            place_order_btn: placeOrderBtn,
+            accept_continue_btn: acceptContinueBtn,
+            continue_btn: continueBtn,
+          };
+        })()"""
+
+        steps_taken: list[str] = []
+        last_state: dict[str, Any] = {}
+        for _hop in range(3):
+            if self.engine.is_cancelled():
+                break
+            st = _eval_js_dict(self.client, probe_step_js, task=task, engine=self.engine)
+            last_state = st or last_state
+            if st.get("url"):
+                task.current_url = str(st["url"])
+            if st.get("is_payment_screen"):
+                return {
+                    "ok": True,
+                    "stage": "payment_window_open",
+                    "url": st.get("url") or task.current_url,
+                    "payment_signals": st.get("payment_signals") or [],
+                    "steps_taken": steps_taken,
+                    "payment_untouched": True,
+                }
+            if st.get("is_login_screen"):
+                return {
+                    "ok": True,
+                    "stage": "checkout_login_required",
+                    "url": st.get("url") or task.current_url,
+                    "steps_taken": steps_taken,
+                    "payment_untouched": True,
+                }
+            if stop_at_order_summary and st.get("is_order_summary"):
+                return {
+                    "ok": True,
+                    "stage": "order_summary_open",
+                    "url": st.get("url") or task.current_url,
+                    "steps_taken": steps_taken,
+                    "payment_untouched": True,
+                }
+
+            btn = st.get("place_order_btn") or st.get("accept_continue_btn") or st.get("continue_btn")
+            if not btn or not btn.get("selector"):
+                break
+            lbl = str(btn.get("text") or "Continue")
+            btn_sel = str(btn["selector"])
+            url_before_click = str(st.get("url") or task.current_url or "")
+            # Scroll button into center viewport before clicking so sticky bars / below-fold layout never swallow the click!
+            self.client.eval_js(
+                f"(() => {{ const e = document.querySelector({json.dumps(btn_sel)}); if (e) e.scrollIntoView({{block:'center', behavior:'instant'}}); }})()",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            r_clk = self.client.click(btn_sel, session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if not r_clk.ok:
+                break
+            steps_taken.append(f"Clicked '{lbl}'")
+            task.note_step(f"Clicked '{lbl}' on {plat_name} checkout")
+            time.sleep(1.2)
+            self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.5, cancel_event=self.engine._cancel_event)
+            navigated_away = False
+            for _w in range(7):
+                st_after = _eval_js_dict(self.client, probe_step_js, task=task, engine=self.engine)
+                last_state = st_after or last_state
+                cur_u_after = str(st_after.get("url") or "")
+                if cur_u_after:
+                    task.current_url = cur_u_after
+                if cur_u_after and cur_u_after != url_before_click and not re.search(r"/(?:viewcart|cart|bag)\b", cur_u_after, re.I):
+                    navigated_away = True
+                if (
+                    st_after.get("is_payment_screen")
+                    or (stop_at_order_summary and st_after.get("is_order_summary"))
+                    or st_after.get("accept_continue_btn")
+                    or st_after.get("continue_btn")
+                    or st_after.get("is_login_screen")
+                ):
+                    break
+                time.sleep(0.45)
+
+            # Live Flipkart recovery: if clicking Place Order on /viewcart?exploreMode=TRUE didn't navigate
+            # off /viewcart, open Flipkart /viewcheckout directly and wait for Order Summary hydration!
+            if (
+                not navigated_away
+                and plat == "flipkart"
+                and re.search(r"/viewcart\b", str(last_state.get("url") or ""), re.I)
+                and not self._is_local_mock(str(last_state.get("url") or ""))
+            ):
+                co_url = "https://www.flipkart.com/viewcheckout?view=FLIPKART&marketplace=FLIPKART&tr_tenant=FLIPKART"
+                r_co = self.client.open(co_url, session=sess, headed=True, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_co.ok:
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+                    self._wait_for_checkout_summary_hydrated(task=task, sess=sess, timeout_s=5.0)
+                    steps_taken.append("Opened Flipkart checkout Order Summary")
+
+        final_st = _eval_js_dict(self.client, probe_step_js, task=task, engine=self.engine) or last_state
+        if final_st.get("url"):
+            task.current_url = str(final_st["url"])
+        still_on_cart = bool(re.search(r"/(?:viewcart|gp/cart/view|cart(?:\?|$|/)|bag)\b", str(final_st.get("url") or ""), re.I))
+        stage = (
+            "payment_window_open"
+            if final_st.get("is_payment_screen")
+            else (
+                "order_summary_open"
+                if (stop_at_order_summary and final_st.get("is_order_summary"))
+                else (
+                    "checkout_login_required"
+                    if final_st.get("is_login_screen")
+                    else ("checkout_opened" if (steps_taken and not still_on_cart) else "stayed_in_cart")
+                )
+            )
+        )
+        return {
+            "ok": bool(steps_taken or final_st.get("is_payment_screen") or final_st.get("is_order_summary")),
+            "stage": stage,
+            "url": final_st.get("url") or task.current_url,
+            "payment_signals": final_st.get("payment_signals") or [],
+            "steps_taken": steps_taken,
+            "payment_untouched": True,
+        }
+
+    def open_payment_window_from_cart(
+        self,
+        *,
+        site: str = "flipkart",
+        headed: bool = True,
+        user_request: str = "",
+        interactive_summary: bool = True,
+    ) -> dict[str, Any]:
+        """Continue directly from an already-open cart (without re-adding items), click Place Order,
+        pause on Order Summary to confirm delivery address & SuperCoins when interactive_summary=True,
+        and stop strictly at the Payment Options window."""
+        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        plat = normalize_ecommerce_site(site, "", user_request)
+        plat_name = ECOMMERCE_PLATFORMS.get(plat, {}).get("name", plat.title())
+        cart_url = ECOMMERCE_PLATFORMS.get(plat, {}).get("cart", "")
+        task = self.engine.start_task(
+            user_request or f"Open {plat_name} checkout from cart",
+            workflow="shopping_checkout_handoff",
+            website=cart_url,
+            session_name=sess,
+            remaining_steps=[f"Verify {plat_name} cart", "Click Place Order & review delivery address/SuperCoins"],
+        )
+        r_u = self.client.eval_js("location.href", session=sess, cancel_event=self.engine._cancel_event)
+        task.cli_commands += 1
+        cur_u = str((r_u.data or {}).get("result") or "") if r_u.ok else ""
+        if not re.search(r"/(?:viewcart|cart|bag|viewcheckout|checkout)\b", cur_u, re.I) and cart_url:
+            r_o = self.client.open(cart_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if not r_o.ok:
+                return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_o.error)
+            self._wait_for_cart_hydrated(task=task, sess=sess, timeout_s=4.5)
+        handoff = self._proceed_to_payment_window(
+            task=task,
+            sess=sess,
+            plat=plat,
+            plat_name=plat_name,
+            stop_at_order_summary=bool(interactive_summary and plat == "flipkart"),
+        )
+        task.extracted_data["payment_handoff"] = handoff
+        if handoff.get("stage") == "order_summary_open":
+            return self._run_interactive_checkout_summary(task=task, sess=sess, plat=plat, plat_name=plat_name)
+        task.remaining_steps = ["User chooses preferred payment method and completes payment directly in Chrome"]
+        out = self.engine.finish_task(
+            task,
+            BrowserTaskStatus.COMPLETED_AND_VERIFIED if handoff.get("ok") else BrowserTaskStatus.PARTIALLY_COMPLETED,
+        )
+        if handoff.get("stage") == "payment_window_open":
+            out["message"] = f"Opened {plat_name} Payment Options window in Chrome ({', '.join(handoff.get('steps_taken') or [])}). Please choose your preferred payment method and complete payment directly."
+        elif handoff.get("stage") == "checkout_login_required":
+            out["message"] = f"{plat_name} checkout requires login/OTP in Chrome. Please log in directly in the visible browser."
+        elif handoff.get("stage") == "checkout_opened":
+            out["message"] = f"Clicked Place Order on {plat_name} — checkout is open in Chrome for you to confirm delivery and complete payment."
+        else:
+            out["message"] = f"{plat_name} cart is open in Chrome, but no Place Order button was available (cart may be empty or require login)."
+        return out
+
     def run(
         self,
         *,
@@ -2465,12 +4951,19 @@ class ShoppingWorkflow:
         variant: str = "",
         quantity: int = 1,
         prepare_checkout: bool = False,
+        proceed_to_payment: Optional[bool] = None,
+        require_atc_confirmation: Optional[bool] = None,
+        require_login_before_atc: Optional[bool] = None,
         check_order_status: bool = False,
         headed: bool = True,
         user_request: str = "",
         _existing_task: Optional[BrowserTaskState] = None,
     ) -> dict[str, Any]:
-        sess = AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH
+        sess = (
+            _existing_task.session_name
+            if (_existing_task is not None and getattr(_existing_task, "session_name", ""))
+            else (AgentBrowserClient.SESSION_INTERACTIVE if headed else AgentBrowserClient.SESSION_RESEARCH)
+        )
         parsed = parse_shopping_request(
             user_request or query,
             site=site,
@@ -2484,13 +4977,33 @@ class ShoppingWorkflow:
         plat = parsed["platform"]
         plat_name = parsed["platform_name"]
         clean_q = parsed["clean_query"] or (query or "").strip()
+        min_budget = parsed.get("min_budget")
         budget = parsed["max_budget"]
         req_rating = parsed["min_rating"]
         req_count = int(parsed.get("requested_count") or 5)
+        req_specs = parsed.get("requested_specs") or {}
         wants_best_in_tier = bool(parsed.get("wants_best_in_tier"))
         req_variant = parsed["variant"]
         req_qty = max(1, int(parsed["quantity"]))
         clean_select = _clean_select_product_name(select_product)
+
+        # Smart intent safeguard:
+        # 1. If Gemini Live set prepare_checkout=True on a generic discovery search ('nalla smartphone thedi kodu')
+        #    with NO select_product and NO explicit cart intent -> run full 5-product comparison first!
+        if (
+            prepare_checkout
+            and not clean_select
+            and not url
+            and parsed.get("is_generic_query")
+            and not _has_explicit_cart_intent(user_request or query)
+        ):
+            prepare_checkout = False
+
+        # 2. If prepare_checkout=True and user named a specific product model ('OnePlus Nord CE 6 Lite 5G')
+        #    but Gemini Live omitted select_product -> bind select_product cleanly to clean_q!
+        if prepare_checkout and not clean_select and not parsed.get("is_generic_query") and len(clean_q) >= 4:
+            select_product = clean_q
+            clean_select = clean_q
 
         if check_order_status:
             target_url = url or ECOMMERCE_PLATFORMS.get(plat, ECOMMERCE_PLATFORMS["flipkart"])["orders"]
@@ -2540,6 +5053,21 @@ class ShoppingWorkflow:
                 if cand and str(cand.get("href") or "").startswith("http"):
                     cached_chosen = dict(cand)
 
+        # Direct product-page fast-path: if caller already passed an exact /dp/ or /p/itm product URL
+        # with prepare_checkout=True, NEVER run search-card extraction on the product page (which grabs carousels)!
+        direct_product_url = bool(
+            prepare_checkout
+            and url
+            and re.search(r"(?:/dp/[A-Z0-9]{10}\b|/p/itm[a-z0-9]+|[?&]pid=[A-Z0-9]+)", url, re.I)
+            and not re.search(r"(?:/s\?|/search\?)", url, re.I)
+        )
+        if direct_product_url and cached_chosen is None:
+            cached_chosen = {
+                "title": clean_select or clean_q or "Selected product",
+                "href": url,
+                "in_stock": True,
+                "availability": "In Stock",
+            }
         tier_min_applied: Optional[int] = None
         if url:
             target_url = url
@@ -2550,7 +5078,13 @@ class ShoppingWorkflow:
             target_url = tmpl.format(q=quote_plus(clean_q))
             if plat == "flipkart" and budget is not None and budget > 0:
                 b_int = int(budget)
-                if wants_best_in_tier and b_int >= 15000:
+                if min_budget is not None and min_budget > 0 and min_budget < b_int:
+                    tier_min_applied = int(min_budget)
+                    target_url += (
+                        f"&p%5B%5D=facets.price_range.from%3D{tier_min_applied}"
+                        f"&p%5B%5D=facets.price_range.to%3D{b_int}"
+                    )
+                elif wants_best_in_tier and b_int >= 15000 and parsed.get("is_generic_query"):
                     # Target the requested budget segment (e.g. ₹20,000–₹30,000 for 'best under ₹30,000')
                     # instead of returning random ₹11k–₹14k entry-level substitutes!
                     tier_min_applied = int(round((b_int * 0.65) / 1000.0)) * 1000
@@ -2560,6 +5094,17 @@ class ShoppingWorkflow:
                     )
                 else:
                     target_url += f"&p%5B%5D=facets.price_range.to%3D{b_int}"
+            elif plat == "amazon" and budget is not None and budget > 0:
+                b_int = int(budget)
+                max_paise = b_int * 100
+                if min_budget is not None and min_budget > 0 and min_budget < b_int:
+                    tier_min_applied = int(min_budget)
+                    target_url += f"&rh=p_36%3A{tier_min_applied * 100}-{max_paise}"
+                elif wants_best_in_tier and b_int >= 15000 and parsed.get("is_generic_query"):
+                    tier_min_applied = int(round((b_int * 0.65) / 1000.0)) * 1000
+                    target_url += f"&rh=p_36%3A{tier_min_applied * 100}-{max_paise}"
+                else:
+                    target_url += f"&rh=p_36%3A-{max_paise}"
 
         steps = (
             [
@@ -2647,6 +5192,18 @@ class ShoppingWorkflow:
 
             task.note_step(f"Opened {obs.title or target_url}")
 
+            # Honest WAF / Access Denied detection (e.g. Meesho Akamai EdgeSuite) — NEVER bypass!
+            if obs.gate_type == "waf_blocked":
+                task.extracted_data["platform"] = plat
+                task.extracted_data["website_restricted"] = True
+                task.extracted_data["gate_type"] = "waf_blocked"
+                task.extracted_data["restriction_reason"] = obs.gate_reason
+                return self.engine.finish_task(
+                    task,
+                    BrowserTaskStatus.PARTIALLY_COMPLETED,
+                    error=f"{plat_name} blocked automated access (WAF / Access Denied). {obs.gate_reason}",
+                )
+
             # Phase 2 LoginCheckpointManager integration — pauses safely, verifies login, resumes without restarting!
             if obs.gate_type in ("captcha", "login"):
                 return self.engine.login_checkpoints.save_and_pause(
@@ -2684,15 +5241,60 @@ class ShoppingWorkflow:
                 task.note_step(f"Verified scroll on {plat_name} results (delta={task.extracted_data['search_scroll']['delta']}px)")
 
             raw_products = _extract_js_list(self.client, _EXTRACT_PRODUCTS_JS, task=task, engine=self.engine)
+            # Transient SPA 404 / Retry recovery (e.g. Shopsy occasional "Url not found!! 404 [Retry]" on cold /search hit)
+            if not raw_products and plat in ("shopsy", "flipkart"):
+                r_404 = self.client.eval_js(
+                    "(() => { const t = (document.body?.innerText || '').slice(0, 800); "
+                    "const is404 = /url\\s+not\\s+found|something\\s+went\\s+wrong/i.test(t); "
+                    "if (!is404) return ''; "
+                    "const b = Array.from(document.querySelectorAll('button, div, a')).find(e => e.offsetParent && e.children.length <= 1 && /^retry$/i.test((e.innerText||'').trim())); "
+                    "if (b) { b.setAttribute('data-ultron-retry', '1'); return '[data-ultron-retry=\"1\"]'; } "
+                    "return 'reload'; })()",
+                    session=sess,
+                    cancel_event=self.engine._cancel_event,
+                )
+                task.cli_commands += 1
+                retry_act = str((r_404.data or {}).get("result") or "") if r_404.ok else ""
+                if retry_act:
+                    if retry_act.startswith("["):
+                        self.client.click(retry_act, session=sess, cancel_event=self.engine._cancel_event)
+                        task.cli_commands += 1
+                    else:
+                        self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                        task.cli_commands += 1
+                    time.sleep(1.8)
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+                    raw_products = _extract_js_list(self.client, _EXTRACT_PRODUCTS_JS, task=task, engine=self.engine)
+                    if not raw_products and plat == "shopsy":
+                        # Fallback: open Shopsy homepage to establish SPA session, then type query into search box!
+                        self.client.open("https://www.shopsy.in/", session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                        task.cli_commands += 1
+                        self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+                        time.sleep(1.0)
+                        r_sb = self.client.eval_js(
+                            "(() => { const i = document.querySelector('input[placeholder*=\"Search\" i], input[type=\"text\"]'); if (i) { i.setAttribute('data-ultron-shp-q','1'); return '[data-ultron-shp-q=\"1\"]'; } return ''; })()",
+                            session=sess,
+                            cancel_event=self.engine._cancel_event,
+                        )
+                        task.cli_commands += 1
+                        sb_sel = str((r_sb.data or {}).get("result") or "") if r_sb.ok else ""
+                        if sb_sel:
+                            self.client.click(sb_sel, session=sess, cancel_event=self.engine._cancel_event)
+                            self.client.fill(sb_sel, clean_q, session=sess, cancel_event=self.engine._cancel_event)
+                            self.client.press("Enter", session=sess, cancel_event=self.engine._cancel_event)
+                            task.cli_commands += 3
+                            time.sleep(2.2)
+                            self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+                            raw_products = _extract_js_list(self.client, _EXTRACT_PRODUCTS_JS, task=task, engine=self.engine)
             all_products = [p for p in raw_products if isinstance(p, dict) and p.get("title")]
 
-            # If Flipkart targeted tier (e.g. ₹20k–₹30k) returned fewer than req_count distinct models,
+            # If Flipkart/Amazon targeted tier (e.g. ₹20k–₹30k) returned fewer than req_count distinct models,
             # widen cleanly to <= budget and record an honest budget_tier_note!
             budget_tier_note = ""
             if (
                 tier_min_applied is not None
                 and not url
-                and plat == "flipkart"
+                and plat in ("flipkart", "amazon")
                 and budget is not None
             ):
                 distinct_in_tier = {
@@ -2701,10 +5303,16 @@ class ShoppingWorkflow:
                     if isinstance(p.get("price_num"), (int, float)) and p["price_num"] <= budget and p.get("in_stock", True)
                 }
                 if len(distinct_in_tier) < req_count:
-                    wider_url = (
-                        ECOMMERCE_PLATFORMS["flipkart"]["search"].format(q=quote_plus(clean_q))
-                        + f"&p%5B%5D=facets.price_range.to%3D{int(budget)}"
-                    )
+                    if plat == "flipkart":
+                        wider_url = (
+                            ECOMMERCE_PLATFORMS["flipkart"]["search"].format(q=quote_plus(clean_q))
+                            + f"&p%5B%5D=facets.price_range.to%3D{int(budget)}"
+                        )
+                    else:
+                        wider_url = (
+                            ECOMMERCE_PLATFORMS["amazon"]["search"].format(q=quote_plus(clean_q))
+                            + f"&rh=p_36%3A-{int(budget) * 100}"
+                        )
                     r_wide = self.client.open(wider_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
                     task.cli_commands += 1
                     if r_wide.ok:
@@ -2723,18 +5331,45 @@ class ShoppingWorkflow:
                         )
 
             # Enforce user's budget & rating filters strictly (never silently ignore budget!)
+            # Note: on specific named product requests with an exact target price (e.g. 'Bare Anatomy 399 rupees'),
+            # allow a tiny +5% tolerance so minor ₹5-₹15 price shifts don't hide the exact item!
             filtered_products = list(all_products)
             budget_excluded = 0
             rating_excluded = 0
             oos_excluded = 0
+            target_price_hint: Optional[float] = None
             if budget is not None:
-                within = [p for p in filtered_products if isinstance(p.get("price_num"), (int, float)) and p["price_num"] <= budget]
+                is_exact_named_price = bool(
+                    prepare_checkout
+                    and not parsed.get("is_generic_query")
+                    and not re.search(r"\b(under|below|within|kulla|max|upto|up\s+to)\b", (user_request or query or "").lower())
+                )
+                if is_exact_named_price:
+                    target_price_hint = budget
+                    cap = budget * 1.08 + 20.0
+                else:
+                    cap = budget
+                within = [p for p in filtered_products if isinstance(p.get("price_num"), (int, float)) and p["price_num"] <= cap]
                 budget_excluded = len(filtered_products) - len(within)
                 filtered_products = within
+            if min_budget is not None:
+                above_min = [p for p in filtered_products if isinstance(p.get("price_num"), (int, float)) and p["price_num"] >= min_budget]
+                if above_min:
+                    budget_excluded += len(filtered_products) - len(above_min)
+                    filtered_products = above_min
             if req_rating is not None:
                 high_r = [p for p in filtered_products if isinstance(p.get("rating_num"), (int, float)) and p["rating_num"] >= req_rating]
                 rating_excluded = len(filtered_products) - len(high_r)
                 filtered_products = high_r
+            # Pre-rank search candidates by spec match so pages matching requested brand/RAM/storage/5G/AMOLED are inspected FIRST!
+            if req_specs.get("has_constraints") and not prepare_checkout and filtered_products:
+                filtered_products.sort(
+                    key=lambda p: (
+                        _evaluate_product_spec_match(p, req_specs)["score"],
+                        float(p.get("rating_num") or 0.0),
+                    ),
+                    reverse=True,
+                )
 
             # If filters excluded every item, report honestly instead of picking an over-budget item!
             if all_products and not filtered_products:
@@ -2763,10 +5398,14 @@ class ShoppingWorkflow:
                 in_stock_pool = [p for p in products if p.get("in_stock", True)]
                 oos_excluded += len(products) - len(in_stock_pool)
                 inspect_pool = in_stock_pool or products
+                # Rank organic (non-sponsored) results ahead of sponsored ads in comparison mode
+                inspect_pool = sorted(inspect_pool, key=lambda x: 1 if x.get("sponsored") else 0)
 
                 verified_distinct: list[dict[str, Any]] = []
                 used_models: set[str] = set()
                 opened_inspect_tab = False
+                used_same_tab_click = False
+                search_page_url = obs.url or target_url
                 max_candidates_to_try = min(len(inspect_pool), max(req_count * 2, 8))
 
                 for p_cand in inspect_pool[:max_candidates_to_try]:
@@ -2779,30 +5418,70 @@ class ShoppingWorkflow:
                         continue
 
                     href = str(p_cand.get("href") or "").strip()
-                    if not href.startswith("http"):
-                        if href:
-                            href = urljoin(obs.url, href)
+                    card_sel = str(p_cand.get("card_selector") or "").strip()
+                    if href:
+                        if not href.startswith("http"):
+                            href = urljoin(search_page_url, href)
+                        if not opened_inspect_tab:
+                            r_tab = self.client.tab_new(href, session=sess, cancel_event=self.engine._cancel_event)
+                            task.cli_commands += 1
+                            if not r_tab.ok:
+                                continue
+                            opened_inspect_tab = True
                         else:
-                            continue
-
-                    if not opened_inspect_tab:
-                        r_tab = self.client.tab_new(href, session=sess, cancel_event=self.engine._cancel_event)
+                            r_nav = self.client.open(href, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                            task.cli_commands += 1
+                            if not r_nav.ok:
+                                continue
+                    elif card_sel:
+                        # React-Native-Web grid cards without <a href> (e.g. Shopsy): click card visibly!
+                        if used_same_tab_click:
+                            # Ensure we are back on search page and re-tag card matching title/image
+                            r_bk = self.client.open(search_page_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                            task.cli_commands += 1
+                            if not r_bk.ok:
+                                continue
+                            self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+                            fresh_cards = _extract_js_list(self.client, _EXTRACT_PRODUCTS_JS, task=task, engine=self.engine)
+                            want_t = str(p_cand.get("title") or "").lower()[:36]
+                            matched_fc = next((fc for fc in fresh_cards if isinstance(fc, dict) and str(fc.get("title") or "").lower()[:36] == want_t and fc.get("card_selector")), None)
+                            if not matched_fc:
+                                continue
+                            card_sel = str(matched_fc["card_selector"])
+                        r_clk = self.client.click(card_sel, session=sess, cancel_event=self.engine._cancel_event)
                         task.cli_commands += 1
-                        if not r_tab.ok:
+                        if not r_clk.ok:
                             continue
-                        opened_inspect_tab = True
+                        used_same_tab_click = True
+                        time.sleep(1.2)
                     else:
-                        r_nav = self.client.open(href, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
-                        task.cli_commands += 1
-                        if not r_nav.ok:
-                            continue
+                        continue
 
                     self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.5, cancel_event=self.engine._cancel_event)
+                    # Wait briefly for Amazon/Flipkart/Shopsy product hero & buybox to finish painting on fresh tab
+                    if plat == "amazon":
+                        for _pw in range(6):
+                            r_rdy = self.client.eval_js(
+                                "Boolean(document.querySelector('#productTitle') && (document.querySelector('#corePriceDisplay_desktop_feature_div .a-price-whole, .priceToPay .a-price-whole, #availability') || document.querySelector('#landingImage')))",
+                                session=sess,
+                                cancel_event=self.engine._cancel_event,
+                            )
+                            task.cli_commands += 1
+                            if r_rdy.ok and r_rdy.data.get("result") is True:
+                                break
+                            time.sleep(0.45)
                     self.engine.interactions.scroll_verified(direction="down", px=650, session=sess, cancel_event=self.engine._cancel_event)
                     det = _eval_js_dict(self.client, _EXTRACT_PRODUCT_DETAIL_JS, task=task, engine=self.engine)
                     if not det:
                         continue
                     inspected_count += 1
+
+                    # Guard against bank-offer/cashback coupon amounts (e.g. ₹500) overwriting a verified selling price (e.g. ₹24,199)
+                    card_p = p_cand.get("price_num")
+                    det_p = det.get("price_num")
+                    if isinstance(card_p, (int, float)) and card_p > 1000 and isinstance(det_p, (int, float)) and det_p < card_p * 0.15:
+                        det["price_num"] = card_p
+                        det["price_text"] = p_cand.get("price_text") or det.get("price_text")
 
                     # 1. Verify exact product identity across search card & opened product page!
                     ident = _verify_product_identity(p_cand, det)
@@ -2870,7 +5549,27 @@ class ShoppingWorkflow:
                     _trim_extra_tabs(self.client, task, self.engine, keep=1, keep_tab_id=search_tab_id)
 
                 if verified_distinct:
-                    products = verified_distinct
+                    if req_specs.get("has_constraints"):
+                        for vp in verified_distinct:
+                            vp["spec_match"] = _evaluate_product_spec_match(vp, req_specs)
+                        verified_distinct.sort(
+                            key=lambda p: (
+                                1 if (p.get("spec_match") or {}).get("matched_all") else 0,
+                                (p.get("spec_match") or {}).get("score", 0.0),
+                                float(p.get("rating_num") or 0.0),
+                            ),
+                            reverse=True,
+                        )
+                        exact_spec_hits = [p for p in verified_distinct if (p.get("spec_match") or {}).get("matched_all")]
+                        if exact_spec_hits:
+                            products = exact_spec_hits[:req_count]
+                        else:
+                            products = verified_distinct[:req_count]
+                            budget_tier_note = (
+                                (budget_tier_note + " ") if budget_tier_note else ""
+                            ) + "Exact match for every requested spec was not found among top results; showing closest verified matches ranked by spec fit."
+                    else:
+                        products = verified_distinct
                     task.note_step(
                         f"Inspected {inspected_count} product page(s); verified {len(products)} distinct eligible product(s)"
                     )
@@ -2891,10 +5590,36 @@ class ShoppingWorkflow:
             task.note_step(f"Extracted {len(products)} matching product(s) on {plat_name}")
 
             if not products:
+                r_nores = self.client.eval_js(
+                    "(() => { const t = (document.body?.innerText || '').slice(0, 1200); "
+                    "return { empty_msg: /oops!\\s*no\\s+results\\s+found|no\\s+results\\s+found|0\\s+results/i.test(t), "
+                    "waf: /access\\s+denied|don'?t\\s+have\\s+permission|edgesuite\\.net|you\\s+have\\s+been\\s+blocked/i.test(t) }; })()",
+                    session=sess,
+                    cancel_event=self.engine._cancel_event,
+                )
+                task.cli_commands += 1
+                nr_info = (r_nores.data or {}).get("result") if r_nores.ok else {}
+                if isinstance(nr_info, dict) and nr_info.get("waf"):
+                    task.extracted_data["website_restricted"] = True
+                    task.extracted_data["gate_type"] = "waf_blocked"
+                    err_msg = f"{plat_name} blocked automated browser access (WAF / Access Denied). ULTRON does not bypass website security controls."
+                elif isinstance(nr_info, dict) and nr_info.get("empty_msg"):
+                    task.extracted_data["empty_search_results"] = True
+                    if plat == "meesho":
+                        task.extracted_data["website_restricted"] = True
+                        err_msg = (
+                            f"{plat_name} returned 'Oops! No results found' for '{clean_q}' "
+                            "(Meesho restricts automated browser search traffic via Akamai EdgeSuite WAF). "
+                            "ULTRON does not bypass website security controls — please browse Meesho directly in Chrome or try Flipkart/Amazon/Shopsy."
+                        )
+                    else:
+                        err_msg = f"{plat_name} returned 'No results found' for '{clean_q}'. Try broader search keywords or another store."
+                else:
+                    err_msg = f"{plat_name} loaded, but no structured product cards matched (the site may require login/pincode or use a dynamic layout). Say 'continue' after updating the page or try another store."
                 return self.engine.finish_task(
                     task,
                     BrowserTaskStatus.PARTIALLY_COMPLETED,
-                    error=f"{plat_name} loaded, but no structured product cards matched (the site may require login/pincode or use a dynamic layout). Say 'continue' after updating the page or try another store.",
+                    error=err_msg,
                 )
 
             cmp_text = _build_product_comparison(products, query=clean_q, budget=budget, platform_name=plat_name, budget_note=budget_tier_note)
@@ -2911,25 +5636,37 @@ class ShoppingWorkflow:
                 return out
 
             # Ambiguity-safe product resolution: NEVER guess when multiple products match!
-            chosen, ambiguous_candidates = _match_product_candidate(select_product, products)
+            chosen, ambiguous_candidates = _match_product_candidate(
+                select_product, products, target_price=target_price_hint or budget
+            )
 
             if chosen is None:
+                # Honest distinction between "exact model not found on store" vs "multiple variants matched"
+                not_found_exact = bool(select_product and not ambiguous_candidates)
+                display_cands = ambiguous_candidates if ambiguous_candidates else products[:6]
+                # Cache shown options so Boss can say "first one" / "2" immediately in the next turn!
+                self._recent_comparisons[plat] = (time.monotonic(), [dict(p) for p in display_cands])
                 opts = [
                     f"{i+1}. {p['title']} — {p.get('price_text') or p.get('price_num')} "
                     f"(★ {p.get('rating') or 'N/A'}, {p.get('availability') or 'In Stock'})"
-                    for i, p in enumerate(ambiguous_candidates)
+                    for i, p in enumerate(display_cands)
                 ]
-                reason_prefix = (
-                    f"'{clean_select or select_product}' matched multiple or unclear products on {plat_name}."
-                    if select_product
-                    else f"I found {len(products)} matching options on {plat_name}."
-                )
-                task.extracted_data["ambiguous_options"] = [p["title"] for p in ambiguous_candidates]
+                if not_found_exact:
+                    reason_prefix = (
+                        f"Exact product '{clean_select or select_product}' was NOT found on {plat_name}. "
+                        f"Closest available products on {plat_name} are:"
+                    )
+                    task.extracted_data["exact_product_not_found"] = True
+                elif select_product:
+                    reason_prefix = f"'{clean_select or select_product}' matched {len(display_cands)} variants on {plat_name}:"
+                else:
+                    reason_prefix = f"I found {len(products)} matching options on {plat_name}:"
+                task.extracted_data["ambiguous_options"] = [p["title"] for p in display_cands]
                 task.remaining_steps = ["User selects exact product", "Inspect product page & authorize Add to Cart"]
                 return self.engine.request_user_input(
                     task,
                     "product_selection",
-                    f"{reason_prefix}\n" + "\n".join(opts) + "\nWhich exact product should I open and prepare for your cart?",
+                    f"{reason_prefix}\n" + "\n".join(opts) + "\nWhich exact number or product should I open and prepare for your cart?",
                     missing_fields=["selected_product"],
                     resume_cb=lambda u: self.run(
                         query=clean_q, site=plat, url=obs.url, max_budget=budget, min_rating=req_rating,
@@ -2943,6 +5680,7 @@ class ShoppingWorkflow:
 
         # Open chosen individual product page visibly & extract full specs, seller, delivery, stock, variants & ATC
         prod_url = str(chosen.get("href") or "")
+        prod_card_sel = str(chosen.get("card_selector") or "")
         if prod_url:
             if not prod_url.startswith("http"):
                 prod_url = urljoin(obs.url, prod_url)
@@ -2951,6 +5689,17 @@ class ShoppingWorkflow:
             if not r_p.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Failed to open product page: {r_p.error}")
             obs = self.engine.observe_page(task)
+        elif prod_card_sel:
+            r_pc = self.client.click(prod_card_sel, session=sess, cancel_event=self.engine._cancel_event)
+            task.cli_commands += 1
+            if not r_pc.ok:
+                return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Failed to open product card: {r_pc.error}")
+            time.sleep(1.2)
+            obs = self.engine.observe_page(task)
+            prod_url = obs.url or ""
+            if prod_url:
+                chosen["href"] = prod_url
+        if prod_url or prod_card_sel:
             if obs.gate_type in ("login", "captcha"):
                 return self.engine.login_checkpoints.save_and_pause(
                     task,
@@ -3110,21 +5859,44 @@ class ShoppingWorkflow:
         # Consequential idempotency key (Phase 2) — prevents accidental double Add-to-Cart!
         idem_key = f"ecom_atc:{plat}:{_norm_key(chosen['title'])}:{_norm_key(req_variant)}:{req_qty}"
         task.extracted_data["idempotency_key"] = idem_key
-        ok_idem, idem_reason = self.engine.check_consequential_idempotency(idem_key)
-        if not ok_idem:
-            task.extracted_data["duplicate_blocked"] = True
-            task.note_step(f"Duplicate prevented ({idem_reason})")
-            task.remaining_steps = ["Review cart & complete checkout/payment directly in Chrome"]
-            out_dup = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
-            out_dup["duplicate_blocked"] = True
-            out_dup["message"] = f"Duplicate Add-to-Cart prevented: '{chosen['title']}' (qty {req_qty}) was already added and verified in your cart."
-            return out_dup
-
         est_total = (
             f"₹{int(chosen['price_num'] * req_qty):,}"
             if isinstance(chosen.get("price_num"), (int, float))
             else (chosen.get("price_text") or "See cart")
         )
+        want_payment_handoff = (
+            bool(proceed_to_payment)
+            if proceed_to_payment is not None
+            else (
+                plat in ("flipkart", "amazon", "shopsy", "meesho")
+                and not self._is_local_mock(url or obs.url)
+                and not self._user_forbade_checkout(user_request or query)
+            )
+        )
+        need_pre_atc_login = (
+            bool(require_login_before_atc)
+            if require_login_before_atc is not None
+            else (
+                plat in ("flipkart", "amazon", "shopsy", "meesho")
+                and not self._is_local_mock(url or prod_url or obs.url)
+            )
+        )
+        ok_idem, idem_reason = self.engine.check_consequential_idempotency(idem_key)
+        if not ok_idem:
+            task.extracted_data["duplicate_blocked"] = True
+            task.note_step(f"Duplicate prevented ({idem_reason})")
+            if want_payment_handoff and not self._is_local_mock(url or prod_url or obs.url):
+                return self.open_payment_window_from_cart(
+                    site=plat,
+                    headed=headed,
+                    user_request=user_request,
+                    interactive_summary=(plat == "flipkart"),
+                )
+            task.remaining_steps = ["Review cart & complete checkout/payment directly in Chrome"]
+            out_dup = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
+            out_dup["duplicate_blocked"] = True
+            out_dup["message"] = f"Duplicate Add-to-Cart prevented: '{chosen['title']}' (qty {req_qty}) was already added and verified in your cart."
+            return out_dup
         review = {
             "Platform": plat_name,
             "Item": chosen["title"],
@@ -3138,10 +5910,134 @@ class ShoppingWorkflow:
             "Key Specs": "; ".join((chosen.get("specs") or [])[:4]) or "See product page",
             "Add-to-Cart Control": atc_kind or "visual_fallback_ready",
             "URL": obs.url,
-            "Safety Boundary": "ULTRON will ONLY add to cart & verify cart contents — NEVER checkout, place order, or pay.",
+            "Safety Boundary": (
+                "ULTRON will add to cart, verify cart, click Place Order to open the Payment Options window, and STOP strictly before payment — NEVER paying or finalizing an order."
+                if want_payment_handoff
+                else "ULTRON will ONLY add to cart & verify cart contents (leaving cart open) — NEVER checkout, place order, or pay."
+            ),
         }
 
-        def _do_add_to_cart_verified() -> dict[str, Any]:
+        def _check_store_logged_out() -> bool:
+            """Universally detect guest / logged-out state on Flipkart, Amazon, Shopsy, and Meesho."""
+            if not need_pre_atc_login:
+                return False
+            r_lg_chk = self.client.eval_js(
+                r"""(() => {
+                  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+                  const isVis = e => { if (!e) return false; const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden'; };
+                  const urlLow = (location.href || '').toLowerCase();
+                  const hostLow = (location.hostname || '').toLowerCase();
+                  if (/\/(?:account\/)?login\b|\/ap\/signin|\/gp\/sign-in|\/auth(?:\?|$)/i.test(urlLow)) return true;
+                  if (/(?:^|\.)flipkart\.com$/.test(hostLow) || /(?:^|\.)shopsy\.in$/.test(hostLow)) {
+                    const aLogin = Array.from(document.querySelectorAll('a[href*="/account/login"], a[href*="/login"]')).find(a => isVis(a) && a.getBoundingClientRect().top < 110 && /^login$/i.test(clean(a.innerText || '')));
+                    if (aLogin) return true;
+                    const leafLogin = Array.from(document.querySelectorAll('a, span, div, button')).find(e => {
+                      if (!isVis(e) || e.children.length > 0) return false;
+                      const r = e.getBoundingClientRect();
+                      return r.top >= 0 && r.top < 95 && r.left > 450 && /^login$/i.test(clean(e.innerText || ''));
+                    });
+                    return Boolean(leafLogin);
+                  }
+                  if (/(?:^|\.)amazon\./.test(hostLow)) {
+                    const acctEl = document.querySelector('#nav-link-accountList-nav-line-1, #nav-link-accountList');
+                    const txt = clean(acctEl ? acctEl.innerText : '').toLowerCase();
+                    return Boolean(txt && /\bsign\s*in\b/.test(txt));
+                  }
+                  if (/(?:^|\.)meesho\.com$/.test(hostLow)) {
+                    const b = (document.body?.innerText || '').slice(0, 2500);
+                    return /sign\s+up\s+to\s+view\s+your\s+profile|enter\s+phone\s+number/i.test(b);
+                  }
+                  return false;
+                })()""",
+                session=sess,
+                cancel_event=self.engine._cancel_event,
+            )
+            task.cli_commands += 1
+            return bool(r_lg_chk.ok and (r_lg_chk.data or {}).get("result") is True)
+
+        def _open_store_login_and_pause(stage_name: str, resume_target_url: str, resume_fn) -> dict[str, Any]:
+            """Open the store's actual Login window visibly in Chrome (Flipkart, Amazon, Shopsy, Meesho),
+            tell Boss clearly BEFORE adding to cart, save a LoginCheckpoint, and auto-continue after login!"""
+            login_url = ECOMMERCE_PLATFORMS.get(plat, {}).get("login", "")
+            opened_via_click = False
+            if plat == "amazon":
+                r_clk_amz = self.client.click("#nav-link-accountList", session=sess, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_clk_amz.ok:
+                    opened_via_click = True
+                    time.sleep(1.0)
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+            elif plat == "shopsy":
+                r_tag_sl = self.client.eval_js(
+                    r"""(() => {
+                      const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+                      const el = Array.from(document.querySelectorAll('a, div, span, button')).find(e => {
+                        if (!e.offsetParent || e.children.length > 1) return false;
+                        const r = e.getBoundingClientRect();
+                        return r.top < 95 && r.left > 450 && /^login$/i.test(clean(e.innerText || ''));
+                      });
+                      if (!el) return '';
+                      let cur = el, best = el;
+                      for (let i = 0; i < 6 && cur; i++) {
+                        const pk = Object.keys(cur).find(k => k.startsWith('__reactProps'));
+                        if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { best = cur; break; }
+                        cur = cur.parentElement;
+                      }
+                      best.setAttribute('data-ultron-shp-login', '1');
+                      return '[data-ultron-shp-login="1"]';
+                    })()""",
+                    session=sess,
+                    cancel_event=self.engine._cancel_event,
+                )
+                task.cli_commands += 1
+                sl_sel = str((r_tag_sl.data or {}).get("result") or "") if r_tag_sl.ok else ""
+                if sl_sel:
+                    r_csl = self.client.click(sl_sel, session=sess, cancel_event=self.engine._cancel_event)
+                    task.cli_commands += 1
+                    if r_csl.ok:
+                        opened_via_click = True
+                        time.sleep(1.0)
+                        self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+
+            if not opened_via_click and login_url:
+                r_lg = self.client.open(login_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
+                task.cli_commands += 1
+                if r_lg.ok:
+                    self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
+
+            obs_lg = self.engine.observe_page(task, wait_for_hydration=False)
+            if obs_lg.gate_type == "waf_blocked":
+                task.extracted_data["website_restricted"] = True
+                task.extracted_data["gate_type"] = "waf_blocked"
+                return self.engine.finish_task(
+                    task,
+                    BrowserTaskStatus.PARTIALLY_COMPLETED,
+                    error=f"{plat_name} login page blocked by WAF / Access Denied. {obs_lg.gate_reason}",
+                )
+            if not obs_lg.gate_type:
+                obs_lg = PageObservation(
+                    ok=True,
+                    url=obs_lg.url or login_url,
+                    title=obs_lg.title or f"{plat_name} Login",
+                    gate_type="login",
+                    gate_reason=f"Before adding '{chosen['title']}' to your {plat_name} cart, please log in first.",
+                )
+            return self.engine.login_checkpoints.save_and_pause(
+                task,
+                stage=stage_name,
+                target_url=resume_target_url or prod_url or obs.url,
+                obs=obs_lg,
+                state_payload={"site": plat, "item": chosen["title"], "variant": req_variant, "quantity": req_qty},
+                custom_reason=(
+                    f"Before adding '{chosen['title']}' to your {plat_name} cart, please log in to {plat_name} first. "
+                    f"I have opened the {plat_name} login window in Chrome — finish logging in with your phone/OTP or password, "
+                    f"then tell me 'login done' and I will automatically add '{chosen['title']}' to your cart and proceed to checkout."
+                ),
+                resume_cb=resume_fn,
+            )
+
+        def _do_add_to_cart_verified(refresh_det: bool = False) -> dict[str, Any]:
+            nonlocal det
             # Phase 2 idempotency re-check right before consequential execution
             ok_i, why_i = self.engine.check_consequential_idempotency(idem_key)
             if not ok_i:
@@ -3150,6 +6046,24 @@ class ShoppingWorkflow:
                 out_d["duplicate_blocked"] = True
                 out_d["message"] = why_i
                 return out_d
+
+            # Universal Pre-Cart Login Check across Flipkart, Amazon, Shopsy & Meesho!
+            if _check_store_logged_out():
+                return _open_store_login_and_pause(
+                    f"{plat}_pre_atc_login",
+                    prod_url or obs.url,
+                    lambda _cp, _u: _do_add_to_cart_verified(refresh_det=True),
+                )
+
+            # After login return (or SPA hydration), wait up to 3.5s for Add-to-Cart OR Go-to-Cart to paint
+            if refresh_det or not (det.get("atc_detected") or det.get("already_in_cart")):
+                for _w in range(7):
+                    fresh_post = _eval_js_dict(self.client, _EXTRACT_PRODUCT_DETAIL_JS, task=task, engine=self.engine)
+                    if fresh_post:
+                        det = fresh_post
+                        if det.get("atc_detected") or det.get("already_in_cart"):
+                            break
+                    time.sleep(0.5)
 
             clicked, click_kind, click_detail, rec_meta = self._click_add_to_cart_with_recovery(
                 task=task, sess=sess, det_info=det
@@ -3167,7 +6081,8 @@ class ShoppingWorkflow:
                     f"Could not reliably click Add to Cart on {plat_name} ({click_detail}). The product page is open in Chrome — please click Add to Cart directly and say 'continue'.",
                 )
 
-            time.sleep(0.25)
+            # Give real e-commerce SPA XHR (e.g. Flipkart async Add-to-Cart) time to settle before checking cart
+            time.sleep(0.25 if self._is_local_mock(prod_url or obs.url) else 1.0)
             obs_after = self.engine.observe_page(task, wait_for_hydration=False)
             if obs_after.gate_type in ("login", "captcha"):
                 return self.engine.login_checkpoints.save_and_pause(
@@ -3176,7 +6091,7 @@ class ShoppingWorkflow:
                     target_url=prod_url or obs.url,
                     obs=obs_after,
                     state_payload={"item": chosen["title"], "variant": req_variant, "quantity": req_qty},
-                    resume_cb=lambda _cp, _u: _do_add_to_cart_verified(),
+                    resume_cb=lambda _cp, _u: _do_add_to_cart_verified(refresh_det=True),
                 )
             if obs_after.gate_type == "payment":
                 return self.engine.request_user_input(
@@ -3185,7 +6100,7 @@ class ShoppingWorkflow:
                     "Reached a payment/checkout screen — ULTRON stopped immediately. Please complete payment directly in Chrome.",
                 )
 
-            # Detect Flipkart 2026 guest NativeBridge/login toast before cart check
+            # Detect Flipkart/Shopsy guest NativeBridge/login toast before cart check
             r_nb = self.client.eval_js(
                 "(() => { const t = (document.body?.innerText || '').slice(0, 4000); "
                 "return /add\\s+to\\s+cart\\s+failed|nativebridge\\s+error|missing\\s+cart\\s+items|login\\s+to\\s+see\\s+the\\s+items/i.test(t); })()",
@@ -3194,20 +6109,10 @@ class ShoppingWorkflow:
             )
             task.cli_commands += 1
             if r_nb.ok and r_nb.data.get("result") is True:
-                obs_login = PageObservation(
-                    ok=True,
-                    url=obs_after.url or prod_url or obs.url,
-                    title=obs_after.title or f"{plat_name} Login Required",
-                    gate_type="login",
-                    gate_message=f"{plat_name} requires you to log in before adding items to cart. Please log in directly in the visible Chrome window, then tell me 'login done'.",
-                )
-                return self.engine.login_checkpoints.save_and_pause(
-                    task,
-                    stage="post_atc_login",
-                    target_url=prod_url or obs.url,
-                    obs=obs_login,
-                    state_payload={"item": chosen["title"], "variant": req_variant, "quantity": req_qty},
-                    resume_cb=lambda _cp, _u: _do_add_to_cart_verified(),
+                return _open_store_login_and_pause(
+                    "post_atc_login",
+                    prod_url or obs.url,
+                    lambda _cp, _u: _do_add_to_cart_verified(refresh_det=True),
                 )
 
             # NEVER claim success from click alone: objectively verify ACTUAL DOM cart contents & quantity!
@@ -3220,7 +6125,7 @@ class ShoppingWorkflow:
                 expected_variant=req_variant,
             )
 
-            # If cart page itself asks the user to sign in (e.g. Flipkart 'Missing Cart items? Login'), pause cleanly for Login Handoff!
+            # If cart page itself asks the user to sign in (e.g. Flipkart 'Missing Cart items? Login'), open Login & pause!
             if not match["verified"]:
                 r_clg = self.client.eval_js(
                     "(() => { const t = (document.body?.innerText || '').slice(0, 3500); "
@@ -3230,20 +6135,10 @@ class ShoppingWorkflow:
                 )
                 task.cli_commands += 1
                 if r_clg.ok and r_clg.data.get("result") is True:
-                    obs_clg = PageObservation(
-                        ok=True,
-                        url=str(cart_info.get("url") or task.current_url or ""),
-                        title=f"{plat_name} Login Required",
-                        gate_type="login",
-                        gate_message=f"{plat_name} requires you to log in to add items to your cart. Please log in directly in Chrome and tell me 'login done'.",
-                    )
-                    return self.engine.login_checkpoints.save_and_pause(
-                        task,
-                        stage="cart_login_required",
-                        target_url=prod_url or obs.url,
-                        obs=obs_clg,
-                        state_payload={"item": chosen["title"], "variant": req_variant, "quantity": req_qty},
-                        resume_cb=lambda _cp, _u: _do_add_to_cart_verified(),
+                    return _open_store_login_and_pause(
+                        "cart_login_required",
+                        prod_url or obs.url,
+                        lambda _cp, _u: _do_add_to_cart_verified(refresh_det=True),
                     )
 
             # Failed-action recovery: if click appeared to succeed but cart did NOT update,
@@ -3310,20 +6205,105 @@ class ShoppingWorkflow:
 
             # Mark idempotency ONLY after objective cart verification succeeded!
             self.engine.mark_consequential_executed(idem_key)
+            self._last_added_item[plat] = chosen["title"]
             task.extracted_data["cart_action_verified"] = True
+            matched_item = match.get("matched_item") or {}
+            verified_total = cart_info.get("grand_total") or cart_info.get("subtotal") or matched_item.get("price_text") or est_total
             task.note_step(
-                f"Verified cart: '{chosen['title'][:50]}' qty={match.get('actual_qty')} "
-                f"(subtotal={cart_info.get('subtotal') or cart_info.get('grand_total') or est_total}). Stopped before checkout/payment."
+                f"Verified cart: '{chosen['title'][:50]}' qty={match.get('actual_qty')} (total={verified_total})."
             )
-            task.remaining_steps = ["User reviews cart & completes checkout/payment directly in Chrome"]
+
+            # On real multi-step checkout stores (Flipkart /viewcart -> Place Order -> Order Summary),
+            # keep cart open, click Place Order, pause cleanly on Order Summary to confirm delivery address
+            # & SuperCoins (when interactive), then click Continue and STOP strictly at Payment Options!
+            payment_handoff: Optional[dict[str, Any]] = None
+            if want_payment_handoff:
+                interactive_summary = (
+                    plat == "flipkart"
+                    and not self._is_local_mock(str(cart_info.get("url") or prod_url or obs.url))
+                )
+                payment_handoff = self._proceed_to_payment_window(
+                    task=task,
+                    sess=sess,
+                    plat=plat,
+                    plat_name=plat_name,
+                    stop_at_order_summary=interactive_summary,
+                )
+                task.extracted_data["payment_handoff"] = payment_handoff
+                task.extracted_data["cart_verification"]["payment_handoff"] = payment_handoff
+                if interactive_summary and payment_handoff.get("stage") == "order_summary_open":
+                    return self._run_interactive_checkout_summary(
+                        task=task,
+                        sess=sess,
+                        plat=plat,
+                        plat_name=plat_name,
+                        chosen_title=chosen["title"],
+                        verified_qty=int(match.get("actual_qty") or req_qty),
+                        verified_total=str(verified_total),
+                    )
+                if payment_handoff.get("stage") == "checkout_login_required":
+                    obs_co_lg = PageObservation(
+                        ok=True,
+                        url=str(payment_handoff.get("url") or task.current_url or ""),
+                        title=f"{plat_name} Checkout Login",
+                        gate_type="login",
+                        gate_reason=f"{plat_name} requires you to log in before continuing to checkout and payment.",
+                    )
+                    cart_u = self._resolve_cart_url(plat, str(cart_info.get("url") or prod_url or obs.url))
+                    return self.engine.login_checkpoints.save_and_pause(
+                        task,
+                        stage="checkout_login_required",
+                        target_url=cart_u or prod_url or obs.url,
+                        obs=obs_co_lg,
+                        state_payload={"site": plat, "item": chosen["title"], "quantity": int(match.get("actual_qty") or req_qty)},
+                        custom_reason=(
+                            f"'{chosen['title']}' is in your {plat_name} cart, and {plat_name} requires login to proceed to checkout. "
+                            "Please complete login/OTP in the open Chrome window and tell me 'login done' so I can continue to checkout and payment."
+                        ),
+                        resume_cb=lambda _cp, _u: self.open_payment_window_from_cart(
+                            site=plat, headed=headed, user_request=user_request, interactive_summary=interactive_summary
+                        ),
+                    )
+
+            task.remaining_steps = ["User chooses preferred payment method and completes payment directly in Chrome"]
             out_ok = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
-            out_ok["message"] = (
-                f"Verified in {plat_name} cart: {chosen['title']} "
-                f"(variant: {req_variant or 'Default'}, qty: {match.get('actual_qty')}, "
-                f"total: {cart_info.get('grand_total') or cart_info.get('subtotal') or est_total}). "
-                "Stopped safely before checkout and payment — please complete checkout directly in Chrome."
-            )
+            if payment_handoff and payment_handoff.get("stage") == "payment_window_open":
+                out_ok["message"] = (
+                    f"Added and verified in {plat_name} cart: {chosen['title']} "
+                    f"(qty: {match.get('actual_qty')}, total: {verified_total}), clicked Place Order, "
+                    "and opened the Payment Options window in Chrome — please choose your preferred payment method and pay directly."
+                )
+            elif payment_handoff and payment_handoff.get("stage") == "checkout_opened":
+                out_ok["message"] = (
+                    f"Added and verified in {plat_name} cart: {chosen['title']} "
+                    f"(qty: {match.get('actual_qty')}, total: {verified_total}) and clicked Place Order — "
+                    "checkout is now open in Chrome for you to confirm delivery and complete payment."
+                )
+            elif payment_handoff and payment_handoff.get("stage") == "checkout_login_required":
+                out_ok["message"] = (
+                    f"Added and verified in {plat_name} cart: {chosen['title']} "
+                    f"(qty: {match.get('actual_qty')}, total: {verified_total}). "
+                    f"Clicked Place Order — please complete {plat_name} login/OTP in Chrome to open Payment Options."
+                )
+            else:
+                out_ok["message"] = (
+                    f"Verified in {plat_name} cart: {chosen['title']} "
+                    f"(variant: {req_variant or 'Default'}, qty: {match.get('actual_qty')}, "
+                    f"total: {verified_total}). "
+                    "Cart is kept open in Chrome and stopped safely before checkout/payment — please complete checkout directly in Chrome."
+                )
             return out_ok
+
+        # On live shopping sites (NOT local mock fixtures), Boss explicitly asked to skip the extra
+        # Add-to-Cart confirmation popup and go straight into Cart -> Place Order -> Address Prompt ->
+        # SuperCoins Prompt -> Continue -> Payment Window (where payment remains 100% user-controlled!).
+        need_atc_confirm = (
+            bool(require_atc_confirmation)
+            if require_atc_confirmation is not None
+            else self._is_local_mock(url or prod_url or obs.url)
+        )
+        if not need_atc_confirm:
+            return _do_add_to_cart_verified()
 
         task.remaining_steps = [
             "User authorizes Add to Cart",

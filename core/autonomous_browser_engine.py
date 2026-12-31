@@ -109,15 +109,24 @@ _CAPTCHA_RE = re.compile(
     r"security\s+check|bot\s+verification|cloudflare\s+ray|press\s+and\s+hold\s+to\s+confirm)\b"
 )
 
+_WAF_BLOCK_RE = re.compile(
+    r"(?i)(?:\baccess\s+denied\b[\s\S]{0,220}?(?:don'?t\s+have\s+permission|errors\.edgesuite\.net|reference\s*#\d)|"
+    r"errors\.edgesuite\.net|sorry,\s+you\s+have\s+been\s+blocked|pardon\s+our\s+interruption|"
+    r"attention\s+required!\s*\|\s*cloudflare|request\s+blocked\s+by\s+(?:waf|security|firewall))"
+)
+
 _LOGIN_GATE_RE = re.compile(
     r"(?i)\b(enter\s+otp|one[- ]time\s+password|enter\s+password|sign\s+in\s+to\s+continue|"
     r"login\s+to\s+continue|verify\s+your\s+(?:mobile|phone|email|identity)|"
-    r"enter\s+mobile\s+number\s+to\s+(?:login|sign\s+in|continue))\b"
+    r"enter\s+(?:your\s+)?(?:mobile|phone)\s+number\s+to\s+(?:login|sign\s+in|continue)|"
+    r"log\s*in\s+for\s+the\s+best\s+experience|sign\s+in\s+or\s+create\s+account|"
+    r"enter\s+mobile\s+number\s+or\s+email|sign\s+up\s+to\s+view\s+your\s+profile)\b"
 )
 
 _PAYMENT_GATE_RE = re.compile(
-    r"(?i)\b(enter\s+card\s+number|card\s+details|cvv|expiry\s+date|upi\s+id|"
-    r"net\s*banking|payment\s+options|choose\s+payment\s+method|pay\s*₹|pay\s*rs\.?)\b"
+    r"(?i)(?:\b(?:enter\s+card\s+number|card\s+details|cvv|expiry\s+date|upi\s+id|"
+    r"net\s*banking|payment\s+options|choose\s+payment\s+method)\b|"
+    r"(?<!\bor\s)\bpay\s*(?:₹|rs\.?)\s*[\d,]+)"
 )
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -277,8 +286,26 @@ _LOGIN_STATE_PROBE_JS = r"""(() => {
   const visOtp = Array.from(document.querySelectorAll('input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i]')).filter(isVis).length;
   const visNonPassInputs = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="password"]), textarea, select, [role="radio"], [role="checkbox"], [role="textbox"]')).filter(isVis).length;
   const urlLow = (location.href || '').toLowerCase();
-  const urlLooksLogin = /(\/login|\/signin|accounts\.google\.com\/v3\/signin|\/auth\/login|\/verify-otp|\/challenge)/i.test(urlLow);
+  const urlLooksLogin = /(\/login|\/signin|\/ap\/signin|\/gp\/sign-in|accounts\.google\.com\/v3\/signin|\/auth(?:\/login)?(?:\?|$)|\/verify-otp|\/challenge)/i.test(urlLow);
   const hasLoggedInCue = /\b(sign\s*out|log\s*out|logout|my\s+account|signed\s+in\s+as|switch\s+account|welcome\s+back|logged\s+in)\b/i.test(body);
+  const hostLow = (location.hostname || '').toLowerCase();
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  let hasStoreGuestLoginBtn = false;
+  if (/(?:^|\.)flipkart\.com$/.test(hostLow) || /(?:^|\.)shopsy\.in$/.test(hostLow)) {
+    const lgLink = Array.from(document.querySelectorAll('a[href*="/account/login"], a[href*="/login"]')).find(a => isVis(a) && a.getBoundingClientRect().top < 110 && /^login$/i.test(clean(a.innerText || '')));
+    const lgLeaf = Array.from(document.querySelectorAll('a, span, div, button')).find(el => {
+      if (!isVis(el) || el.children.length > 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.top < 95 && r.left > 450 && /^login$/i.test(clean(el.innerText || ''));
+    });
+    hasStoreGuestLoginBtn = Boolean(lgLink || lgLeaf);
+  } else if (/(?:^|\.)amazon\./.test(hostLow)) {
+    const acctEl = document.querySelector('#nav-link-accountList-nav-line-1, #nav-link-accountList');
+    const acctTxt = clean(acctEl ? acctEl.innerText : '').toLowerCase();
+    hasStoreGuestLoginBtn = Boolean(acctTxt && /\bsign\s*in\b/.test(acctTxt));
+  } else if (/(?:^|\.)meesho\.com$/.test(hostLow)) {
+    hasStoreGuestLoginBtn = Boolean(/sign\s+up\s+to\s+view\s+your\s+profile|enter\s+phone\s+number/i.test(body));
+  }
   return {
     url: location.href,
     title: (document.title || '').trim(),
@@ -287,6 +314,7 @@ _LOGIN_STATE_PROBE_JS = r"""(() => {
     visNonPassInputs,
     urlLooksLogin,
     hasLoggedInCue,
+    hasStoreGuestLoginBtn,
     bodyLen: body.trim().length,
   };
 })()"""
@@ -471,6 +499,7 @@ class LoginCheckpointManager:
         still_gated = (
             obs.gate_type in ("login", "captcha", "otp")
             or bool(probe.get("urlLooksLogin"))
+            or bool(probe.get("hasStoreGuestLoginBtn"))
             or int(probe.get("visPasswords") or 0) > 0
             or int(probe.get("visOtp") or 0) > 0
         )
@@ -961,13 +990,22 @@ class AutonomousBrowserEngine:
         refs: dict[str, Any],
         *,
         allow_registration_inline_fields: bool = False,
+        body_head: str = "",
     ) -> tuple[str, str]:
-        """Detect CAPTCHA, login/OTP walls, or payment screens without ever bypassing them.
+        """Detect CAPTCHA, WAF/Access-Denied blocks, login/OTP walls, or payment screens without ever bypassing them.
         Distinguishes a pure login/CAPTCHA blocker from a multi-field registration/application form
         that merely includes inline OTP or CAPTCHA inputs alongside Name/Email/Course fields."""
         u_low = (url or "").lower()
         t_low = (title or "").lower()
-        sample = f"{title}\n{url}\n{snap_text[:3500]}"
+        sample = f"{title}\n{url}\n{body_head[:700]}\n{snap_text[:3500]}"
+
+        # Hard WAF / Access Denied security block (e.g. Akamai EdgeSuite, Cloudflare block) — NEVER bypass!
+        if _WAF_BLOCK_RE.search(sample) or (t_low.strip() == "access denied" and len(refs or {}) <= 2):
+            return (
+                "waf_blocked",
+                "This website blocked automated browser access (WAF / Access Denied security restriction). "
+                "ULTRON will NOT bypass website security controls. You can browse this site manually in Chrome or try another store.",
+            )
 
         # Hard blocker URLs are ALWAYS real gates (Google /sorry, Cloudflare challenge, etc.)
         if any(k in u_low for k in ("/sorry/", "challenge-platform", "verify-human")):
@@ -986,7 +1024,8 @@ class AutonomousBrowserEngine:
 
         if not is_multi_field_reg_form and _CAPTCHA_RE.search(sample):
             return "captcha", "A CAPTCHA or human-verification check is displayed on this page. Please complete it directly in the visible Chrome window, then tell me to continue."
-        if _PAYMENT_GATE_RE.search(sample):
+        is_cart_or_product_url = bool(re.search(r"/(?:viewcart|gp/cart|cart(?:\?|$|/)|p/itm|dp/[A-Z0-9]{10})", u_low, re.I))
+        if not is_cart_or_product_url and _PAYMENT_GATE_RE.search(sample):
             return "payment", "Payment screen reached. Please review the total and complete payment authorization directly in Chrome."
         # Only flag login gate when the page is dominated by a login/OTP prompt (not a multi-field registration form)
         if not is_multi_field_reg_form and (
@@ -1089,9 +1128,9 @@ class AutonomousBrowserEngine:
                     if len(refs) >= 2:
                         break
 
-        # Phase 5 subprocess optimization: fetch URL + title in ONE single eval_js subprocess instead of 2!
+        # Phase 5 subprocess optimization: fetch URL + title (+ short bodyHead for WAF detection) in ONE eval_js!
         r_meta = self.client.eval_js(
-            "({url: location.href || '', title: document.title || ''})",
+            "({url: location.href || '', title: document.title || '', bodyHead: (document.body && document.body.innerText ? document.body.innerText.slice(0, 500) : '')})",
             session=task.session_name,
             cancel_event=self._cancel_event,
         )
@@ -1102,9 +1141,11 @@ class AutonomousBrowserEngine:
                 meta_val = json.loads(meta_val)
             except Exception:
                 meta_val = None
+        body_head = ""
         if isinstance(meta_val, dict):
             url = str(meta_val.get("url") or r_snap.data.get("origin") or task.current_url or "")
             title = str(meta_val.get("title") or task.current_title or "")
+            body_head = str(meta_val.get("bodyHead") or "")
         else:
             r_url = self.client.get_url(session=task.session_name, cancel_event=self._cancel_event)
             r_title = self.client.get_title(session=task.session_name, cancel_event=self._cancel_event)
@@ -1120,7 +1161,7 @@ class AutonomousBrowserEngine:
             log_browser_event("prompt_injection_detected", task_id=task.task_id, url=url[:160], hits=inj_hits[:4])
 
         gate_type, gate_reason = self._detect_page_gate(
-            url, title, snap_text, refs, allow_registration_inline_fields=allow_registration_inline_fields
+            url, title, snap_text, refs, allow_registration_inline_fields=allow_registration_inline_fields, body_head=body_head
         )
 
         self._snapshot_gen += 1

@@ -14,11 +14,34 @@ and simple Chrome tab/ChatGPT commands (`browser_control`) 100% untouched.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from core.agent_browser_client import AgentBrowserClient
 from core.autonomous_browser_engine import BrowserTaskStatus, get_autonomous_browser_engine
-from core.browser_workflows import get_browser_workflow_manager, parse_budget_inr
+from core.browser_workflows import (
+    _clean_shopping_query_text,
+    _has_explicit_cart_intent,
+    get_browser_workflow_manager,
+    parse_budget_inr,
+)
+
+
+_ECOM_STORE_TOKENS = ("flipkart", "amazon", "meesho", "shopsy", "shopsee")
+
+
+def _detect_explicit_ecommerce_store(params: dict[str, Any]) -> str:
+    """Return canonical e-commerce store ('flipkart'|'amazon'|'meesho'|'shopsy') ONLY when
+    explicitly targeted in site/url/goal/query — prevents research/run_task from wandering to
+    external review blogs (e.g. 91mobiles/gadgets360) when Boss specifically named Flipkart."""
+    for key in ("site", "url", "goal", "query"):
+        val = str(params.get(key) or "").strip().lower()
+        if not val:
+            continue
+        for tok in _ECOM_STORE_TOKENS:
+            if tok in val:
+                return "shopsy" if tok == "shopsee" else tok
+    return ""
 
 
 def _parse_json_dict(raw: Any) -> dict[str, Any]:
@@ -144,6 +167,18 @@ _ACTION_ALIASES: dict[str, str] = {
     "previous_section": "form_back",
     "cleanup_browser": "cleanup",
     "free_ram": "cleanup",
+    "change_address": "checkout_address",
+    "switch_address": "checkout_address",
+    "new_address": "checkout_address",
+    "add_address": "checkout_address",
+    "supercoins": "checkout_supercoins",
+    "use_supercoins": "checkout_supercoins",
+    "remove_cart_item": "cart_remove",
+    "remove_from_cart": "cart_remove",
+    "clear_cart": "cart_remove",
+    "empty_cart": "cart_remove",
+    "update_quantity": "cart_quantity",
+    "change_quantity": "cart_quantity",
 }
 
 
@@ -191,6 +226,83 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
     ):
         res = eng.authorize_pending_action(approved=True)
         return json.dumps(res, ensure_ascii=False)
+
+    # Active LoginCheckpoint Protection & Auto-Resume Router:
+    # 1. If Boss says "login done" / "logged in" / "continue" / "add to cart" while a LoginCheckpoint is active,
+    #    route cleanly to continue_task even if Gemini Live called action='shop' or 'run_task'!
+    # 2. If Gemini Live fires a duplicate tool call on the SAME store within 12s of opening the login window
+    #    (before Boss has even had time to enter OTP!), do NOT overwrite/destroy the login page — preserve it!
+    _active_cp = eng.login_checkpoints.active_checkpoint
+    if _active_cp is not None and action in ("shop", "run_task", "food", "grocery", "train", "flight", "movie", "fill_form"):
+        _raw_gq = f"{params.get('goal') or ''} {params.get('query') or ''} {params.get('text') or ''}".lower()
+        _is_resume_phrase = any(
+            k in _raw_gq
+            for k in (
+                "login done", "logged in", "signed in", "finished login", "login complete",
+                "login panniten", "login mudichiten", "continue", "resume", "proceed",
+                "add to cart", "add into cart", "place order",
+            )
+        )
+        _req_store = _detect_explicit_ecommerce_store(params)
+        _cp_site = str(getattr(_active_cp, "website", "") or "").lower()
+        _same_store = (not _req_store) or (_req_store in _cp_site)
+        _age_s = time.time() - float(getattr(_active_cp, "created_at", 0.0) or 0.0)
+        if _is_resume_phrase:
+            action = "continue_task"
+        elif _same_store and _age_s < 12.0 and eng._active_task is not None:
+            _hold_snap = eng._active_task.to_dict()
+            _hold_snap["message"] = (
+                (eng._active_task.pending_user_input or {}).get("prompt")
+                or f"Still waiting for you to complete login on {_active_cp.website} in Chrome. Once logged in, say 'login done'."
+            )
+            return json.dumps(_hold_snap, ensure_ascii=False)
+
+    # Strict Store-Lock & Unified Shopping Router:
+    # 1. If Gemini Live calls action='research' when Boss explicitly named Flipkart/Amazon/Meesho/Shopsy
+    #    (and no external non-store URLs were supplied), route straight to ShoppingWorkflow on THAT store
+    #    so ULTRON NEVER wanders to 91mobiles.com / gadgets360.com!
+    _explicit_store = _detect_explicit_ecommerce_store(params)
+    _urls_arg = params.get("urls") if isinstance(params.get("urls"), list) else []
+    _has_external_urls = bool(
+        _urls_arg and any(not any(st in str(u).lower() for st in _ECOM_STORE_TOKENS) for u in _urls_arg)
+    )
+    if action == "research" and _explicit_store and not _has_external_urls:
+        action = "shop"
+        params["site"] = _explicit_store
+        params["prepare_checkout"] = False
+    # 2. If Gemini Live calls action='run_task' for an e-commerce store or cart preparation,
+    #    route straight to deterministic ShoppingWorkflow (0-LLM product extraction + icon ATC + safety gate)!
+    elif action == "run_task" and (
+        _explicit_store
+        or bool(params.get("prepare_checkout"))
+        or _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}")
+    ):
+        action = "shop"
+        if _explicit_store and not params.get("site"):
+            params["site"] = _explicit_store
+        if _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}"):
+            params["prepare_checkout"] = True
+    # 3. If Gemini Live calls action='continue_task' with NO paused task waiting, but with an explicit
+    #    e-commerce cart/shopping request (e.g. Tamil 'Realme 16x 5G mobile-ஐ கார்ட்டில் சேர்க்கவும்'),
+    #    route straight to ShoppingWorkflow instead of returning stale COMPLETED on a previous task!
+    elif (
+        action == "continue_task"
+        and eng._pending_resume_callback is None
+        and eng.login_checkpoints.active_checkpoint is None
+        and (
+            _explicit_store
+            or _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}")
+            or any(
+                k in f"{params.get('goal') or ''} {params.get('query') or ''}".lower()
+                for k in ("remove all", "clear cart", "empty cart", "remove other", "keep only", "place order", "supercoin")
+            )
+        )
+    ):
+        action = "shop"
+        if _explicit_store and not params.get("site"):
+            params["site"] = _explicit_store
+        if _has_explicit_cart_intent(f"{params.get('goal') or ''} {params.get('query') or ''}"):
+            params["prepare_checkout"] = True
 
     # Phase 5 rapid duplicate-dispatch guard (prevents double clicks & repeated identical searches)
     _dedup_fp = ""
@@ -245,6 +357,17 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             extra = _parse_json_dict(params.get("field_values_json"))
             if params.get("select_product") and "selected_product" not in extra:
                 extra["selected_product"] = str(params["select_product"])
+            elif (
+                "selected_product" not in extra
+                and eng.login_checkpoints.active_checkpoint is None
+                and eng._active_task is not None
+                and (eng._active_task.extracted_data or {}).get("ambiguous_options")
+                and (params.get("goal") or params.get("query"))
+            ):
+                # If Gemini Live passed the chosen product in goal/query during product_selection resume
+                cleaned_pick = _clean_shopping_query_text(str(params.get("query") or params.get("goal") or ""))
+                if cleaned_pick and len(cleaned_pick) >= 2 and cleaned_pick.lower() not in ("continue", "resume", "login done", "done"):
+                    extra["selected_product"] = cleaned_pick
             if params.get("variant") and "variant" not in extra:
                 extra["variant"] = str(params["variant"])
             if params.get("quantity") and "quantity" not in extra:
@@ -255,7 +378,95 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 extra["showtime"] = str(params["showtime"])
             if params.get("seats") and "seats" not in extra:
                 extra["seats"] = params["seats"]
+            if "use_supercoins" in params and "use_supercoins" not in extra:
+                extra["use_supercoins"] = bool(params["use_supercoins"])
+            if "keep_address" in params and "keep_address" not in extra:
+                extra["keep_address"] = bool(params["keep_address"])
+            if params.get("address_choice") and "address_choice" not in extra:
+                extra["address_choice"] = str(params["address_choice"])
+            if params.get("text") and "text" not in extra:
+                extra["text"] = str(params["text"])
+            if params.get("goal") and "goal" not in extra:
+                extra["goal"] = str(params["goal"])
             res = eng.continue_task(user_values=extra or None)
+            return json.dumps(res, ensure_ascii=False)
+
+        if action == "checkout_address":
+            fv = _parse_json_dict(params.get("field_values_json"))
+            goal_s = str(params.get("goal") or params.get("text") or "")
+            create_new = bool(params.get("create_new", False)) or bool(fv) or bool(
+                any(k in goal_s.lower() for k in ("new address", "add address", "create address", "create new"))
+            )
+            res = mgr.shopping.handle_checkout_address(
+                site=str(params.get("site") or "flipkart"),
+                keep_address=bool(params.get("keep_address", False)),
+                address_choice=str(params.get("address_choice") or params.get("target") or params.get("text") or ""),
+                create_new=create_new,
+                new_address_fields=fv or None,
+                headed=bool(params.get("headed", True)),
+                user_request=goal_s,
+            )
+            return json.dumps(res, ensure_ascii=False)
+
+        if action == "checkout_supercoins":
+            raw_sc = params.get("use_supercoins")
+            use_sc = bool(raw_sc) if isinstance(raw_sc, bool) else None
+            if use_sc is None:
+                gl = str(params.get("goal") or params.get("text") or "").lower()
+                if any(k in gl for k in ("don't use", "dont use", "skip", "without", "no supercoin", "vendam")):
+                    use_sc = False
+                elif any(k in gl for k in ("use supercoin", "apply supercoin", "yes", "tick")):
+                    use_sc = True
+            res = mgr.shopping.handle_checkout_supercoins(
+                use_supercoins=use_sc,
+                site=str(params.get("site") or "flipkart"),
+                headed=bool(params.get("headed", True)),
+                user_request=str(params.get("goal") or ""),
+            )
+            return json.dumps(res, ensure_ascii=False)
+
+        if action == "cart_remove":
+            gl = str(params.get("goal") or params.get("query") or "").lower()
+            remove_all = bool(params.get("remove_all", False)) or any(
+                k in gl for k in ("remove all", "clear cart", "clear my cart", "empty cart", "empty my cart", "delete all", "ella item", "ellam remove")
+            )
+            keep_only = (not remove_all) and (
+                bool(params.get("keep_only", False))
+                or any(k in gl for k in ("remove other", "keep only", "delete other", "clear other", "remove them"))
+            )
+            p2c_raw = params.get("prepare_checkout")
+            p2c = bool(p2c_raw) if isinstance(p2c_raw, bool) else None
+            res = mgr.shopping.manage_cart_items(
+                site=str(params.get("site") or "flipkart"),
+                keep_item=str(params.get("select_product") or ""),
+                remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else (params.get("query") or ""))),
+                keep_only=keep_only,
+                remove_all=remove_all,
+                proceed_to_checkout=p2c,
+                headed=bool(params.get("headed", True)),
+                user_request=str(params.get("goal") or ""),
+            )
+            return json.dumps(res, ensure_ascii=False)
+
+        if action == "cart_quantity":
+            gl = str(params.get("goal") or params.get("query") or "").lower()
+            qty_val = int(params.get("quantity") or 0)
+            delta_val = 0
+            if qty_val <= 0:
+                if any(k in gl for k in ("increase", "add one more", "plus", "athigam", "kootu")):
+                    delta_val = 1
+                elif any(k in gl for k in ("decrease", "reduce", "minus", "kammi")):
+                    delta_val = -1
+                else:
+                    qty_val = 1
+            res = mgr.shopping.update_cart_quantity(
+                quantity=max(1, qty_val) if not delta_val else 1,
+                delta=delta_val,
+                site=str(params.get("site") or "flipkart"),
+                item_name=str(params.get("select_product") or params.get("target") or ""),
+                headed=bool(params.get("headed", True)),
+                user_request=str(params.get("goal") or ""),
+            )
             return json.dumps(res, ensure_ascii=False)
 
         if action == "authorize":
@@ -279,10 +490,78 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
 
         if action == "shop":
             query = str(params.get("query") or params.get("goal") or "").strip()
+            goal_low = str(params.get("goal") or query).lower()
+            # Catch natural-language cart removal (including remove-all), quantity updates, delivery address, or SuperCoins inside action='shop'
+            if any(k in goal_low for k in ("remove all", "clear cart", "clear my cart", "empty cart", "empty my cart", "remove other item", "keep only", "remove from cart", "delete from cart", "remove them")):
+                remove_all = any(k in goal_low for k in ("remove all", "clear cart", "clear my cart", "empty cart", "empty my cart", "delete all", "ella item"))
+                keep_only = (not remove_all) and any(k in goal_low for k in ("remove other", "keep only", "delete other", "remove them"))
+                p2c_raw = params.get("prepare_checkout")
+                p2c = bool(p2c_raw) if isinstance(p2c_raw, bool) else None
+                res = mgr.shopping.manage_cart_items(
+                    site=str(params.get("site") or "flipkart"),
+                    keep_item=str(params.get("select_product") or ""),
+                    remove_item=str(params.get("target") or ("" if (keep_only or remove_all) else query)),
+                    keep_only=keep_only,
+                    remove_all=remove_all,
+                    proceed_to_checkout=p2c,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            if (
+                not params.get("url")
+                and any(k in goal_low for k in ("increase quantity", "decrease quantity", "change quantity", "update quantity", "increase product quantity", "increase product quality"))
+            ):
+                qv = int(params.get("quantity") or 0)
+                dv = 1 if (qv <= 0 and "increase" in goal_low) else (-1 if (qv <= 0 and "decrease" in goal_low) else 0)
+                res = mgr.shopping.update_cart_quantity(
+                    quantity=max(1, qv) if not dv else 1,
+                    delta=dv,
+                    site=str(params.get("site") or "flipkart"),
+                    item_name=str(params.get("select_product") or ""),
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            if any(k in goal_low for k in ("change delivery address", "switch delivery address", "new delivery address", "add new address")):
+                fv = _parse_json_dict(params.get("field_values_json"))
+                res = mgr.shopping.handle_checkout_address(
+                    site=str(params.get("site") or "flipkart"),
+                    keep_address=bool(params.get("keep_address", False)),
+                    address_choice=str(params.get("address_choice") or ""),
+                    create_new=bool(fv) or ("new" in goal_low),
+                    new_address_fields=fv or None,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            if "supercoin" in goal_low:
+                use_sc = False if any(k in goal_low for k in ("don't", "dont", "skip", "no ", "without", "vendam")) else True
+                res = mgr.shopping.handle_checkout_supercoins(
+                    use_supercoins=use_sc,
+                    site=str(params.get("site") or "flipkart"),
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
+            # Direct cart -> Place Order -> Order Summary / Payment handoff when user asks to continue from an open cart
+            if (
+                not params.get("select_product")
+                and not params.get("url")
+                and any(k in goal_low for k in ("click place order", "place order button", "open payment window", "proceed to payment", "continue to payment", "go to payment"))
+            ):
+                res = mgr.shopping.open_payment_window_from_cart(
+                    site=str(params.get("site") or ""),
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or query),
+                )
+                return _finish_json(res)
             budget_raw = params.get("max_budget")
             budget = float(budget_raw) if isinstance(budget_raw, (int, float)) and budget_raw > 0 else parse_budget_inr(str(budget_raw or query))
             min_r_raw = params.get("min_rating")
             min_r = float(min_r_raw) if isinstance(min_r_raw, (int, float)) and 1.0 <= float(min_r_raw) <= 5.0 else None
+            p2p_raw = params.get("proceed_to_payment")
+            p2p = bool(p2p_raw) if isinstance(p2p_raw, bool) else None
             res = mgr.shopping.run(
                 query=query,
                 site=str(params.get("site") or ""),
@@ -293,6 +572,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 variant=str(params.get("variant") or ""),
                 quantity=max(1, int(params.get("quantity") or 1)),
                 prepare_checkout=bool(params.get("prepare_checkout", False)),
+                proceed_to_payment=p2p,
                 check_order_status=bool(params.get("check_order_status", False)),
                 headed=bool(params.get("headed", True)),
                 user_request=str(params.get("goal") or query),
@@ -464,7 +744,14 @@ TOOL = {
         "ULTRON's Universal Autonomous Browser Intelligence powered by Vercel Agent Browser (DOM/accessibility primary engine) "
         "with automatic Chrome Agent visual fallback under a single browser lock. "
         "Use for goal-driven web workflows in Tamil, Tanglish, or English: "
-        "online shopping & price/spec comparison (action='shop', Amazon/Flipkart/Meesho/Shopsy with variants, quantities & verified cart prep), "
+        "online shopping & price/spec comparison (ALWAYS use action='shop' — NEVER action='research' or action='run_task' — "
+        "whenever Boss mentions Flipkart, Amazon, Meesho, or Shopsy! Pass ONLY clean English product/spec keywords in `query` "
+        "like '5G mobile 8GB RAM 256GB' — NEVER Tanglish phrases like 'nalla mobile thedu'. Set prepare_checkout=false for searching/comparing, "
+        "and prepare_checkout=true + select_product='<exact model name>' ONLY when Boss asks to add a specific product to cart!), "
+        "interactive Flipkart checkout controls (action='checkout_address' to keep, switch saved, or create & save a new delivery address with Boss's exact personal details; "
+        "action='checkout_supercoins' to apply or skip SuperCoins and click Continue to the Payment screen; "
+        "action='cart_remove' to remove other/unwanted items from cart keeping only the requested item; "
+        "action='cart_quantity' to increase/decrease/set product quantity directly on cart or checkout), "
         "train search, class availability inspection & booking review (action='train', e.g. IRCTC Chennai to Bangalore), "
         "flight comparison, baggage/missing-info inspection & booking review (action='flight'), "
         "movie showtime discovery & visual seat-map inspection/selection (action='movie', BookMyShow/PVR/District — stops before payment/reservation), "
@@ -489,7 +776,8 @@ TOOL = {
             "action": {
                 "type": "STRING",
                 "enum": [
-                    "run_task", "shop", "train", "flight", "movie", "food", "grocery", "fill_form",
+                    "run_task", "shop", "checkout_address", "checkout_supercoins", "cart_remove", "cart_quantity",
+                    "train", "flight", "movie", "food", "grocery", "fill_form",
                     "edit_form_field", "clear_form", "form_back", "research",
                     "browser_cmd", "continue_task", "authorize", "pause", "stop", "cancel", "status", "cleanup", "close_browser",
                 ],
@@ -550,7 +838,35 @@ TOOL = {
             },
             "prepare_checkout": {
                 "type": "BOOLEAN",
-                "description": "For shop/food: prepare cart & stop before payment/order authorization.",
+                "description": "For shop/food: add item to cart, verify cart, and on multi-step stores (Flipkart/Amazon) click Place Order to open the Payment Options screen while stopping strictly before payment.",
+            },
+            "proceed_to_payment": {
+                "type": "BOOLEAN",
+                "description": "Optional explicit toggle: true to click Place Order after cart verification and open Order Summary / Payment; false to stop inside the open cart.",
+            },
+            "keep_address": {
+                "type": "BOOLEAN",
+                "description": "For checkout_address / continue_task: true if Boss wants to keep the current delivery address without changing.",
+            },
+            "address_choice": {
+                "type": "STRING",
+                "description": "For checkout_address / continue_task: saved delivery address number or name/street to switch to (e.g. '2', 'Dass', 'Deffani').",
+            },
+            "create_new": {
+                "type": "BOOLEAN",
+                "description": "For checkout_address: true to create and save a new delivery address using field_values_json.",
+            },
+            "use_supercoins": {
+                "type": "BOOLEAN",
+                "description": "For checkout_supercoins / continue_task: true to apply available SuperCoins before clicking Continue to Payment; false to skip SuperCoins.",
+            },
+            "keep_only": {
+                "type": "BOOLEAN",
+                "description": "For cart_remove: true to remove all OTHER cart items and keep ONLY select_product (then automatically click Place Order -> Address -> SuperCoins).",
+            },
+            "remove_all": {
+                "type": "BOOLEAN",
+                "description": "For cart_remove: true to remove ALL items from the cart and verify the cart is empty.",
             },
             "check_order_status": {
                 "type": "BOOLEAN",
