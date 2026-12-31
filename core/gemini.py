@@ -72,10 +72,10 @@ import time
 import threading
 from pathlib import Path
 
-if not getattr(_socket_ipv4, "_ultron_ipv4_patched", False):
+if not getattr(_socket_ipv4, "_nimo_ipv4_patched", False):
     _orig_getaddrinfo = _socket_ipv4.getaddrinfo
 
-    def _ultron_ipv4_preferred_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    def _nimo_ipv4_preferred_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         res = _orig_getaddrinfo(host, port, family, type, proto, flags)
         if family in (0, _socket_ipv4.AF_UNSPEC):
             v4 = [r for r in res if r[0] == _socket_ipv4.AF_INET]
@@ -83,8 +83,8 @@ if not getattr(_socket_ipv4, "_ultron_ipv4_patched", False):
                 return v4
         return res
 
-    _socket_ipv4.getaddrinfo = _ultron_ipv4_preferred_getaddrinfo
-    _socket_ipv4._ultron_ipv4_patched = True
+    _socket_ipv4.getaddrinfo = _nimo_ipv4_preferred_getaddrinfo
+    _socket_ipv4._nimo_ipv4_patched = True
 
 if getattr(sys, "frozen", False):
     _BASE = Path(sys.executable).parent
@@ -514,7 +514,7 @@ def call(contents, tier: str = FAST, config=None,
                     def __init__(self, val): self.text = val
                 return _UnifiedResp(t)
         except Exception as _ue:
-            print(f"[Ultron] Fallback provider call failed: {_ue}")
+            print(f"[NIMO] Fallback provider call failed: {_ue}")
         print("[Gemini] no Gemini API key is configured")
         return None
 

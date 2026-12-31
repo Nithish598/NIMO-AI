@@ -1,6 +1,6 @@
 """
 core/blend_loader.py — Native Pure-Python Blender 5.x (.blend) Scene, Mesh,
-Shape-Key, Material & Packed-Texture Loader for ULTRON.
+Shape-Key, Material & Packed-Texture Loader for NIMO.
 
 Parses zstd-compressed or uncompressed Blender .blend files directly using
 Python 3.14's built-in `compression.zstd` and full SDNA introspection — zero

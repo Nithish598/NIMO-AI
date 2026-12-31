@@ -3,7 +3,7 @@ core/universal_screen_grounder.py — Universal Screen Intelligence, Fast WinRT 
 C++ COM UIA CacheRequest, Set-of-Marks Visual Grounding, Google Search/Images/Videos,
 and Windows 11 File Explorer Precision Targeter.
 
-ADD-ONLY module that extends ULTRON's existing ScreenIntelligenceAgent and InputControlAgent:
+ADD-ONLY module that extends NIMO's existing ScreenIntelligenceAgent and InputControlAgent:
   - ZERO competing mouse/keyboard controllers (all clicks/scrolls execute through InputControlAgent).
   - ZERO hardcoded application click coordinates (all bounding boxes come live from C++ COM UIA,
     in-process WinRT OCR word/line boxes, Chrome CDP DOM when active, or OpenCV contours).
@@ -76,7 +76,7 @@ class _NativeWinRTOCR:
                 ready_ev.set()
                 loop.run_forever()
 
-            th = threading.Thread(target=_runner, name="ultron-winrt-ocr", daemon=True)
+            th = threading.Thread(target=_runner, name="nimo-winrt-ocr", daemon=True)
             th.start()
             self._thread = th
             ready_ev.wait(timeout=2.0)
@@ -2506,7 +2506,7 @@ class UniversalScreenGrounder:
 
         def _norm_explorer_item_name(raw_name: str) -> str:
             """Normalize Windows 11 Quick Access wrapper prefixes/suffixes such as
-            'End of Quick Access - Ultron' -> 'ultron',
+            'End of Quick Access - NIMO' -> 'nimo',
             'Start of Quick Access - Desktop (pinned)' -> 'desktop'."""
             s = (raw_name or "").strip().lower()
             s = re.sub(r"^(?:start|end)\s+of\s+quick\s+access\s*[-–—:]\s*", "", s)

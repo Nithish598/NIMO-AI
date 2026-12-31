@@ -1,12 +1,12 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/mcp_servers/ultron_comms_mcp.py — Gmail OAuth2, Outlook/Office, SEO & Google Services MCP Server.
+core/mcp_servers/nimo_comms_mcp.py — Gmail OAuth2, Outlook/Office, SEO & Google Services MCP Server.
 
 Genuine standalone MCP JSON-RPC 2.0 stdio server (protocol 2024-11-05).
 Covers Phases 9, 12, 16, and 17 cleanly behind ONE additional Live gateway
-(`mcp_srv_ultron_comms_research`) so Gemini Live remains at ~54 tool declarations.
+(`mcp_srv_nimo_comms_research`) so Gemini Live remains at ~54 tool declarations.
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(_ULTRON_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ULTRON_ROOT))
+_NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_NIMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_NIMO_ROOT))
 
 # Ensure Per-Monitor V2 DPI awareness so Chrome Gmail UIA rects and cursor clicks align 1:1 on 150% displays!
 try:
@@ -31,7 +31,7 @@ except Exception:
         pass
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "ultron-comms-research-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "nimo-comms-research-mcp", "version": "1.0.0"}
 
 
 def tool_gmail_status(args: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +103,7 @@ def tool_gmail_compose_and_send(args: dict[str, Any]) -> dict[str, Any]:
         action = "send"
     to = str(args.get("to") or "").strip()
     purpose = str(args.get("purpose") or "").strip()
-    subject = str(args.get("subject") or ("" if purpose else "Message from ULTRON")).strip()
+    subject = str(args.get("subject") or ("" if purpose else "Message from NIMO")).strip()
     body = str(args.get("body") or "")
     cc = str(args.get("cc") or "")
     bcc = str(args.get("bcc") or "")
@@ -126,7 +126,7 @@ def tool_gmail_send_email(args: dict[str, Any]) -> dict[str, Any]:
     purpose = str(args.get("purpose") or "").strip()
     return gmail_send(
         to=str(args.get("to") or "").strip(),
-        subject=str(args.get("subject") or ("" if purpose else "Message from ULTRON")).strip(),
+        subject=str(args.get("subject") or ("" if purpose else "Message from NIMO")).strip(),
         body=str(args.get("body") or ""),
         cc=str(args.get("cc") or ""),
         bcc=str(args.get("bcc") or ""),
@@ -146,7 +146,7 @@ def tool_gmail_create_draft(args: dict[str, Any]) -> dict[str, Any]:
     purpose = str(args.get("purpose") or "").strip()
     return gmail_create_draft(
         to=str(args.get("to") or "").strip(),
-        subject=str(args.get("subject") or ("" if purpose else "Draft from ULTRON")).strip(),
+        subject=str(args.get("subject") or ("" if purpose else "Draft from NIMO")).strip(),
         body=str(args.get("body") or ""),
         cc=str(args.get("cc") or ""),
         bcc=str(args.get("bcc") or ""),

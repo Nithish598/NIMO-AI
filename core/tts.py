@@ -1,6 +1,6 @@
 """
-Text-to-Speech engines for ULTRON.
-Maintained by Nithish (https://github.com/Nithish598/astra).
+Text-to-Speech engines for NIMO.
+Maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 EdgeTTS     – free Microsoft TTS (internet required, no API key)
 Kokoro      – fully offline neural TTS (~330 MB model)
@@ -99,15 +99,15 @@ def _play_np(samples, sample_rate: int, is_first: bool = True, is_last: bool = T
     sd.wait()
 
 
-# ── ULTRON Robotic Voice Warp DSP ────────────────────────────────────────────
+# ── NIMO Robotic Voice Warp DSP ────────────────────────────────────────────
 
-def apply_ultron_voice_warp(
+def apply_nimo_voice_warp(
     audio: np.ndarray,
     sr: int = 24000,
     intensity: float = 0.50,
 ) -> np.ndarray:
     """
-    Applies optional ULTRON robotic voice modulation:
+    Applies optional NIMO robotic voice modulation:
       1. Dual-stage metallic comb filters (8.5ms and 13.5ms delay with phase inversion)
          simulating the internal reflections of a vibranium vocal chassis.
       2. Sub-octave harmonic underlay: deepens fundamental frequencies (60Hz - 110Hz).
@@ -170,15 +170,15 @@ def _play_audio_bytes(
     )
     samples = np.array(decoded.samples, dtype=np.float32)
 
-    # Apply cinematic Ultron movie voice warp ONLY when enabled AND NOT a female voice!
+    # Apply cinematic NIMO movie voice warp ONLY when enabled AND NOT a female voice!
     try:
-        from memory.config_manager import get_ultron_voice_warp, get_voice_warp_intensity, get_voice
+        from memory.config_manager import get_nimo_voice_warp, get_voice_warp_intensity, get_voice
         use_warp = apply_warp if apply_warp is not None else (
-            get_ultron_voice_warp() and not _is_female_persona(get_voice())
+            get_nimo_voice_warp() and not _is_female_persona(get_voice())
         )
         if use_warp:
             intensity = float(warp_intensity) if warp_intensity is not None else float(get_voice_warp_intensity())
-            samples = apply_ultron_voice_warp(samples, decoded.sample_rate, intensity=intensity)
+            samples = apply_nimo_voice_warp(samples, decoded.sample_rate, intensity=intensity)
     except Exception:
         pass
 
@@ -286,8 +286,8 @@ def _clean_tts_text(text: str) -> str:
     text = re.sub(r"[\U00010000-\U0010ffff]", "", text)
     text = re.sub(r"[\u2600-\u27bf]", "", text)
     text = re.sub(r"[\ufe00-\ufe0f]", "", text)
-    # Strip assistant persona prefix if echoed by LLM (e.g. "Ultron: ...", "Assistant: ...")
-    text = re.sub(r"^(?:ultron|jarvis|assistant|system)\s*:\s*", "", text, flags=re.IGNORECASE)
+    # Strip assistant persona prefix if echoed by LLM (e.g. "NIMO: ...", "Assistant: ...")
+    text = re.sub(r"^(?:nimo|jarvis|assistant|system)\s*:\s*", "", text, flags=re.IGNORECASE)
     # Strip leading quotes, colons, dashes, ellipses, or punctuation that cause TTS stutter
     text = re.sub(r"^[\"\'“”‘’`:—\-\s\.\,\;]+", "", text)
     # Strip trailing quotes or formatting
@@ -381,7 +381,7 @@ class Pyttsx3TTSEngine:
         import tempfile
         import time as _t_mod
         from pathlib import Path
-        temp_wav = Path(tempfile.gettempdir()) / f"ultron_dsp_{os.getpid()}_{_t_mod.time_ns()}.wav"
+        temp_wav = Path(tempfile.gettempdir()) / f"nimo_dsp_{os.getpid()}_{_t_mod.time_ns()}.wav"
         rendered = False
         try:
             engine.save_to_file(clean, str(temp_wav))
@@ -400,12 +400,12 @@ class Pyttsx3TTSEngine:
                 )
                 samples = np.array(decoded.samples, dtype=np.float32)
 
-                # Apply ULTRON robotic voice warp
+                # Apply NIMO robotic voice warp
                 try:
-                    from memory.config_manager import get_ultron_voice_warp, get_voice_warp_intensity
-                    if get_ultron_voice_warp():
+                    from memory.config_manager import get_nimo_voice_warp, get_voice_warp_intensity
+                    if get_nimo_voice_warp():
                         intensity = get_voice_warp_intensity()
-                        samples = apply_ultron_voice_warp(samples, decoded.sample_rate, intensity=intensity)
+                        samples = apply_nimo_voice_warp(samples, decoded.sample_rate, intensity=intensity)
                 except Exception:
                     pass
 
@@ -1006,7 +1006,7 @@ class _RealtimePCMPlayer:
         self._dispatch_q: _queue.SimpleQueue = _queue.SimpleQueue()
         self._dispatch_thread = threading.Thread(
             target=self._dispatch_loop,
-            name="UltronLipSyncDispatch",
+            name="NimoLipSyncDispatch",
             daemon=True,
         )
         self._dispatch_thread.start()
@@ -1844,7 +1844,7 @@ class GeminiCustomTTSEngine:
         key = self.api_key
         if not key:
             raise GeminiTTSError(
-                "Gemini API key is not configured in ULTRON.",
+                "Gemini API key is not configured in NIMO.",
                 code="missing_api_key",
                 retryable=False,
             )

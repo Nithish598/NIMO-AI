@@ -1,11 +1,11 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/mcp_servers/ultron_desktop_mcp.py — Windows 11 Live Desktop MCP Server.
+core/mcp_servers/nimo_desktop_mcp.py — Windows 11 Live Desktop MCP Server.
 
 Provides a Freefall-aligned MCP JSON-RPC 2.0 server over stdio backed by
-ULTRON's UnifiedComputerUseEngine (OpenSky out-of-process UIA helper + Freefall
+NIMO's UnifiedComputerUseEngine (OpenSky out-of-process UIA helper + Freefall
 3-stage ChangeGate + OUR_TAG Win32 SendInput + 4-layer Windows SafetyGate).
 
 Unlike Freefall's standalone Windows MCP (which is hard-locked to dry-run without
@@ -13,7 +13,7 @@ its macOS/Swift bridge), this MCP server works live on Windows 11 with full
 safety gating and emergency-stop support.
 
 Launch directly as an MCP server:
-    python core/mcp_servers/ultron_desktop_mcp.py
+    python core/mcp_servers/nimo_desktop_mcp.py
 """
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(_ULTRON_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ULTRON_ROOT))
+_NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_NIMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_NIMO_ROOT))
 
 # Ensure Per-Monitor V2 DPI awareness so Win32 rects, UIA bounds, OCR, and physical cursor coordinates match 1:1!
 try:
@@ -43,7 +43,7 @@ from core.input_control_agent import get_input_control_agent
 from core.screen_intelligence_agent import get_screen_intelligence_agent
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "ultron-desktop-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "nimo-desktop-mcp", "version": "1.0.0"}
 
 
 def tool_desktop_observe(args: dict[str, Any]) -> dict[str, Any]:

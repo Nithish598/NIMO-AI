@@ -1,5 +1,5 @@
 """
-actions/macro_protocol.py — Vibranium Protocol Engine & Battle Modes for Ultron AI.
+actions/macro_protocol.py — Vibranium Protocol Engine & Battle Modes for NIMO AI.
 Chains complex workstation multi-step actions into single-phrase voice triggers:
   - Protocol Lockdown (stealth mode, minimize, mute, lock workstation, arm sentry)
   - Protocol Code / Focus (developer tools launch, audio tuning, workstation prep)
@@ -212,7 +212,7 @@ def list_all_protocols() -> str:
     """List all available built-in and user-defined protocols."""
     customs = _load_custom_protocols()
     lines = [
-        "⚡ ULTRON VIBRANIUM PROTOCOL REGISTRY",
+        "⚡ NIMO VIBRANIUM PROTOCOL REGISTRY",
         "─" * 45,
         "BUILT-IN PROTOCOLS:",
     ]
@@ -232,7 +232,7 @@ def list_all_protocols() -> str:
         lines.append("\n(No custom protocols registered yet. Create one with action='create'.)")
 
     lines.append("─" * 45)
-    lines.append("Say 'Ultron, activate protocol <name>' to execute.")
+    lines.append("Say 'NIMO, activate protocol <name>' to execute.")
     return "\n".join(lines)
 
 
@@ -281,7 +281,7 @@ def create_custom_protocol(name: str, description: str = "", apps: list[str] | N
         "response": response_msg or f"Protocol {clean.capitalize()} initialized, Boss.",
     }
     if _save_custom_protocols(customs):
-        return f"Protocol '{clean}' registered in persistent registry. You can now invoke it with 'Ultron, activate protocol {clean}'."
+        return f"Protocol '{clean}' registered in persistent registry. You can now invoke it with 'NIMO, activate protocol {clean}'."
     return "Failed to save protocol to disk."
 
 

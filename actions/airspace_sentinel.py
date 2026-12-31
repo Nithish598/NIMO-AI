@@ -1,5 +1,5 @@
 """
-actions/airspace_sentinel.py — Physical Airspace & Bluetooth Sentinel ("RF Recon Protocol") for Ultron AI.
+actions/airspace_sentinel.py — Physical Airspace & Bluetooth Sentinel ("RF Recon Protocol") for NIMO AI.
 
 Scans local physical RF airspace for Bluetooth Low Energy (BLE) beacons, smartphones, smartwatches,
 AirTags, and nearby Wi-Fi access points. Detects lingering unknown devices and audits airspace security.
@@ -18,7 +18,7 @@ import subprocess
 import time
 from typing import Any, Optional
 
-# Lazy-loaded inside BLE scan (saves ~340 ms at ULTRON startup)
+# Lazy-loaded inside BLE scan (saves ~340 ms at NIMO startup)
 def _load_bleak():
     try:
         import bleak
@@ -290,7 +290,7 @@ def whitelist_device(address: str, name: str = "") -> str:
     }
     registry["whitelist"] = whitelist
     _save_registry(registry)
-    return f"Device '{name or clean_addr}' [{clean_addr}] has been added to Ultron's Trusted Airspace Whitelist."
+    return f"Device '{name or clean_addr}' [{clean_addr}] has been added to NIMO's Trusted Airspace Whitelist."
 
 
 def airspace_sentinel(parameters: dict, player=None, **kwargs) -> str:
@@ -326,7 +326,7 @@ def airspace_sentinel(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "airspace_sentinel",
     "description": (
-        "Physical Airspace & Bluetooth Sentinel ('RF Recon Protocol') for Ultron. "
+        "Physical Airspace & Bluetooth Sentinel ('RF Recon Protocol') for NIMO. "
         "Scans physical local RF airspace for Bluetooth Low Energy devices, phones, watches, and beacons (scan_ble), "
         "inspects over-the-air Wi-Fi access point spectrums and BSSIDs (scan_wifi), "
         "and whitelists trusted personal hardware (whitelist). "

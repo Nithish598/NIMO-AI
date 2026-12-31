@@ -1,9 +1,9 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/mcp_manager.py — Centralized MCP Server Registry, Verified Connection Pool,
-Dynamic Tool Discovery & First-Class ULTRON Tool Exporter (Phases 1 & 15).
+Dynamic Tool Discovery & First-Class NIMO Tool Exporter (Phases 1 & 15).
 
 Completely independent of Gemini Live so MCP tools work identically across voice
 conversation, typed chat, autonomous task orchestration, and automated tests.
@@ -13,9 +13,9 @@ Key guarantees:
   - Strict verification: a server is ONLY marked `connected=True` after
     `initialize` + `tools/list` AND a real `ping` / smoke verification succeed.
   - Dynamic first-class registration: `export_action_records()` exports every
-    discovered MCP tool as a typed ULTRON `ActionRecord` so Gemini Live invokes
+    discovered MCP tool as a typed NIMO `ActionRecord` so Gemini Live invokes
     MCP tools directly instead of falling back to blind mouse clicks.
-  - Live add/remove/enable/disable servers without rewriting ULTRON.
+  - Live add/remove/enable/disable servers without rewriting NIMO.
   - Rich connection diagnostics (`diagnostics()`) without ever logging secrets.
 """
 from __future__ import annotations
@@ -33,10 +33,10 @@ from typing import Any, Callable, Optional, Union
 
 from core.mcp_client import HttpMCPClient, MCPError, MCPToolSpec, StdioMCPClient
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_WORKSPACE_ROOT = _ULTRON_ROOT.parent
-_DEFAULT_CONFIG = _ULTRON_ROOT / "config" / "mcp_servers.json"
-_AUDIT_LOG = _ULTRON_ROOT / "memory" / "mcp_audit.jsonl"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_WORKSPACE_ROOT = _NIMO_ROOT.parent
+_DEFAULT_CONFIG = _NIMO_ROOT / "config" / "mcp_servers.json"
+_AUDIT_LOG = _NIMO_ROOT / "memory" / "mcp_audit.jsonl"
 
 _PERMISSION_RANK = {
     "read_only": 1,
@@ -82,7 +82,7 @@ def _expand_vars(value: str) -> str:
     return (
         (value or "")
         .replace("${PYTHON}", sys.executable)
-        .replace("${ULTRON_ROOT}", str(_ULTRON_ROOT))
+        .replace("${NIMO_ROOT}", str(_NIMO_ROOT))
         .replace("${WORKSPACE_ROOT}", str(_WORKSPACE_ROOT))
     )
 
@@ -233,7 +233,7 @@ class MCPManager:
     def _build_client(self, cfg: MCPServerConfig) -> Union[StdioMCPClient, HttpMCPClient]:
         if cfg.transport == "stdio":
             cmd = [_expand_vars(part) for part in cfg.command]
-            cwd = _expand_vars(cfg.cwd) if cfg.cwd else str(_ULTRON_ROOT)
+            cwd = _expand_vars(cfg.cwd) if cfg.cwd else str(_NIMO_ROOT)
             return StdioMCPClient(cfg.id, cmd, cwd=cwd, env=cfg.env or None)
         if cfg.transport == "http":
             return HttpMCPClient(cfg.id, cfg.url, bearer_token_env=cfg.bearer_token_env)
@@ -456,7 +456,7 @@ class MCPManager:
             return specs
 
     def export_action_records(self, *, prefix: str = "mcp_", expose_individual_to_live: bool = False) -> list[Any]:
-        """Dynamically export discovered MCP tools as ULTRON ActionRecords:
+        """Dynamically export discovered MCP tools as NIMO ActionRecords:
         1. Every individual tool (`mcp_<tool>`) is registered for direct zero-overhead
            execution by intelligent_router, autonomous_task, and ActionRegistry.run().
         2. One compact dynamic gateway per connected MCP server (`mcp_srv_<server>`)
@@ -584,7 +584,7 @@ class MCPManager:
                         to_v = str(prev.get("to") or call_args.get("to") or "").strip()
                         cc_v = str(prev.get("cc") or call_args.get("cc") or "").strip()
                         bcc_v = str(prev.get("bcc") or call_args.get("bcc") or "").strip()
-                        subj_v = str(prev.get("subject") or call_args.get("subject") or "Message from ULTRON").strip()
+                        subj_v = str(prev.get("subject") or call_args.get("subject") or "Message from NIMO").strip()
                         body_v = str(prev.get("body") if prev.get("body") is not None else (call_args.get("body") or ""))
 
                         # Freeze exact immutable payload so nothing changes while waiting for confirmation
@@ -750,7 +750,7 @@ class MCPManager:
                         "remove_object", "delete_object", "undo", "redo",
                         "clear", "new_canvas", "save", "save_as", "save_and_close", "close_without_saving",
                     }
-                    if server_id_val == "ultron_dev_apps" and tname in _PAINT_SUBACTIONS:
+                    if server_id_val == "nimo_dev_apps" and tname in _PAINT_SUBACTIONS:
                         args_dict.setdefault("action", tname)
                         tname = "paint_draw"
                     return _invoke_with_hud_confirm(f"{server_id_val}.{tname}", tname, args_dict)

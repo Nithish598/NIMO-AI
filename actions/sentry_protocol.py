@@ -1,11 +1,11 @@
 """
-actions/sentry_protocol.py — Workstation Sentry & Intrusion Defense Protocol for Ultron AI.
+actions/sentry_protocol.py — Workstation Sentry & Intrusion Defense Protocol for NIMO AI.
 
 Provides autonomous workstation surveillance when the user is away:
   - Webcam motion & human face detection via OpenCV Haar Cascade
   - Workstation perimeter defense (mouse movement / keyboard touch detection)
-  - Captures timestamped intruder snapshots to ~/Pictures/Ultron_Sentry/
-  - Speaks an imposing Ultron intruder warning via TTS
+  - Captures timestamped intruder snapshots to ~/Pictures/NIMO_Sentry/
+  - Speaks an imposing NIMO intruder warning via TTS
   - Dispatches immediate Telegram alerts with intruder photo attached
   - Arming countdown, cooldown pacing, and graceful disarm
 """
@@ -42,7 +42,7 @@ except ImportError:
 # ── Configuration & State ───────────────────────────────────────────────────
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
-_SENTRY_DIR = Path.home() / "Pictures" / "Ultron_Sentry"
+_SENTRY_DIR = Path.home() / "Pictures" / "Nimo_Sentry"
 
 _sentry_thread: threading.Thread | None = None
 _sentry_active = False
@@ -117,7 +117,7 @@ def _broadcast_dashboard_breach(reason: str, photo_name: str) -> None:
 
 
 def _speak_alert(player=None) -> None:
-    """Speak the imposing Ultron intruder warning in the active response language."""
+    """Speak the imposing NIMO intruder warning in the active response language."""
     try:
         from core.language_manager import get_system_msg
         warning = get_system_msg("sentry_warning")
@@ -237,7 +237,7 @@ def _sentry_worker(player=None):
             # Save snapshot
             if intruder_frame is not None and _CV2:
                 # Add HUD watermark
-                header_text = f"ULTRON SENTRY BREACH | {timestamp_str} | {breach_reason}"
+                header_text = f"NIMO SENTRY BREACH | {timestamp_str} | {breach_reason}"
                 cv2.putText(intruder_frame, header_text, (20, 35),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
                 cv2.imwrite(str(photo_path), intruder_frame)
@@ -258,7 +258,7 @@ def _sentry_worker(player=None):
             # Telegram Alert
             if photo_path.exists():
                 caption = (
-                    f"ULTRON SENTRY PROTOCOL ALERT\n"
+                    f"NIMO SENTRY PROTOCOL ALERT\n"
                     f"Workstation perimeter breach detected!\n"
                     f"Reason: {breach_reason}\n"
                     f"Action: Workstation locked via Windows API\n"
@@ -388,7 +388,7 @@ TOOL = {
     "description": (
         "Workstation Autonomous Sentry & Perimeter Defense Protocol. Autonomously monitors webcam and physical inputs "
         "for human presence/intruders when the user is away, locks down the Windows operating system (user32.LockWorkStation), "
-        "captures timestamped intruder snapshots to Pictures/Ultron_Sentry/, delivers a chilling Ultron vocal warning, "
+        "captures timestamped intruder snapshots to Pictures/NIMO_Sentry/, delivers a chilling NIMO vocal warning, "
         "and dispatches instant Telegram & Mobile Dashboard breach alerts. "
         "Actions: activate (arm surveillance), deactivate (disarm), lockdown (immediate workstation lock + arm sentry), status, gallery."
     ),

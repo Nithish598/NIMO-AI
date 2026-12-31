@@ -1,7 +1,7 @@
 """
 core/screen_intelligence_agent.py — PRIORITY 1: Advanced Screen Intelligence Agent.
 
-Dedicated, reusable visual & accessibility perception engine for ULTRON on Windows 11.
+Dedicated, reusable visual & accessibility perception engine for NIMO on Windows 11.
 Forms the perception layer of the foundational 3-agent architecture:
     ScreenIntelligenceAgent  <->  MouseKeyboardControlAgent  <->  ActionVerificationEngine
 
@@ -595,7 +595,7 @@ def enumerate_visible_windows(limit: int = 50) -> list[WindowIdentity]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class ScreenIntelligenceAgent:
-    """PRIORITY 1 + PHASE 2: Continuous Event-Driven Screen Intelligence Engine for ULTRON."""
+    """PRIORITY 1 + PHASE 2: Continuous Event-Driven Screen Intelligence Engine for NIMO."""
 
     def __init__(self, *, default_max_age_s: float = 5.0, uia_timeout_s: float = 4.0) -> None:
         _ensure_dpi_aware()
@@ -705,7 +705,7 @@ class ScreenIntelligenceAgent:
             with self._lock:
                 self._observer_running = False
 
-        th = threading.Thread(target=_watch_loop, name="ultron-screen-observer", daemon=True)
+        th = threading.Thread(target=_watch_loop, name="nimo-screen-observer", daemon=True)
         with self._lock:
             self._observer_thread = th
         th.start()

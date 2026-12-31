@@ -265,7 +265,7 @@ def open_app(
                 res_str = open_application(app_name, focus_if_running=(not new_win), new_window=new_win)
                 if any(k in str(res_str).lower() for k in ("could not find", "not found", "failed")):
                     try:
-                        from core.mcp_servers.ultron_windows_mcp import tool_win_open_app
+                        from core.mcp_servers.nimo_windows_mcp import tool_win_open_app
                         cat_res = tool_win_open_app({"app": app_name, "wait_ready": True})
                         if cat_res.get("ok"):
                             return f"Opened {cat_res.get('app', app_name)} ({cat_res.get('effective_mode', 'ready')})."

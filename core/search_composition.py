@@ -164,7 +164,7 @@ class SearchCompositionManager:
                 self._state.transitions = self._state.transitions[-20:]
 
     def is_search_ready(self) -> bool:
-        """True when ULTRON is actively waiting in SEARCH_READY for user dictation."""
+        """True when NIMO is actively waiting in SEARCH_READY for user dictation."""
         with self._lock:
             if not self._state.active or self._state.is_expired():
                 self._state = SearchCompositionState()

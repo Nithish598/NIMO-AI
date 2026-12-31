@@ -1,5 +1,5 @@
 """
-core/kawaii_avatar.py — Drop-In 3D Kawaii Companion Avatar for ULTRON's HudCanvas.
+core/kawaii_avatar.py — Drop-In 3D Kawaii Companion Avatar for NIMO's HudCanvas.
 
 Combines:
   - core/kawaii_gl_renderer.py (real-time GPU OpenGL 3.3 Core rendering of the
@@ -241,7 +241,7 @@ class KawaiiAvatar:
         accent: QColor,
         bg: Optional[QColor] = None,
     ) -> None:
-        """Fallback legacy signature matching UltronAvatar.paint()."""
+        """Fallback legacy signature matching NimoAvatar.paint()."""
         rect = QRectF(cx - r * 1.45, cy - r * 1.05, r * 2.9, r * 2.1)
         self.paint_stage(p, rect)
 

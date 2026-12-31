@@ -1,7 +1,7 @@
 """
-actions/cerebro_memory.py — Project Cerebro: Infinite Neural Memory Vector Graph for Ultron AI.
+actions/cerebro_memory.py — Project Cerebro: Infinite Neural Memory Vector Graph for NIMO AI.
 
-Exposes Ultron's multi-hop semantic vector knowledge graph. Performs RAG cosine recall,
+Exposes NIMO's multi-hop semantic vector knowledge graph. Performs RAG cosine recall,
 associates connected knowledge nodes, indexes flight details/personal projects/code snippets,
 and visualizes semantic subgraphs.
 Auto-discovered by core/action_loader.py.
@@ -73,7 +73,7 @@ def store_entity_node(
     """Stores an entity node and optionally links it to another node."""
     clean_ent = (entity or "").strip().lower()
     if not clean_ent:
-        return "Entity identifier is required (e.g. 'flight:del_bom', 'project:ultron')."
+        return "Entity identifier is required (e.g. 'flight:del_bom', 'project:nimo')."
 
     node_id = upsert_node(
         entity=clean_ent,
@@ -195,7 +195,7 @@ def cerebro_memory(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "cerebro_memory",
     "description": (
-        "Project Cerebro: Infinite Neural Memory Vector Graph & Local RAG Engine for Ultron. "
+        "Project Cerebro: Infinite Neural Memory Vector Graph & Local RAG Engine for NIMO. "
         "Performs semantic vector recall across past context, flight bookings, user preferences, and code concepts (query), "
         "stores structured entities with custom properties (remember), "
         "connects two entities with weighted directed semantic relations (link), "
@@ -216,7 +216,7 @@ TOOL = {
             },
             "entity": {
                 "type": "STRING",
-                "description": "Entity identifier (e.g. 'flight:del_bom', 'user:nithish', 'project:ultron')"
+                "description": "Entity identifier (e.g. 'flight:del_bom', 'user:nithish', 'project:nimo')"
             },
             "node_type": {
                 "type": "STRING",

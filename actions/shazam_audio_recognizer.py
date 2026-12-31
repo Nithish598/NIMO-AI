@@ -1,5 +1,5 @@
 """
-actions/shazam_audio_recognizer.py — Dynamically Synthesized Autonomous Tool for Ultron AI.
+actions/shazam_audio_recognizer.py — Dynamically Synthesized Autonomous Tool for NIMO AI.
 Synthesized via Project Prometheus on 2026-12-18 17:48:33 UTC.
 """
 from __future__ import annotations
@@ -21,11 +21,11 @@ def shazam_audio_recognizer(parameters: dict, player=None, **kwargs) -> str:
         except Exception:
             pass
 
-    # Execution logic synthesized by Ultron
+    # Execution logic synthesized by NIMO
     result_lines = [
         f"[SHAZAM_AUDIO_RECOGNIZER] Directive successfully processed.",
         f"Parameter input: '{query}'",
-        "Status: Execution verified inside Ultron neural runtime."
+        "Status: Execution verified inside NIMO neural runtime."
     ]
     return "\n".join(result_lines)
 

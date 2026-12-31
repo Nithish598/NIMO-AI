@@ -85,7 +85,7 @@ def run_mode_soak(mode: str, seconds: int, sample_interval: float = 2.0) -> dict
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ULTRON Independent Camera Modes Soak & Leak Benchmark")
+    parser = argparse.ArgumentParser(description="NIMO Independent Camera Modes Soak & Leak Benchmark")
     parser.add_argument("--seconds", type=int, default=600, help="Soak duration per mode in seconds (default: 600 = 10 min)")
     parser.add_argument("--modes", nargs="+", default=["hand", "face", "eye"], choices=["hand", "face", "eye"])
     args = parser.parse_args()

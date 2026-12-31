@@ -242,7 +242,7 @@ class WindowManagerAgent:
         *,
         only_hwnds: Optional[list[int]] = None,
         exclude_hwnds: Optional[set[int]] = None,
-        exclude_titles: tuple[str, ...] = ("ultron",),
+        exclude_titles: tuple[str, ...] = ("nimo",),
     ) -> dict[str, Any]:
         """Minimize all eligible non-minimized user windows WITHOUT terminating any processes.
         Saves minimized HWNDs so `restore_all()` can restore them cleanly."""

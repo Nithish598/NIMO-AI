@@ -1,5 +1,5 @@
 """
-actions/purge_protocol.py — Deep Disk & Cache Purge Protocol for Ultron AI.
+actions/purge_protocol.py — Deep Disk & Cache Purge Protocol for NIMO AI.
 Safely scans and purges temporary files, application caches, crash dumps,
 developer build artifacts (pip, pytest, pycache), and empties the Recycle Bin.
 Auto-discovered by core/action_loader.py.
@@ -205,7 +205,7 @@ def scan_purge_targets() -> str:
 
     lines.append("─" * 45)
     lines.append(f"Total Reclaimable: {total_bytes / (1024*1024):.2f} MB ({total_bytes / (1024**3):.2f} GB in {total_files:,} items)")
-    lines.append("Say 'Ultron, purge all' or call purge_protocol with action='purge' to execute.")
+    lines.append("Say 'NIMO, purge all' or call purge_protocol with action='purge' to execute.")
     return "\n".join(lines)
 
 

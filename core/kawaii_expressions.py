@@ -1,9 +1,9 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/kawaii_expressions.py — Complete Anime Emotion, Facial Expression, Cheek-Hugging 3D Tear
-Physics, Emotion Progression Engine, and Full-Body Procedural Animation System for ULTRON.
+Physics, Emotion Progression Engine, and Full-Body Procedural Animation System for NIMO.
 
 Architecture (extending the existing 36-shape-key Blender rig — zero duplicate engines):
   - EmotionManager              : Context-aware Tamil/Tanglish/English emotion classification,
@@ -1008,7 +1008,7 @@ _SPEED_SLOW_RE = re.compile(r"(?:\b(?:slow|slowly|gently|gentle|softly|medhuva)\
 
 # Compound override ("Stop crying and smile", "Stop floating and bounce 3 times", "அழுவதை நிறுத்திவிட்டு சிரி")
 _COMPOUND_STOP_RE = re.compile(
-    r"^(?:ultron[\s,!]*)?(?:please\s+)?(?:"
+    r"^(?:nimo[\s,!]*)?(?:please\s+)?(?:"
     r"stop(?:\s+(?:crying|being\s+\w+|floating|bouncing|dancing|sleeping|squeezing|stretching|pouting|it|that|this|now))?\s*(?:and|then|,)\s*(.+)$|"
     r"(?:அழுவதை|தூங்குவதை|மிதப்பதை|ஆடுவதை)?\s*(?:நிறுத்திவிட்டு|நிறுத்திட்டு)\s*(.+)$)",
     re.I,
@@ -1029,14 +1029,14 @@ def _extract_repetitions_and_speed(s: str) -> tuple[int, float]:
     return reps, speed
 
 
-# Strip optional conversational wrappers so "Hey Ultron, get angry please!" or "Can you pout now?" matches cleanly!
+# Strip optional conversational wrappers so "Hey NIMO, get angry please!" or "Can you pout now?" matches cleanly!
 _CMD_PREFIX_RE = re.compile(
-    r"^(?:(?:hey|hi|hello|ok|okay|yo|ultron|jarvis|please|plz|can\s+you|could\s+you|will\s+you|"
-    r"now|right\s+now|just|let'?s|ippo|konjam|டேய்|ஹே|அல்ட்ரான்|ப்ளீஸ்)[\s,!?]+)+",
+    r"^(?:(?:hey|hi|hello|ok|okay|yo|nimo|jarvis|please|plz|can\s+you|could\s+you|will\s+you|"
+    r"now|right\s+now|just|let'?s|ippo|konjam|டேய்|ஹே|நிமோ|ப்ளீஸ்)[\s,!?]+)+",
     re.I,
 )
 _CMD_SUFFIX_RE = re.compile(
-    r"(?:[\s,!?]+(?:please|plz|now|right\s+now|for\s+me|boss|ultron|jarvis|a\s+bit|da|pa|டா|பா|ப்ளீஸ்|இப்போ))+[\s!?.]*$",
+    r"(?:[\s,!?]+(?:please|plz|now|right\s+now|for\s+me|boss|nimo|jarvis|a\s+bit|da|pa|டா|பா|ப்ளீஸ்|இப்போ))+[\s!?.]*$",
     re.I,
 )
 
@@ -1250,7 +1250,7 @@ def parse_character_animation_command_full(text: str) -> Optional[dict[str, Any]
                 return sub
 
     reps, speed = _extract_repetitions_and_speed(s)
-    # Strip polite/conversational wrappers ("Hey Ultron, get angry please!" -> "get angry")
+    # Strip polite/conversational wrappers ("Hey NIMO, get angry please!" -> "get angry")
     s_core = _CMD_SUFFIX_RE.sub("", _CMD_PREFIX_RE.sub("", s)).strip(" .!?,")
 
     for pat, action, emo, dur in _DIRECT_ANIM_PATTERNS:
@@ -1326,11 +1326,11 @@ _RECOVERY_RE = re.compile(
     re.I,
 )
 
-# Playful teasing / name-calling directed at ULTRON (1st -> cute playfully_annoyed puffed cheeks,
+# Playful teasing / name-calling directed at NIMO (1st -> cute playfully_annoyed puffed cheeks,
 # 2nd -> sad Stage A rim crystal tears, 3rd -> crying Stage B crystal tears, 4th+ -> deep_crying!)
 _TEASE_MOCK_RE = re.compile(
     r"(?:\b(?:you(?:'re| are)\s+(?:such\s+)?(?:a\s+)?(?:fool|silly|dummy|idiot|stupid|dumb|clown|noob|weirdo|annoying|funny\s+looking|crazy|nut)|"
-    r"what\s+a\s+fool|such\s+a\s+fool|you\s+fool|little\s+fool|silly\s+(?:ultron|robot|cube|ai)|"
+    r"what\s+a\s+fool|such\s+a\s+fool|you\s+fool|little\s+fool|silly\s+(?:nimo|robot|cube|ai)|"
     r"you\s+know\s+nothing|don'?t\s+act\s+smart|waste\s+fellow|comedy\s+piece|"
     r"muttaal|loosu|paithiyam|makku)\b|"
     r"முட்டாள்|லூசு|பைத்தியம்|மக்கு|காமெடி\s*பீஸ்|வேஸ்ட்\s*ஃபெலோ)",
@@ -1672,7 +1672,7 @@ class EmotionManager:
                 return self._last_user_result
 
             # 1. Apology / reassurance ("I'm sorry, don't cry!", "cheer up") -> natural mood recovery!
-            #    Checked BEFORE negated-keyword guard so "don't cry" comforts ULTRON instead of being ignored.
+            #    Checked BEFORE negated-keyword guard so "don't cry" comforts NIMO instead of being ignored.
             if _RECOVERY_RE.search(s):
                 was_upset = self.negative_streak > 0 or self.last_emotion in ("disappointed", "sad", "crying", "deep_crying", "angry", "playfully_annoyed", "pouting")
                 self.negative_streak = 0
@@ -1727,7 +1727,7 @@ class EmotionManager:
                 self._remember_user(norm, ts, res)
                 return res
 
-            # 4b. Gift / special surprise for ULTRON -> very excited starry galaxy eyes + big smile + bounce!
+            # 4b. Gift / special surprise for NIMO -> very excited starry galaxy eyes + big smile + bounce!
             if _GIFT_SURPRISE_RE.search(s):
                 self.negative_streak = 0
                 self.excitement_streak = min(5, self.excitement_streak + 2)

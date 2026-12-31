@@ -1,5 +1,5 @@
 """
-Exact Voice-to-WhatsApp Verbatim Message & Recipient Extractor for ULTRON.
+Exact Voice-to-WhatsApp Verbatim Message & Recipient Extractor for NIMO.
 
 Guarantees:
 1. Separates command framing (prefix/recipient/suffix) from the exact message payload.
@@ -10,7 +10,7 @@ Guarantees:
 4. Resolves multi-candidate STT results (Tamil / Tanglish / English / Hindi / Telugu)
    without transliterating spoken English greetings/phrases into Tamil phonetics or
    converting requested Tamil script into English.
-5. Flags uncertain/empty extractions so ULTRON asks the user to repeat or confirm
+5. Flags uncertain/empty extractions so NIMO asks the user to repeat or confirm
    instead of inventing or guessing words.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ _INVALID_RECIPIENT_WORDS = {
     "hi", "hai", "hello", "hey", "ok", "okay", "sari", "seri", "please", "pls",
     "pani", "panni", "pannu", "pannunga", "panna", "podu", "anupu", "anuppu",
     "sollu", "sollunga", "vanakkam", "vandhu", "in", "on", "to", "for", "my", "me",
-    "the", "a", "an", "and", "then", "now", "here", "there", "please", "ultron", "jarvis",
+    "the", "a", "an", "and", "then", "now", "here", "there", "please", "nimo", "jarvis",
     "சரி", "ஓகே", "இப்ப", "இப்போ", "வாட்சப்", "வாட்ஸ்அப்", "ஓபன்", "பண்ணு", "பண்ணி",
     "மெசேஜ்", "அனுப்பு", "போடு", "வந்து", "ஹாய்", "ஹலோ", "என்ன",
 }
@@ -298,10 +298,10 @@ _MSG_INTENT_SIGNAL_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Wake & conversational filler prefixes (e.g. "சரி,", "ஓகே.", "ULTRON,")
+# Wake & conversational filler prefixes (e.g. "சரி,", "ஓகே.", "NIMO,")
 _WAKE_PREFIX_RE = re.compile(
     r"^(?:\s*(?:(?:hey|hi|ok|okay|sari|seri|சரி|ஓகே|இப்ப|இப்போ|please|pls)\s*[,:\-!\.]*\s+)?)+"
-    r"(?:(?:ultron|jarvis|அல்ட்ரான்|अल्ट्रॉन|అల్ట్రాన్)\s*[,:\-!\.\s]+)?",
+    r"(?:(?:nimo|jarvis|நிமோ|अल्ट्रॉन|అల్ట్రాన్)\s*[,:\-!\.\s]+)?",
     re.IGNORECASE,
 )
 

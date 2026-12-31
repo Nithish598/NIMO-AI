@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/agent_browser_client.py — Official Vercel Agent Browser CLI Wrapper,
 Hybrid CDP / System-Chrome Session Manager, Shared Lock, Redacted Telemetry,
-and 8 GB RAM-Aware Idle Lifecycle Manager for ULTRON.
+and 8 GB RAM-Aware Idle Lifecycle Manager for NIMO.
 
 Architecture guarantees:
   - Executes official `agent-browser` CLI directly (0 LLM tokens per browser step).
@@ -14,13 +14,13 @@ Architecture guarantees:
       1. If live Chrome CDP is active (`core.chrome_cdp_bridge`), attaches via
          `--cdp <port>` + `--pin-tab` without disturbing personal tabs.
       2. Otherwise launches system Google Chrome (`--executable-path`) with a
-         dedicated persistent ULTRON profile (`--headed` for interactive tasks,
+         dedicated persistent NIMO profile (`--headed` for interactive tasks,
          headless for background read-only web research) — avoiding redundant
          ~200 MB Chromium downloads and never locking personal Chrome profiles.
   - Single shared `BROWSER_INTERACTION_LOCK` prevents Agent Browser and the
     existing Chrome Visual Fallback from ever fighting over browser control.
   - Smart 5-minute idle cleanup + low-RAM (<700 MB free) idle guard; NEVER
-    auto-closes while waiting for user input/authorization or after ULTRON STOP.
+    auto-closes while waiting for user input/authorization or after NIMO STOP.
   - Automatic secret/OTP/CVV/card redaction across all structured JSONL logs.
 """
 from __future__ import annotations
@@ -44,9 +44,9 @@ try:
 except Exception:
     psutil = None  # type: ignore
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_AUDIT_LOG = _ULTRON_ROOT / "memory" / "browser_agent_audit.jsonl"
-_SCREENSHOT_DIR = _ULTRON_ROOT / "memory" / "browser_screenshots"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_AUDIT_LOG = _NIMO_ROOT / "memory" / "browser_agent_audit.jsonl"
+_SCREENSHOT_DIR = _NIMO_ROOT / "memory" / "browser_screenshots"
 MAX_SCREENSHOTS = 12
 
 # Commands that can mutate page/tab state (used for zero-stale observation caching)
@@ -118,7 +118,7 @@ def log_browser_event(event: str, **fields: Any) -> None:
 
 def find_agent_browser_binary() -> Optional[str]:
     """Locate the native Vercel `agent-browser` binary on Windows/macOS/Linux."""
-    env_bin = os.environ.get("ULTRON_AGENT_BROWSER_BIN", "").strip()
+    env_bin = os.environ.get("NIMO_AGENT_BROWSER_BIN", "").strip()
     if env_bin and Path(env_bin).is_file():
         return env_bin
 
@@ -141,7 +141,7 @@ def find_agent_browser_binary() -> Optional[str]:
 
 
 def find_system_chrome_executable() -> Optional[str]:
-    """Reuse ULTRON's existing system Chrome discovery without downloading a second Chromium."""
+    """Reuse NIMO's existing system Chrome discovery without downloading a second Chromium."""
     try:
         from core.chrome_browser_agent import find_chrome_executable
         exe = find_chrome_executable()
@@ -204,8 +204,8 @@ class SessionRuntime:
 class AgentBrowserClient:
     """Thread-safe controller for Vercel Agent Browser CLI sessions on Windows 11."""
 
-    SESSION_INTERACTIVE = "ultron_interactive"
-    SESSION_RESEARCH = "ultron_research"
+    SESSION_INTERACTIVE = "nimo_interactive"
+    SESSION_RESEARCH = "nimo_research"
 
     def __init__(
         self,
@@ -226,12 +226,12 @@ class AgentBrowserClient:
             self.SESSION_INTERACTIVE: SessionRuntime(
                 name=self.SESSION_INTERACTIVE,
                 headed=True,
-                profile_dir=Path.home() / ".ultron_agent_browser_profile",
+                profile_dir=Path.home() / ".nimo_agent_browser_profile",
             ),
             self.SESSION_RESEARCH: SessionRuntime(
                 name=self.SESSION_RESEARCH,
                 headed=False,
-                profile_dir=Path.home() / ".ultron_agent_browser_research",
+                profile_dir=Path.home() / ".nimo_agent_browser_research",
             ),
         }
 
@@ -346,7 +346,7 @@ class AgentBrowserClient:
             self._sessions[session] = SessionRuntime(
                 name=session,
                 headed=is_h,
-                profile_dir=Path.home() / f".ultron_ab_{safe_dir}",
+                profile_dir=Path.home() / f".nimo_ab_{safe_dir}",
             )
         rt = self._sessions[session]
         if headed is not None:
@@ -364,7 +364,7 @@ class AgentBrowserClient:
                 except Exception:
                     pass
 
-        th = threading.Thread(target=_loop, daemon=True, name="ultron-ab-idle-watchdog")
+        th = threading.Thread(target=_loop, daemon=True, name="nimo-ab-idle-watchdog")
         self._watchdog_thread = th
         th.start()
 
@@ -509,7 +509,7 @@ class AgentBrowserClient:
             gc.collect()
 
     def terminate_active_command(self) -> bool:
-        """Immediately terminate any in-flight CLI subprocess (used by ULTRON STOP)."""
+        """Immediately terminate any in-flight CLI subprocess (used by NIMO STOP)."""
         with self._proc_lock:
             proc = self._active_proc
             if proc is not None and proc.poll() is None:
@@ -525,7 +525,7 @@ class AgentBrowserClient:
         return False
 
     def shutdown_all(self) -> None:
-        """Gracefully close all Agent Browser sessions and prune stale artifacts on ULTRON exit."""
+        """Gracefully close all Agent Browser sessions and prune stale artifacts on NIMO exit."""
         self._stop_watchdog.set()
         self.terminate_active_command()
         self.close_all_sessions()

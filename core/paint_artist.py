@@ -1,6 +1,6 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/paint_artist.py — Microsoft Paint Professional Multi-Stage Drawing, Color & Tool Agent (Phase 7).
 
@@ -1484,14 +1484,14 @@ def open_paint_and_draw(
         }
 
 
-def _default_ultron_drawing_save_path(subject: str = "") -> Path:
-    """Default save target per user spec: Pictures/Ultron Drawings/<subject>_<timestamp>.png."""
+def _default_nimo_drawing_save_path(subject: str = "") -> Path:
+    """Default save target per user spec: Pictures/NIMO Drawings/<subject>_<timestamp>.png."""
     try:
         from core.app_registry import get_known_folder
         pics = get_known_folder("pictures")
     except Exception:
         pics = Path.home() / "Pictures"
-    out_dir = pics / "Ultron Drawings"
+    out_dir = pics / "NIMO Drawings"
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9_]+", "_", (subject or _LAST_DRAWN_SUBJECT or "drawing").lower()).strip("_") or "drawing"
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -1595,7 +1595,7 @@ def _save_paint_native(rep, canvas_rect: tuple[int, int, int, int], save_path: s
     marks the file as saved, then verify the file exists & opens cleanly via Pillow!"""
     t0 = time.perf_counter()
     eng = get_computer_use_engine()
-    sp = Path(save_path).expanduser().resolve() if save_path else _default_ultron_drawing_save_path()
+    sp = Path(save_path).expanduser().resolve() if save_path else _default_nimo_drawing_save_path()
     if sp.suffix.lower() not in (".png", ".jpg", ".jpeg", ".bmp"):
         sp = sp.with_suffix(".png")
     sp.parent.mkdir(parents=True, exist_ok=True)
@@ -1709,7 +1709,7 @@ def _save_paint_native(rep, canvas_rect: tuple[int, int, int, int], save_path: s
     resolved_path = sp
     if in_place_saved and not resolved_path.is_file():
         title_stem = re.sub(r"\s*[-–—]\s*Paint\s*$", "", after_title, flags=re.I).lstrip("* ").strip()
-        cand_dir = _default_ultron_drawing_save_path().parent
+        cand_dir = _default_nimo_drawing_save_path().parent
         for cand_p in (cand_dir / title_stem, cand_dir / f"{title_stem}.png"):
             if cand_p.is_file() and cand_p.stat().st_size > 150:
                 resolved_path = cand_p

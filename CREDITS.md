@@ -1,13 +1,13 @@
 # Credits & Attribution
 
-ULTRON is an evolving AI desktop assistant engineered and expanded by **Nithish**, built atop an existing open-source foundation and integrated with open-source libraries and reference utilities. This document clearly distinguishes original contributions by Nithish from upstream and third-party work.
+NIMO is an evolving AI desktop assistant engineered and expanded by **Nithish**, built atop an existing open-source foundation and integrated with open-source libraries and reference utilities. This document clearly distinguishes original contributions by Nithish from upstream and third-party work.
 
 ---
 
 ## Primary Developer & Maintainer
 
 **Nithish** — Third-Year B.Sc. Computer Science Student | Aspiring AI Engineer  
-GitHub: [https://github.com/Nithish598/astra](https://github.com/Nithish598/astra)
+GitHub: [https://github.com/Nithish598/NIMO-AI](https://github.com/Nithish598/NIMO-AI)
 
 ### Original Modules & Engineering Contributions by Nithish (`337` New Files & `374` Enhanced Files)
 
@@ -18,7 +18,7 @@ GitHub: [https://github.com/Nithish598/astra](https://github.com/Nithish598/astr
   - `core/browser_form_engine.py` — Universal website-independent Google Forms & multi-section form engine (all field types, grids, linear scales, required-field validation, spelling edit, clear & rebuild, pre-submit review).
   - `core/browser_workflows.py` & `actions/autonomous_browser.py` — Specialized workflows for E-Commerce (Flipkart, Amazon, Shopsy, Meesho), Food & Grocery (Zomato, Swiggy, Blinkit, Zepto), Train/Flight/Movie seat-map inspection, and Multi-Website Deep Research, with bilingual Tamil/Tanglish/English query parsing and zero-reload search reuse.
 - **Built-In Model Context Protocol (MCP) Architecture:**
-  - `core/mcp_manager.py`, `core/mcp_client.py`, `config/mcp_servers.json`, and all 5 built-in servers in `core/mcp_servers/` (`ultron_workspace_mcp.py`, `ultron_desktop_mcp.py`, `ultron_windows_mcp.py`, `ultron_apps_mcp.py`, `ultron_comms_mcp.py` — 64 MCP tools).
+  - `core/mcp_manager.py`, `core/mcp_client.py`, `config/mcp_servers.json`, and all 5 built-in servers in `core/mcp_servers/` (`nimo_workspace_mcp.py`, `nimo_desktop_mcp.py`, `nimo_windows_mcp.py`, `nimo_apps_mcp.py`, `nimo_comms_mcp.py` — 64 MCP tools).
 - **Multimodal Vision, Hand/Face/Eye Tracking & 3D Kawaii Character Integration:**
   - `core/camera_tracking_manager.py`, `core/hand_tracking_mode.py`, `core/face_tracking_mode.py`, `core/eye_tracking_mode.py`, `core/precision_cursor_filter.py` (One Euro filter, ergonomic ROI calibration, 0.5 s dwell ring, bilateral blink detector).
   - `core/kawaii_gl_renderer.py`, `core/kawaii_expressions.py`, `core/blend_loader.py`, `core/kawaii_avatar.py`, `core/minimal_ui_widgets.py`, `actions/kawaii_expression.py` (3D OpenGL Kawaii character renderer, shape-key expressions, 3D tear physics, lip-sync, and glassmorphism UI).
@@ -37,7 +37,7 @@ GitHub: [https://github.com/Nithish598/astra](https://github.com/Nithish598/astr
 
 ## Open-Source Upstream & Integrated Projects
 
-| Project | Author / Organization | License | Role in ULTRON |
+| Project | Author / Organization | License | Role in NIMO |
 | :--- | :--- | :--- | :--- |
 | **[AbuZar-Ansarii/Ultron](https://github.com/AbuZar-Ansarii/Ultron)** | Mohd Abuzar (`AbuZar-Ansarii`) | MIT claimed in upstream README *(no `LICENSE` file in git)* | Initial desktop assistant foundation (`101` baseline files at commit `1f16aa1`, including early PyQt6 UI shell, local FastAPI dashboard, Cerebro graph, and legacy workstation actions). |
 | **[Vercel Agent Browser](https://github.com/vercel-labs/agent-browser)** | Vercel Labs | Apache-2.0 | External primary DOM/accessibility browser automation CLI invoked via `core/agent_browser_client.py`. |

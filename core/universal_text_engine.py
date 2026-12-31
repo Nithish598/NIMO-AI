@@ -1,7 +1,7 @@
 """
 core/universal_text_engine.py — Shared Context-Aware Text Intelligence, Entry, Targeted Editing & Formatting Engine.
 
-Reuses ULTRON's existing centralized controllers (zero duplicate mouse/keyboard/browser agents):
+Reuses NIMO's existing centralized controllers (zero duplicate mouse/keyboard/browser agents):
   - `core.input_control_agent.get_input_control_agent()`
   - `core.chrome_browser_agent.get_chrome_browser_agent()`
   - `core.chrome_cdp_bridge.get_chrome_cdp_bridge()`

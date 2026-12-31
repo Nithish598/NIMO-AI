@@ -1,14 +1,14 @@
 """
 core/safety_gate.py — Multi-Layer Windows Safety Gate, Acting Lock & Emergency Stop.
 
-Combines ULTRON's unforgeable HUD confirmation gate (`core/confirm.py`) with
+Combines NIMO's unforgeable HUD confirmation gate (`core/confirm.py`) with
 Windows-hardened safety patterns adapted under the MIT License from Freefall:
   - `src/freefall/safety/gate.py` (4-layer deny/confirm/obfuscation/TypedLine checks)
   - `src/freefall/safety/acting.py` (OS-level `msvcrt.locking` single-active-agent lock)
   - `src/freefall/act/interrupt_win.py` (`WH_KEYBOARD_LL` + `WH_MOUSE_LL` monitor with `OUR_TAG`)
 
 Copyright (c) 2026 Freefall contributors (MIT License — see THIRD_PARTY_LICENSES.md)
-Adapted and extended for ULTRON Autonomous Desktop Agent on Windows 11.
+Adapted and extended for NIMO Autonomous Desktop Agent on Windows 11.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ except ImportError:
     fcntl = None
 
 # Unique tag placed in SendInput dwExtraInfo so our WH_KEYBOARD_LL / WH_MOUSE_LL
-# hook distinguishes ULTRON's own injected events from real human input.
+# hook distinguishes NIMO's own injected events from real human input.
 OUR_TAG = 0x05C7D1FE
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -350,7 +350,7 @@ class EmergencyStopController:
 
     - Double-press Escape within `double_esc_window_s` (1.0s) -> immediate hard stop.
     - Untagged human click/key during `agent_active=True` -> sets `user_takeover` flag.
-    - Programmatic `trigger_stop()` -> usable by voice 'Stop' or ULTRON's Interrupt button.
+    - Programmatic `trigger_stop()` -> usable by voice 'Stop' or NIMO's Interrupt button.
     """
 
     def __init__(self, double_esc_window_s: float = 1.0):
@@ -474,7 +474,7 @@ class EmergencyStopController:
         self._ready.clear()
         self.hook_error = None
         self._thread = threading.Thread(
-            target=self._run_hook_loop, daemon=True, name="ultron-emergency-stop"
+            target=self._run_hook_loop, daemon=True, name="nimo-emergency-stop"
         )
         self._thread.start()
         self._ready.wait(timeout=2.0)

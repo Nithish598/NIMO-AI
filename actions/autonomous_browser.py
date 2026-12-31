@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-actions/autonomous_browser.py — Single Auto-Discovered Live Tool for ULTRON's
+actions/autonomous_browser.py — Single Auto-Discovered Live Tool for NIMO's
 Autonomous Browser Intelligence & Vercel Agent Browser Integration.
 
 Routes goal-driven web automation through:
@@ -67,7 +67,7 @@ def _detect_explicit_food_platform(params: dict[str, Any]) -> str:
 
 
 def _detect_active_food_platform(eng: Any) -> str:
-    """Return the currently active food/grocery platform if ULTRON's active browser task/checkpoint is on one."""
+    """Return the currently active food/grocery platform if NIMO's active browser task/checkpoint is on one."""
     sources = []
     t = getattr(eng, "_active_task", None)
     if t is not None:
@@ -325,7 +325,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
 
     # 1. If Gemini Live calls action='research' when Boss explicitly named Flipkart/Amazon/Meesho/Shopsy
     #    (and no external non-store URLs were supplied), route straight to ShoppingWorkflow on THAT store
-    #    so ULTRON NEVER wanders to 91mobiles.com / gadgets360.com!
+    #    so NIMO NEVER wanders to 91mobiles.com / gadgets360.com!
     _urls_arg = params.get("urls") if isinstance(params.get("urls"), list) else []
     _has_external_urls = bool(
         _urls_arg and any(not any(st in str(u).lower() for st in _ECOM_STORE_TOKENS) for u in _urls_arg)
@@ -1001,7 +1001,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
 TOOL = {
     "name": "autonomous_browser",
     "description": (
-        "ULTRON's Universal Autonomous Browser Intelligence powered by Vercel Agent Browser (DOM/accessibility primary engine) "
+        "NIMO's Universal Autonomous Browser Intelligence powered by Vercel Agent Browser (DOM/accessibility primary engine) "
         "with automatic Chrome Agent visual fallback under a single browser lock. "
         "Use for goal-driven web workflows in Tamil, Tanglish, or English: "
         "online shopping & price/spec comparison (ALWAYS use action='shop' — NEVER action='research' or action='run_task' — "

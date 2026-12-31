@@ -1,6 +1,6 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/action_verification_engine.py — PRIORITY 3: Independent Action Verification Engine.
 
@@ -272,7 +272,7 @@ class DuplicateExecutionGuard:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class ActionVerificationEngine:
-    """PRIORITY 3: Independent Action Verification Engine for ULTRON."""
+    """PRIORITY 3: Independent Action Verification Engine for NIMO."""
 
     def __init__(self, *, screen_agent: Optional[ScreenIntelligenceAgent] = None) -> None:
         self.screen = screen_agent or get_screen_intelligence_agent()

@@ -1,7 +1,7 @@
 """
 core/task_state_machine.py — PHASE 1D: Deterministic Task Lifecycle State Machine.
 
-Guarantees ULTRON NEVER gets stuck in 'Executing Control', 'Thinking', or 'Processing'
+Guarantees NIMO NEVER gets stuck in 'Executing Control', 'Thinking', or 'Processing'
 after launching an app (like Notepad) or running any tool:
 
     IDLE -> UNDERSTANDING -> EXECUTING -> VERIFYING -> COMPLETED | FAILED | TIMED_OUT -> IDLE
@@ -88,11 +88,11 @@ _TOOL_TIMEOUTS_S: dict[str, float] = {
     "file_controller": 20.0,
     "send_message": 35.0,
     "mcp_paint_draw": 95.0,
-    "mcp_srv_ultron_dev_apps": 95.0,
-    "mcp_srv_ultron_windows_system": 35.0,
-    "mcp_srv_ultron_desktop": 25.0,
-    "mcp_srv_ultron_workspace": 45.0,
-    "mcp_srv_ultron_comms_research": 35.0,
+    "mcp_srv_nimo_dev_apps": 95.0,
+    "mcp_srv_nimo_windows_system": 35.0,
+    "mcp_srv_nimo_desktop": 25.0,
+    "mcp_srv_nimo_workspace": 45.0,
+    "mcp_srv_nimo_comms_research": 35.0,
     "autonomous_task": 90.0,
     "autonomous_browser": 75.0,
 }
@@ -123,7 +123,7 @@ class TaskStateMachine:
         a = args or {}
         if tl == "mcp_paint_draw":
             return str(a.get("action") or "draw").strip().lower() in ("draw", "erase_and_draw")
-        if tl == "mcp_srv_ultron_dev_apps" and str(a.get("tool") or "").strip().lower() == "paint_draw":
+        if tl == "mcp_srv_nimo_dev_apps" and str(a.get("tool") or "").strip().lower() == "paint_draw":
             return str(a.get("action") or "draw").strip().lower() in ("draw", "erase_and_draw")
         return False
 

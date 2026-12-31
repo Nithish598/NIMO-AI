@@ -1,14 +1,14 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/melody_engine.py — Non-Interrupting Singing Listening Mode, FFT-YIN Pitch Tracker,
-Honest Lyric Confidence Gate, Copyright Guard & Repeat Performance Engine for ULTRON.
+Honest Lyric Confidence Gate, Copyright Guard & Repeat Performance Engine for NIMO.
 
 Additive & zero duplicate mic stream:
   - Reuses the single shared 16 kHz PCMRingBuffer & Silero VAD ONNX inside
     core.hybrid_voice_engine.get_hybrid_voice_engine().
-  - During Singing Mode capture, ULTRON pauses forwarding mic PCM to Gemini Live so
+  - During Singing Mode capture, NIMO pauses forwarding mic PCM to Gemini Live so
     short musical breaths never trigger mid-song interruptions.
   - Generous musical-pause tolerance: pauses < 2.5 s enter PAUSE_GRACE and continue
     recording; >= 3.0 s continuous silence after singing completes the turn cleanly.
@@ -519,7 +519,7 @@ class MelodyListeningManager:
             return self._state == MelodyState.ARMING_AFTER_ACK
 
     def note_ack_speaking(self) -> None:
-        """Record that ULTRON's spoken acknowledgement actually started playing."""
+        """Record that NIMO's spoken acknowledgement actually started playing."""
         with self._lock:
             if self._state == MelodyState.ARMING_AFTER_ACK:
                 self._ack_speech_seen = True
@@ -572,7 +572,7 @@ class MelodyListeningManager:
         feedback_requested: bool = False,
         await_ack: bool = False,
     ) -> dict[str, Any]:
-        """Begin Singing Mode listening without capturing ULTRON's own spoken acknowledgement."""
+        """Begin Singing Mode listening without capturing NIMO's own spoken acknowledgement."""
         from core.hybrid_voice_engine import get_hybrid_voice_engine
         ring = get_hybrid_voice_engine().ring_buffer
         with ring._lock:
@@ -611,7 +611,7 @@ class MelodyListeningManager:
         }
 
     def arm_capture_now(self, now: Optional[float] = None) -> bool:
-        """Called once ULTRON's spoken acknowledgement ends and echo tail clears."""
+        """Called once NIMO's spoken acknowledgement ends and echo tail clears."""
         t = time.monotonic() if now is None else float(now)
         with self._lock:
             if self._state != MelodyState.ARMING_AFTER_ACK:

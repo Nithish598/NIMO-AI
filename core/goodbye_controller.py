@@ -1,10 +1,10 @@
 # NIMO — Your Intelligent AI Companion
-# Author: Nithish (https://github.com/Nithish598/astra)
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
 # Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/goodbye_controller.py — Exact "Goodbye NIMO" Assistant-Only Shutdown Matcher.
 
-Also preserves backward compatibility for legacy "Goodbye ULTRON" invocations.
+Also preserves backward compatibility for legacy "Goodbye NIMO" invocations.
 """
 from __future__ import annotations
 
@@ -17,19 +17,19 @@ _NEGATED_RE = re.compile(
     re.I,
 )
 
-# Exact complete trigger: "goodbye" + "nimo" (or legacy "ultron"), English or Tamil phonetic
+# Exact complete trigger: "goodbye" + "nimo" (or legacy "nimo"), English or Tamil phonetic
 _EXACT_GOODBYE_NIMO_RE = re.compile(
     r"(?:^|[\s.!?,;:\-\"'])(?:"
-    r"good\s*bye[\s,!.:;\-]*(?:nimo|ultron)|"
-    r"(?:குட்பை|குட்\s*பை)[\s,!.:;\-]*(?:நிமோ|அல்ட்ரான்|உல்ட்ரான்|nimo|ultron)|"
-    r"good\s*bye[\s,!.:;\-]*(?:நிமோ|அல்ட்ரான்|உல்ட்ரான்)"
+    r"good\s*bye[\s,!.:;\-]*(?:nimo|nimo)|"
+    r"(?:குட்பை|குட்\s*பை)[\s,!.:;\-]*(?:நிமோ|nimo|nimo)|"
+    r"good\s*bye[\s,!.:;\-]*(?:நிமோ)"
     r")(?:$|[\s.!?,;:\-\"'])",
     re.I,
 )
 
 
 def is_exact_goodbye_nimo(text: str) -> bool:
-    """Return True ONLY when the utterance explicitly contains 'Goodbye NIMO' (or legacy 'Goodbye ULTRON')."""
+    """Return True ONLY when the utterance explicitly contains 'Goodbye NIMO' (or legacy 'Goodbye NIMO')."""
     s = (text or "").strip()
     if not s:
         return False
@@ -39,7 +39,7 @@ def is_exact_goodbye_nimo(text: str) -> bool:
 
 
 # Backward-compatible alias for existing callers
-is_exact_goodbye_ultron = is_exact_goodbye_nimo
+is_exact_goodbye_nimo = is_exact_goodbye_nimo
 
 
 def get_goodbye_farewell(lang: str = "ta", user_name: str = "Nithish") -> str:

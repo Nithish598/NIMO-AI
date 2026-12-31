@@ -1,17 +1,17 @@
 """
-core/unified_media_panel.py — ULTRON Unified Smart Media & Information Center.
+core/unified_media_panel.py — NIMO Unified Smart Media & Information Center.
 
-Reuses the existing ULTRON center content panel (directly below the live animated
-UltronAvatar) with a dynamic QStackedWidget switching smoothly between:
+Reuses the existing NIMO center content panel (directly below the live animated
+NimoAvatar) with a dynamic QStackedWidget switching smoothly between:
   0. Briefing / Review text (hosts existing QTextEdit untouched)
   1. Image Gallery (async thumbnails, graceful broken-URL placeholders)
   2. Image Preview Viewer (large view, Prev/Next, source attribution, Download)
   3. Info & News Cards (summary, verification badge, image strip, clickable sources)
-  4. Video Search Results (thumbnails, duration, Play in ULTRON / Open in Chrome)
+  4. Video Search Results (thumbnails, duration, Play in NIMO / Open in Chrome)
   5. Mini Music Player (artwork, QMediaPlayer playback, seek/volume, multi-song picker)
   6. Loading / Error / Empty state
 
-Preserves ULTRON's high-intensity RGB palette and never opens disconnected windows.
+Preserves NIMO's high-intensity RGB palette and never opens disconnected windows.
 """
 from __future__ import annotations
 
@@ -424,7 +424,7 @@ class UnifiedMediaPanel(QWidget):
         self._music_title.setWordWrap(True)
         meta.addWidget(self._music_title)
 
-        self._music_artist = QLabel("ULTRON Mini Music Player")
+        self._music_artist = QLabel("NIMO Mini Music Player")
         self._music_artist.setFont(QFont("Segoe UI", 8))
         self._music_artist.setStyleSheet(f"color: {_CYAN}; background: transparent; border: none;")
         meta.addWidget(self._music_artist)
@@ -747,7 +747,7 @@ class UnifiedMediaPanel(QWidget):
                 panel._refresh_fullscreen_image()
 
         fs = _FSImageWindow()
-        fs.setWindowTitle("ULTRON Image Viewer")
+        fs.setWindowTitle("NIMO Image Viewer")
         fs.setStyleSheet("background: #020308;")
         lay = QVBoxLayout(fs)
         lay.setContentsMargins(16, 12, 16, 12)
@@ -817,7 +817,7 @@ class UnifiedMediaPanel(QWidget):
         it = self._images[self._image_idx]
         self._viewer_dl_btn.setText("Saving…")
         def _dl():
-            ok, msg = download_image(it.get("image_url", ""), it.get("title") or "ultron_image")
+            ok, msg = download_image(it.get("image_url", ""), it.get("title") or "nimo_image")
             self._download_done.emit(ok, msg)
         threading.Thread(target=_dl, daemon=True).start()
 
@@ -891,7 +891,7 @@ class UnifiedMediaPanel(QWidget):
         btns = QHBoxLayout()
         btns.setSpacing(8)
         bp = _light_pill_btn(
-            "▶ Play in ULTRON",
+            "▶ Play in NIMO",
             bg=_FEED_SUCCESS_BG,
             fg=_FEED_SUCCESS,
             border="#86EFAC",
@@ -1274,7 +1274,7 @@ class UnifiedMediaPanel(QWidget):
         cta.clicked.connect(_on_submit)
         cl.addWidget(cta)
 
-        foot = QLabel("Select your preference and click above — ULTRON will refine the live search right here.")
+        foot = QLabel("Select your preference and click above — NIMO will refine the live search right here.")
         foot.setFont(QFont("Segoe UI", 8))
         foot.setStyleSheet("color: #6B7280; background: transparent; border: none;")
         cl.addWidget(foot)
@@ -1612,7 +1612,7 @@ class UnifiedMediaPanel(QWidget):
         if v_url and self._on_play_video:
             self._status_lbl.setText(f"Playing: {title[:44]}")
             self._on_play_video(v_url, title, False, a_url)
-            self._log(f"SYS: Playing video inside ULTRON — {title}")
+            self._log(f"SYS: Playing video inside NIMO — {title}")
         else:
             self._status_lbl.setText(f"Playback unavailable: {err[:60]}")
             self._log(f"ERR: Video cannot embed ({err})")
@@ -1909,7 +1909,7 @@ class UnifiedMediaPanel(QWidget):
                 self._music_player = mp
                 mp.setSource(QUrl(audio_url))
                 mp.play()
-                self._log(f"SYS: Playing '{title}' inside ULTRON Mini Music Player")
+                self._log(f"SYS: Playing '{title}' inside NIMO Mini Music Player")
             except Exception as e:
                 self._music_artist.setText(f"Playback error: {str(e)[:60]}")
                 self._log(f"ERR: Music player failed — {e}")
@@ -1934,7 +1934,7 @@ class UnifiedMediaPanel(QWidget):
         return t if t and t != "Select a song to play" else "current track"
 
     def control_music(self, action: str) -> tuple[bool, str]:
-        """Thread-confined (Qt GUI thread) verified control for ULTRON's Mini Music Player.
+        """Thread-confined (Qt GUI thread) verified control for NIMO's Mini Music Player.
         Returns (handled, honest_status_message)."""
         act = (action or "").strip().lower()
         title = self.current_music_title()
@@ -1944,18 +1944,18 @@ class UnifiedMediaPanel(QWidget):
         if act == "pause":
             if mp is None:
                 if on_music_page:
-                    return (True, f"No audio is currently playing inside ULTRON ({title} is stopped).")
+                    return (True, f"No audio is currently playing inside NIMO ({title} is stopped).")
                 return (False, "")
             try:
                 if mp.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-                    return (True, f"'{title}' is already paused inside ULTRON.")
+                    return (True, f"'{title}' is already paused inside NIMO.")
                 mp.pause()
                 ok = mp.playbackState() != QMediaPlayer.PlaybackState.PlayingState
                 self._update_music_play_btn(False)
                 self._refresh_music_cards_style()
                 if ok:
-                    self._log(f"SYS: Paused '{title}' inside ULTRON Mini Music Player")
-                    return (True, f"Paused '{title}' inside ULTRON.")
+                    self._log(f"SYS: Paused '{title}' inside NIMO Mini Music Player")
+                    return (True, f"Paused '{title}' inside NIMO.")
                 return (True, f"Tried to pause '{title}', but playback state is still {mp.playbackState()}.")
             except Exception as e:
                 return (True, f"Failed to pause '{title}': {e}")
@@ -1965,11 +1965,11 @@ class UnifiedMediaPanel(QWidget):
                 if on_music_page and self._music_items:
                     idx = max(0, min(self._music_idx, len(self._music_items) - 1))
                     self._select_music_row(idx)
-                    return (True, f"Loading and playing '{self._music_items[idx].get('title', title)}' inside ULTRON.")
+                    return (True, f"Loading and playing '{self._music_items[idx].get('title', title)}' inside NIMO.")
                 return (False, "")
             try:
                 if mp.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-                    return (True, f"'{title}' is already playing inside ULTRON.")
+                    return (True, f"'{title}' is already playing inside NIMO.")
                 if mp.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
                     mp.setPosition(0)
                 mp.play()
@@ -1977,9 +1977,9 @@ class UnifiedMediaPanel(QWidget):
                 self._update_music_play_btn(playing)
                 self._refresh_music_cards_style()
                 if playing:
-                    self._log(f"SYS: Resumed '{title}' inside ULTRON Mini Music Player")
-                    return (True, f"Playing '{title}' inside ULTRON.")
-                return (True, f"Could not resume '{title}' inside ULTRON (state={mp.playbackState()}).")
+                    self._log(f"SYS: Resumed '{title}' inside NIMO Mini Music Player")
+                    return (True, f"Playing '{title}' inside NIMO.")
+                return (True, f"Could not resume '{title}' inside NIMO (state={mp.playbackState()}).")
             except Exception as e:
                 return (True, f"Failed to play '{title}': {e}")
 
@@ -1995,7 +1995,7 @@ class UnifiedMediaPanel(QWidget):
         if act == "stop":
             if mp is not None or on_music_page:
                 self.stop_music()
-                return (True, f"Stopped '{title}' inside ULTRON.")
+                return (True, f"Stopped '{title}' inside NIMO.")
             return (False, "")
 
         if act in ("next", "next_track", "skip"):

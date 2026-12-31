@@ -3,7 +3,7 @@ core/hybrid_voice_engine.py — On-Demand Silero VAD + Faster-Whisper + Soft-AGC
 
 Focused strictly on voice clarity, speech segmentation, Tamil-vs-Hindi drift protection,
 and optional on-demand local re-transcription (NO email dictation — emails stay completely
-on ULTRON's existing Gmail / Gemini Live pipeline!).
+on NIMO's existing Gmail / Gemini Live pipeline!).
 
 Hardened against the hallucinations seen during live testing:
   - Explicit language lock ('ta' or 'en'; never unguided auto-detect guessing 'te'!)

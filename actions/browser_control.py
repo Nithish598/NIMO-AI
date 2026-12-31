@@ -960,7 +960,7 @@ def _read_chrome_omnibox_text(hwnd: int) -> str:
         _force_foreground(hwnd)
         time.sleep(0.06)
         prev_clip = pyperclip.paste()
-        sentinel = "__ULTRON_OMNIBOX_READ__"
+        sentinel = "__NIMO_OMNIBOX_READ__"
         pyperclip.copy(sentinel)
         time.sleep(0.03)
         # Ctrl+L selects the full omnibox text without altering it; Ctrl+C copies it.
@@ -1035,7 +1035,7 @@ def _focus_chrome_address_bar(hwnd: int, *, select_all: bool = False) -> tuple[b
     import win32con
     import win32gui
 
-    # Ensure Windows allows foreground handoff from ULTRON's PyQt window to Chrome
+    # Ensure Windows allows foreground handoff from NIMO's PyQt window to Chrome
     if not _force_foreground(hwnd):
         try:
             # Brief Alt press unlocks SetForegroundWindow on Windows 11

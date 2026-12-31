@@ -1,5 +1,5 @@
 """
-actions/android_bridge.py — Android Mobile Bridge & Fastboot Controller for Ultron AI.
+actions/android_bridge.py — Android Mobile Bridge & Fastboot Controller for NIMO AI.
 
 Provides full control over connected Android devices:
   - List connected devices in ADB or Fastboot mode
@@ -272,10 +272,10 @@ def mirror_screen() -> str:
 
     try:
         subprocess.Popen(
-            [scrcpy_bin, "--window-title=Ultron Mobile Mirror", "--always-on-top"],
+            [scrcpy_bin, "--window-title=NIMO Mobile Mirror", "--always-on-top"],
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
-        return "Ultron Mobile Mirror (scrcpy) launched successfully."
+        return "NIMO Mobile Mirror (scrcpy) launched successfully."
     except Exception as e:
         return f"Could not launch scrcpy: {e}"
 

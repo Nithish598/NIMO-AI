@@ -1,5 +1,5 @@
 """
-core/confirm.py — Unified Voice + Manual Confirmation Manager for ULTRON.
+core/confirm.py — Unified Voice + Manual Confirmation Manager for NIMO.
 
 Authoritative, race-safe gate for all irreversible or sensitive actions:
   - Windows Shutdown (`power_shutdown`)
@@ -9,7 +9,7 @@ Authoritative, race-safe gate for all irreversible or sensitive actions:
   - Recycle Bin / destructive MCP / future confirmed actions (`generic`)
 
 Supports BOTH:
-  1. Manual mouse-click confirmation via ULTRON's HUD `ConfirmBanner`.
+  1. Manual mouse-click confirmation via NIMO's HUD `ConfirmBanner`.
   2. Strict voice-command confirmation/cancellation matched ONLY to the active
      pending action (never triggered by casual "yes" in unrelated conversation).
 

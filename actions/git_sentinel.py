@@ -1,5 +1,5 @@
 """
-actions/git_sentinel.py — DevOps Commander & Git Forge Sentinel for Ultron AI.
+actions/git_sentinel.py — DevOps Commander & Git Forge Sentinel for NIMO AI.
 Autonomous version control and repository intelligence:
   - Real-time Git status, branch tracking, and ahead/behind telemetry.
   - Diff summarization across working tree and staging area.

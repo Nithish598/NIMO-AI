@@ -1,5 +1,5 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Developed and maintained by Nithish (https://github.com/Nithish598/astra)
+# NIMO — Intelligent AI Desktop Assistant
+# Developed and maintained by Nithish (https://github.com/Nithish598/NIMO-AI)
 # See THIRD_PARTY_NOTICES.md for upstream foundation & open-source attributions.
 
 import os as _os_env
@@ -10,10 +10,10 @@ import subprocess as _subprocess
 # Prefer IPv4 when dual-stack DNS resolves both IPv4 & IPv6 (prevents 10s Gemini Live
 # WebSocket handshake TimeoutError when ISP/Wi-Fi IPv6 blackholes googleapis.com, while
 # cleanly keeping IPv6 if a host is IPv6-only).
-if not getattr(_socket_ipv4, "_ultron_ipv4_patched", False):
+if not getattr(_socket_ipv4, "_nimo_ipv4_patched", False):
     _orig_getaddrinfo = _socket_ipv4.getaddrinfo
 
-    def _ultron_ipv4_preferred_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    def _nimo_ipv4_preferred_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         res = _orig_getaddrinfo(host, port, family, type, proto, flags)
         if family in (0, _socket_ipv4.AF_UNSPEC):
             v4 = [r for r in res if r[0] == _socket_ipv4.AF_INET]
@@ -21,8 +21,8 @@ if not getattr(_socket_ipv4, "_ultron_ipv4_patched", False):
                 return v4
         return res
 
-    _socket_ipv4.getaddrinfo = _ultron_ipv4_preferred_getaddrinfo
-    _socket_ipv4._ultron_ipv4_patched = True
+    _socket_ipv4.getaddrinfo = _nimo_ipv4_preferred_getaddrinfo
+    _socket_ipv4._nimo_ipv4_patched = True
 
 # Use Windows D3D11VA hardware video decoding BEFORE PyQt6 loads: combined with
 # our strict H.264 + SDR-VP9 selector (excluding AV1/HEVC) and QVideoWidget
@@ -591,7 +591,7 @@ TOOL_DECLARATIONS = [
         "name": "manage_monitor",
         "description": (
             "Add, remove, or list background monitoring topics. "
-            "ULTRON checks these topics once a day and alerts the user when there is a new development. "
+            "NIMO checks these topics once a day and alerts the user when there is a new development. "
             "Use 'add' when the user says 'monitor X', 'track X', 'follow X'. "
             "Use 'remove' when the user says 'stop monitoring X'. "
             "Use 'list' when the user asks what is being monitored. "
@@ -618,7 +618,7 @@ TOOL_DECLARATIONS = [
             "Closes ONLY the NIMO desktop assistant cleanly after playing a complete farewell "
             "(NEVER shuts down, restarts, or sleeps Windows). "
             "STRICT TRIGGER: Call this ONLY when the user explicitly says the exact complete phrase "
-            "'Goodbye NIMO' (or legacy 'Goodbye ULTRON'). NEVER call this for casual 'Goodbye', 'Bye', "
+            "'Goodbye NIMO' (or legacy 'Goodbye NIMO'). NEVER call this for casual 'Goodbye', 'Bye', "
             "'Good night', or unrelated sentences."
         ),
         "parameters": {
@@ -1079,16 +1079,16 @@ class JarvisLive:
         """
         Builds the unified system instruction containing:
         - Current time & date
-        - Ultron Identity & Boss address
+        - NIMO Identity & Boss address
         - Hindi & Bilingual Speech protocols
         - Memory context
-        - Master ULTRON prompt with dynamic capabilities and system limits
+        - Master NIMO prompt with dynamic capabilities and system limits
         Returns (full_instruction_text, all_tool_declarations).
         """
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
             self._asst_name = (_cfg.get("assistant_name") or "NIMO").strip()
-            if self._asst_name.lower() == "ultron":
+            if self._asst_name.lower() == "nimo":
                 self._asst_name = "NIMO"
             _user_name = (_cfg.get("user_name") or "").strip()
         except Exception:
@@ -1139,7 +1139,7 @@ class JarvisLive:
 
         lang_protocol_ctx = build_language_protocol_prompt(user_name=_user_name)
 
-        # Live autonomous capability & connected MCP server summary (keeps ULTRON self-aware!)
+        # Live autonomous capability & connected MCP server summary (keeps NIMO self-aware!)
         mcp_summary = ""
         try:
             from core.mcp_manager import get_mcp_manager
@@ -1262,7 +1262,7 @@ class JarvisLive:
                             prompt_or_messages=(
                                 f"Remote directive from Boss via Telegram: {text}\n"
                                 f"Tool '{fn_name}' execution result: {tool_res}\n\n"
-                                f"Report the outcome directly to the Boss clearly as ULTRON. "
+                                f"Report the outcome directly to the Boss clearly as NIMO. "
                                 f"CRITICAL: Respond STRICTLY in {cur_info['name']} ({cur_info['code']}), NEVER switch language based on the input command language."
                             ),
                             system=sys_prompt,
@@ -1842,16 +1842,16 @@ class JarvisLive:
             return True, f"[CONFIRMATION_AMBIGUOUS] {dec.clarification_prompt}"
         return False, ""
 
-    async def _execute_controlled_goodbye_ultron(
+    async def _execute_controlled_goodbye_nimo(
         self,
         *,
-        trigger_text: str = "Goodbye ULTRON",
+        trigger_text: str = "Goodbye NIMO",
         exit_fn=None,
     ) -> dict:
-        """Phase 4: Controlled assistant-only shutdown triggered strictly by 'Goodbye ULTRON'.
+        """Phase 4: Controlled assistant-only shutdown triggered strictly by 'Goodbye NIMO'.
         Stops new tasks, cancels pending confirmations safely, releases mouse/keyboard,
         saves session memory, speaks the COMPLETE farewell and waits until audio finishes,
-        then closes ONLY ULTRON (NEVER touches Windows OS power or unrelated apps)."""
+        then closes ONLY NIMO (NEVER touches Windows OS power or unrelated apps)."""
         if self._shutting_down:
             return {"ok": True, "already_shutting_down": True}
         self._shutting_down = True
@@ -1861,17 +1861,17 @@ class JarvisLive:
         uname = (get_user_name() or "Nithish").strip() or "Nithish"
         farewell = get_goodbye_farewell(active_lang, uname)
 
-        self.ui.write_log(f"SYS: [GOODBYE_ULTRON] Closing ULTRON cleanly (trigger={trigger_text!r})...")
+        self.ui.write_log(f"SYS: [GOODBYE_NIMO] Closing NIMO cleanly (trigger={trigger_text!r})...")
 
         # 1. Cancel any pending confirmation safely (so NO OS power/email runs during close)
         try:
-            confirm_gate.cancel_active("goodbye_ultron")
+            confirm_gate.cancel_active("goodbye_nimo")
         except Exception:
             pass
 
         # 2. Stop active background drawing/gesture workers & release ALL mouse/keyboard inputs
         try:
-            self._trigger_paint_emergency_stop("Goodbye ULTRON")
+            self._trigger_paint_emergency_stop("Goodbye NIMO")
         except Exception:
             pass
         try:
@@ -1881,7 +1881,7 @@ class JarvisLive:
             pass
         try:
             from core.camera_tracking_manager import get_camera_tracking_manager
-            get_camera_tracking_manager().stop_all("Goodbye ULTRON")
+            get_camera_tracking_manager().stop_all("Goodbye NIMO")
         except Exception:
             pass
         try:
@@ -1907,7 +1907,7 @@ class JarvisLive:
             try:
                 asyncio.create_task(self._dashboard.broadcast({
                     "type": "log",
-                    "speaker": "ultron",
+                    "speaker": "nimo",
                     "text": farewell,
                     "ts": datetime.now().isoformat(),
                     "speak": False,
@@ -1964,7 +1964,7 @@ class JarvisLive:
         except Exception as _fe:
             print(f"[Goodbye] Farewell audio fallback/timeout: {_fe}")
 
-        # 6. Clean resource teardown & close ONLY ULTRON (NEVER Windows OS power!)
+        # 6. Clean resource teardown & close ONLY NIMO (NEVER Windows OS power!)
         try:
             if hasattr(self.ui, "cleanup_media"):
                 self.ui.cleanup_media()
@@ -1983,7 +1983,7 @@ class JarvisLive:
         except Exception:
             pass
 
-        self.ui.write_log("SYS: ULTRON shutdown complete. Closing assistant window.")
+        self.ui.write_log("SYS: NIMO shutdown complete. Closing assistant window.")
         if callable(exit_fn):
             exit_fn()
             return {"ok": True, "farewell": farewell, "farewell_completed": farewell_completed, "os_power_touched": False}
@@ -2030,11 +2030,11 @@ class JarvisLive:
                 pass
         print(f"[NIMO] Processing command: '{text}' using {provider.upper()} ({model})...")
 
-        # Phase 4: Exact "Goodbye ULTRON" controlled assistant shutdown
-        from core.goodbye_controller import is_exact_goodbye_ultron
-        if is_exact_goodbye_ultron(text):
+        # Phase 4: Exact "Goodbye NIMO" controlled assistant shutdown
+        from core.goodbye_controller import is_exact_goodbye_nimo
+        if is_exact_goodbye_nimo(text):
             self.ui.clear_active_task(success=True)
-            await self._execute_controlled_goodbye_ultron(trigger_text=text)
+            await self._execute_controlled_goodbye_nimo(trigger_text=text)
             return
 
         # Deterministic Independent Camera Tracking fast-path (Hand / Face / Eye strictly isolated)
@@ -2075,7 +2075,7 @@ class JarvisLive:
                 try:
                     asyncio.create_task(self._dashboard.broadcast({
                         "type": "log",
-                        "speaker": "ultron",
+                        "speaker": "nimo",
                         "text": switch_reply,
                         "ts": datetime.now().isoformat(),
                         "speak": False,
@@ -2342,7 +2342,7 @@ class JarvisLive:
                                 f"User request: {text}\n"
                                 f"Tool '{fn_name}' execution result: {tool_res}\n\n"
                                 f"You already acknowledged the request to Boss ({user_tag}). "
-                                f"Now deliver the final completed outcome naturally and concisely as Ultron. "
+                                f"Now deliver the final completed outcome naturally and concisely as NIMO. "
                                 f"CRITICAL LANGUAGE LOCK: Respond EXCLUSIVELY in {active_info['name']} ({active_info['code']}). "
                                 f"NEVER switch to the language of the user's request if it differs from {active_info['name']}."
                             ),
@@ -2361,12 +2361,12 @@ class JarvisLive:
             if reply:
                 cur_lang = get_response_language()
                 self.ui.write_log(f"{self._asst_name}: {reply}")
-                print(f"[NIMO] Ultron response ({cur_lang}): '{reply}'")
+                print(f"[NIMO] NIMO response ({cur_lang}): '{reply}'")
                 if self._dashboard:
                     try:
                         asyncio.create_task(self._dashboard.broadcast({
                             "type": "log",
-                            "speaker": "ultron",
+                            "speaker": "nimo",
                             "text": reply,
                             "ts": datetime.now().isoformat(),
                             "speak": True,
@@ -2462,7 +2462,7 @@ class JarvisLive:
                     speech_buffer = list(pre_roll)
                     speech_buffer.append(chunk_bytes)
                     self.ui.set_state("LISTENING")
-                    print(f"[Ultron STT] Voice detected (RMS: {rms:.1f} > {speech_start_thr:.1f}). Listening...")
+                    print(f"[NIMO STT] Voice detected (RMS: {rms:.1f} > {speech_start_thr:.1f}). Listening...")
 
             else:
                 speech_buffer.append(chunk_bytes)
@@ -2480,20 +2480,20 @@ class JarvisLive:
                         speech_buffer.clear()
                         pre_roll.clear()
                         self.ui.set_state("THINKING")
-                        print(f"[Ultron STT] Sentence finished ({len(pcm_payload)} bytes). Transcribing...")
+                        print(f"[NIMO STT] Sentence finished ({len(pcm_payload)} bytes). Transcribing...")
 
                         def _transcribe(data: bytes):
                             try:
                                 aud = sr.AudioData(data, SEND_SAMPLE_RATE, 2)
                                 return recognize_multilingual_audio(recognizer, aud)
                             except Exception as e:
-                                print(f"[Ultron STT] Recognition note: {e}")
+                                print(f"[NIMO STT] Recognition note: {e}")
                                 return None
 
                         stt_res = await asyncio.to_thread(_transcribe, pcm_payload)
                         if stt_res and stt_res.accepted and stt_res.text:
                             conf_str = f"{stt_res.confidence:.2f}" if stt_res.confidence is not None else "n/a"
-                            print(f"[Ultron STT] Heard ({stt_res.detected_lang}, conf={conf_str}): '{stt_res.text}'")
+                            print(f"[NIMO STT] Heard ({stt_res.detected_lang}, conf={conf_str}): '{stt_res.text}'")
                             self.ui.write_log(f"🎤 You: {stt_res.text}")
                             self._note_user_activity(source="unified_voice", wake_if_asleep=True)
                             cand_tuples = [
@@ -2510,12 +2510,12 @@ class JarvisLive:
                                 command_id=f"wa-{uuid.uuid4().hex[:10]}",
                             )
                         elif stt_res and stt_res.incomplete:
-                            print(f"[Ultron STT] Incomplete/ambiguous utterance: '{stt_res.text}' — asking clarification.")
+                            print(f"[NIMO STT] Incomplete/ambiguous utterance: '{stt_res.text}' — asking clarification.")
                             clarify_msg = get_incomplete_utterance_prompt(user_name=get_user_name())
                             self.ui.write_log(f"{self._asst_name}: {clarify_msg}")
                             self.speak(clarify_msg)
                         else:
-                            print("[Ultron STT] Low-confidence or unrecognized speech — command ignored.")
+                            print("[NIMO STT] Low-confidence or unrecognized speech — command ignored.")
                             # Only ask to repeat in active language when a clear speech-length burst occurred (~>= 0.5s)
                             if len(pcm_payload) >= 16000:
                                 repeat_msg = get_low_confidence_prompt(user_name=get_user_name())
@@ -2540,14 +2540,14 @@ class JarvisLive:
             self._ensure_wake_detector()
             self._awake = False
             self.ui.set_state("SLEEPING")
-            self.ui.write_log("SYS: Ultron online — sleeping. Say 'Hey Jarvis' to wake me.")
+            self.ui.write_log("SYS: NIMO online — sleeping. Say 'Hey Jarvis' to wake me.")
         else:
             self._awake = True
             self._companion_asleep = False
             self._last_user_activity = time.monotonic()
             self._speech_gate.reset(keep_noise_floor=False)
             self.ui.set_state("ONLINE")
-            self.ui.write_log(f"SYS: Ultron online with {provider.upper()} ({chosen_model}).")
+            self.ui.write_log(f"SYS: NIMO online with {provider.upper()} ({chosen_model}).")
 
         if self._dashboard:
             await self._dashboard.broadcast({"type": "status", "state": "active"})
@@ -2645,7 +2645,7 @@ class JarvisLive:
             "kawaii_expression": "perform_expression",
             "set_expression": "perform_expression",
             "show_expression": "perform_expression",
-            "sub_ultron": "drone_swarm",
+            "sub_nimo": "drone_swarm",
             "sub_agent": "drone_swarm",
             "parallel_swarm": "drone_swarm",
             "multi_agent": "drone_swarm",
@@ -2748,16 +2748,16 @@ class JarvisLive:
                 return f"Undo error: {e}"
 
         if target_name == "shutdown_jarvis":
-            from core.goodbye_controller import is_exact_goodbye_ultron, get_goodbye_farewell
+            from core.goodbye_controller import is_exact_goodbye_nimo, get_goodbye_farewell
             latest_txt = (self._current_turn_transcript or self._last_finalized_user_transcript or "").strip()
-            if latest_txt and not is_exact_goodbye_ultron(latest_txt):
+            if latest_txt and not is_exact_goodbye_nimo(latest_txt):
                 return (
-                    "[GOODBYE_REJECTED] Do NOT close ULTRON because the user did not say the exact phrase "
-                    "'Goodbye ULTRON'. Reply warmly and stay active."
+                    "[GOODBYE_REJECTED] Do NOT close NIMO because the user did not say the exact phrase "
+                    "'Goodbye NIMO'. Reply warmly and stay active."
                 )
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
-                    self._execute_controlled_goodbye_ultron(trigger_text=latest_txt or "Goodbye ULTRON"),
+                    self._execute_controlled_goodbye_nimo(trigger_text=latest_txt or "Goodbye NIMO"),
                     self._loop,
                 )
             return get_goodbye_farewell(get_response_language(), get_user_name())
@@ -3008,7 +3008,7 @@ class JarvisLive:
         return res
 
     def interrupt(self) -> None:
-        """Stop ULTRON mid-speech immediately: cancel active audio, clear echo tail,
+        """Stop NIMO mid-speech immediately: cancel active audio, clear echo tail,
         halt any running autonomous desktop/task agent, and re-open live microphone listening."""
         now = time.monotonic()
         try:
@@ -3096,7 +3096,7 @@ class JarvisLive:
         self.ui.write_log("SYS: Interrupted — listening...")
 
     def _queue_live_announcement(self, text: str) -> bool:
-        """Safely queue a short announcement through ULTRON's single voice identity.
+        """Safely queue a short announcement through NIMO's single voice identity.
 
         When ElevenLabs is primary, routes directly into UnifiedVoiceManager (NVKYqXqaAutNSnFBtuk6)
         with zero Gemini Live voice round-trip and zero EdgeTTS/SAPI5 fallback.
@@ -3112,7 +3112,7 @@ class JarvisLive:
         norm = " ".join(clean.lower().split())
         now = time.monotonic()
         if norm == self._last_announce_text and (now - self._last_announce_ts) < 2.5:
-            print(f"[Ultron Live Voice] Skipped duplicate announcement: {clean[:60]!r}")
+            print(f"[NIMO Live Voice] Skipped duplicate announcement: {clean[:60]!r}")
             return True
         self._last_announce_text = norm
         self._last_announce_ts = now
@@ -3157,7 +3157,7 @@ class JarvisLive:
                     except asyncio.TimeoutError:
                         pass
             except Exception as e:
-                print(f"[Ultron Live Voice] Queued announcement error: {e}")
+                print(f"[NIMO Live Voice] Queued announcement error: {e}")
 
     def _dispatch_live_exact_speech(self, text: str) -> bool:
         """Route speech directly into the active Gemini Live voice (single voice identity)."""
@@ -3217,7 +3217,7 @@ class JarvisLive:
                 try:
                     self._loop.call_soon_threadsafe(
                         lambda: asyncio.create_task(self._dashboard.broadcast({
-                            "type": "log", "speaker": "ultron",
+                            "type": "log", "speaker": "nimo",
                             "text": clean,
                             "speak": False,
                         }))
@@ -3236,7 +3236,7 @@ class JarvisLive:
                 if self._dashboard:
                     try:
                         asyncio.create_task(self._dashboard.broadcast({
-                            "type": "log", "speaker": "ultron",
+                            "type": "log", "speaker": "nimo",
                             "text": clean,
                             "speak": False,
                         }))
@@ -3605,17 +3605,17 @@ class JarvisLive:
                     result = "Specify action (add/remove/list) and a topic."
 
             elif name == "shutdown_jarvis":
-                from core.goodbye_controller import is_exact_goodbye_ultron
+                from core.goodbye_controller import is_exact_goodbye_nimo
                 latest_txt = (self._current_turn_transcript or self._last_finalized_user_transcript or "").strip()
-                if not is_exact_goodbye_ultron(latest_txt):
-                    self.ui.write_log(f"SYS: Ignored shutdown_jarvis — phrase {latest_txt!r} is not exact 'Goodbye ULTRON'.")
+                if not is_exact_goodbye_nimo(latest_txt):
+                    self.ui.write_log(f"SYS: Ignored shutdown_jarvis — phrase {latest_txt!r} is not exact 'Goodbye NIMO'.")
                     result = (
-                        "[GOODBYE_REJECTED] The user did NOT say the exact phrase 'Goodbye ULTRON'. "
-                        "Do NOT close ULTRON; respond warmly and continue staying ready."
+                        "[GOODBYE_REJECTED] The user did NOT say the exact phrase 'Goodbye NIMO'. "
+                        "Do NOT close NIMO; respond warmly and continue staying ready."
                     )
                 else:
-                    asyncio.create_task(self._execute_controlled_goodbye_ultron(trigger_text=latest_txt))
-                    result = "[GOODBYE_ULTRON_ACTIVE] Playing complete farewell and closing ULTRON cleanly."
+                    asyncio.create_task(self._execute_controlled_goodbye_nimo(trigger_text=latest_txt))
+                    result = "[GOODBYE_NIMO_ACTIVE] Playing complete farewell and closing NIMO cleanly."
 
             elif self._action_registry.has(name):
                 # file_processor: fall back to the currently-uploaded file when none is given
@@ -3684,7 +3684,7 @@ class JarvisLive:
                         def _run_guarded_tool():
                             # Rescue partial Gmail formatting target from the user's utterance when Gemini Live omits `target`
                             if (
-                                name == "mcp_srv_ultron_comms_research"
+                                name == "mcp_srv_nimo_comms_research"
                                 and str(args.get("tool") or "").strip() == "gmail_browser_control"
                                 and not args.get("target")
                                 and not args.get("instruction")
@@ -3824,7 +3824,7 @@ class JarvisLive:
             pass
 
         # PHASE 1 FIX: ALWAYS complete TaskStateMachine and IMMEDIATELY release the HUD task state
-        # so ULTRON NEVER gets stuck showing 'Executing Control' / 'Thinking' / 'Processing'!
+        # so NIMO NEVER gets stuck showing 'Executing Control' / 'Thinking' / 'Processing'!
         _tsm.finish(
             _task_rec,
             ok=_v_ok,
@@ -3837,7 +3837,7 @@ class JarvisLive:
         # Gemini Live reads raw JSON aloud and can even copy it to the clipboard.
         try:
             _is_pd = (name == "mcp_paint_draw") or (
-                name == "mcp_srv_ultron_dev_apps" and str(args.get("tool") or "").lower() == "paint_draw"
+                name == "mcp_srv_nimo_dev_apps" and str(args.get("tool") or "").lower() == "paint_draw"
             )
             _is_any_mcp = name.startswith("mcp_")
             if _is_any_mcp and isinstance(result, str) and "{" in result and "}" in result:
@@ -4016,7 +4016,7 @@ class JarvisLive:
                 return
             
             # ── Non-Interrupting Singing Mode Capture Gate ───────────────────
-            # Wait for ULTRON's acknowledgement to finish playing (+ echo tail),
+            # Wait for NIMO's acknowledgement to finish playing (+ echo tail),
             # then capture singing locally with Silero VAD while gating Gemini Live
             # forwarding OFF so short musical pauses never cause mid-song interrupts!
             try:
@@ -4394,13 +4394,13 @@ class JarvisLive:
                                     except Exception:
                                         pass
 
-                                # Phase 4: Exact "Goodbye ULTRON" controlled assistant shutdown
-                                from core.goodbye_controller import is_exact_goodbye_ultron
-                                if (not self._shutting_down) and is_exact_goodbye_ultron(full_in):
+                                # Phase 4: Exact "Goodbye NIMO" controlled assistant shutdown
+                                from core.goodbye_controller import is_exact_goodbye_nimo
+                                if (not self._shutting_down) and is_exact_goodbye_nimo(full_in):
                                     self._last_confirm_handled_turn_id = _turn_uid
                                     self.ui.update_live_message("user", full_in, final=True)
                                     self.interrupt()
-                                    asyncio.create_task(self._execute_controlled_goodbye_ultron(trigger_text=full_in))
+                                    asyncio.create_task(self._execute_controlled_goodbye_nimo(trigger_text=full_in))
                                     in_stream = ""
                                     out_stream = ""
                                     self._current_turn_transcript = ""
@@ -4522,10 +4522,10 @@ class JarvisLive:
                                             )
                                 if has_unexpected_foreign_script(full_out):
                                     _li = get_response_language_info()
-                                    print(f"[Ultron Language Guard] Unexpected script detected while locked to {_li['name']}; reinforcing lock.")
+                                    print(f"[NIMO Language Guard] Unexpected script detected while locked to {_li['name']}; reinforcing lock.")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
-                                        "type": "log", "speaker": "ultron",
+                                        "type": "log", "speaker": "nimo",
                                         "text": full_out,
                                         "ts": datetime.now().isoformat(),
                                         "speak": False,
@@ -4538,7 +4538,7 @@ class JarvisLive:
                             # Phase 10/11/21 Voice Execution Guard & Safe Deterministic Recovery:
                             # When a clear, safe desktop command (volume, hotspot, cursor, paint, notepad, chrome, settings)
                             # produced a verbal response with ZERO tool calls, execute the deterministic route immediately
-                            # so ULTRON NEVER speaks fake confirmations without acting!
+                            # so NIMO NEVER speaks fake confirmations without acting!
                             if full_in and turn_tool_calls == 0 and self._last_confirm_handled_turn_id != self._last_finalized_user_id:
                                 try:
                                     from core.intelligent_router import route_intelligent_command
@@ -4625,13 +4625,13 @@ class JarvisLive:
                                 asyncio.create_task(_cam_close())
 
                     if response.tool_call:
-                        # Block all new tool execution once "Goodbye ULTRON" shutdown is in progress
+                        # Block all new tool execution once "Goodbye NIMO" shutdown is in progress
                         if self._shutting_down:
                             _shut_resps = [
                                 types.FunctionResponse(
                                     id=fc.id,
                                     name=fc.name,
-                                    response={"result": "ULTRON is closing cleanly."},
+                                    response={"result": "NIMO is closing cleanly."},
                                 )
                                 for fc in response.tool_call.function_calls
                             ]
@@ -4702,7 +4702,7 @@ class JarvisLive:
                         for fc in response.tool_call.function_calls:
                             turn_tool_calls += 1
                             print(f"[NIMO] 📞 {fc.name} (pre_speech_from_live={had_pre_speech})")
-                            # Detect Paint draw / erase_and_draw calls (direct `mcp_paint_draw` or flat/nested `mcp_srv_ultron_dev_apps`)
+                            # Detect Paint draw / erase_and_draw calls (direct `mcp_paint_draw` or flat/nested `mcp_srv_nimo_dev_apps`)
                             _fc_args = dict(fc.args or {})
                             _nested_args = dict(_fc_args.get("arguments") or {}) if isinstance(_fc_args.get("arguments"), dict) else {}
                             _explicit_act = str(_fc_args.get("action") or _nested_args.get("action") or "").strip().lower()
@@ -4731,7 +4731,7 @@ class JarvisLive:
                             _is_paint_draw_call = (
                                 (fc.name == "mcp_paint_draw" and _paint_act in ("draw", "erase_and_draw"))
                                 or (
-                                    fc.name == "mcp_srv_ultron_dev_apps"
+                                    fc.name == "mcp_srv_nimo_dev_apps"
                                     and str(_fc_args.get("tool") or "").lower() == "paint_draw"
                                     and _paint_act in ("draw", "erase_and_draw")
                                 )
@@ -4984,13 +4984,13 @@ class JarvisLive:
                 try:
                     pcm = np.frombuffer(bytes(batch), dtype=np.int16)
                     try:
-                        from memory.config_manager import get_ultron_voice_warp, get_voice
+                        from memory.config_manager import get_nimo_voice_warp, get_voice
                         from core.voice_manager import is_female_voice
-                        # Never apply legacy metallic male Ultron DSP warp to cute Kawaii / female voices (e.g. Leda)!
-                        if get_ultron_voice_warp() and not is_female_voice(get_voice()):
-                            from core.tts import apply_ultron_voice_warp
+                        # Never apply legacy metallic male NIMO DSP warp to cute Kawaii / female voices (e.g. Leda)!
+                        if get_nimo_voice_warp() and not is_female_voice(get_voice()):
+                            from core.tts import apply_nimo_voice_warp
                             f_samples = pcm.astype(np.float32) / 32768.0
-                            warped_f = apply_ultron_voice_warp(f_samples, RECEIVE_SAMPLE_RATE)
+                            warped_f = apply_nimo_voice_warp(f_samples, RECEIVE_SAMPLE_RATE)
                             pcm = np.clip(warped_f * 32767.0, -32768, 32767).astype(np.int16)
                             batch = bytearray(pcm.tobytes())
                     except Exception:
@@ -5109,7 +5109,7 @@ class JarvisLive:
                     try:
                         asyncio.create_task(self._dashboard.broadcast({
                             "type": "log",
-                            "speaker": "ultron",
+                            "speaker": "nimo",
                             "text": greeting,
                             "ts": datetime.now().isoformat(),
                             "speak": True,
@@ -5202,7 +5202,7 @@ class JarvisLive:
                             self.ui.show_content("NEWS — top world news today", news_text)
                             p2 = (
                                 f"[INTELLIGENCE REPORT] Global news feed telemetry:\n{news_text}\n\n"
-                                f"Pick ONE headline of global significance and deliver a one-sentence summary infused with Ultron's dry, observant philosophical eye, then state that the full intelligence dossier is displayed on screen. Do not call any tools.{lang_str}"
+                                f"Pick ONE headline of global significance and deliver a one-sentence summary infused with NIMO's dry, observant philosophical eye, then state that the full intelligence dossier is displayed on screen. Do not call any tools.{lang_str}"
                             )
                         else:
                             self.ui.write_log(
@@ -5613,14 +5613,14 @@ class JarvisLive:
                         self._ensure_wake_detector()
                         self._awake = False
                         self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: Ultron online — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.write_log("SYS: NIMO online — sleeping. Say 'Hey Jarvis' to wake me.")
                     else:
                         self._awake = True
                         self._companion_asleep = False
                         self._last_user_activity = time.monotonic()
                         self._speech_gate.reset(keep_noise_floor=False)
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: Ultron online.")
+                        self.ui.write_log("SYS: NIMO online.")
 
                     if self._dashboard:
                         await self._dashboard.broadcast({"type": "status", "state": "active"})
@@ -5846,8 +5846,8 @@ class JarvisLive:
             print(f"[NIMO] Reconnecting in {delay}s...")
             await asyncio.sleep(delay)
 
-# Ultron alias
-UltronLive = JarvisLive
+# NIMO alias
+NimoLive = JarvisLive
 
 def _install_crash_diagnostics() -> None:
     """Record unhandled main & worker-thread exceptions to memory/crash_diagnostics.log."""
@@ -5880,20 +5880,20 @@ def _install_crash_diagnostics() -> None:
 
 def main():
     try:
-        from core.nimo_branding import migrate_legacy_ultron_data, set_windows_app_user_model_id
+        from core.nimo_branding import migrate_legacy_assistant_data, set_windows_app_user_model_id
         set_windows_app_user_model_id()
-        migrate_legacy_ultron_data()
+        migrate_legacy_assistant_data()
     except Exception:
         pass
     _install_crash_diagnostics()
 
-    ui = JarvisUI("ultron_avatar.png")
+    ui = JarvisUI("nimo_avatar.png")
 
     def runner():
         ui.wait_for_api_key()
-        ultron = JarvisLive(ui)
+        nimo = JarvisLive(ui)
         try:
-            asyncio.run(ultron.run())
+            asyncio.run(nimo.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 
@@ -5928,7 +5928,7 @@ def main():
             pass
         try:
             from core.camera_tracking_manager import get_camera_tracking_manager
-            get_camera_tracking_manager().stop_all("Goodbye ULTRON")
+            get_camera_tracking_manager().stop_all("Goodbye NIMO")
         except Exception:
             pass
         try:

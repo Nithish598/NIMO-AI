@@ -1,5 +1,5 @@
 """
-actions/whatsapp_end_call.py — End Active WhatsApp Call Action for Ultron AI.
+actions/whatsapp_end_call.py — End Active WhatsApp Call Action for NIMO AI.
 
 Detects an active WhatsApp voice/video call via Windows UI Automation + OCR + OpenCV
 red end-call verification and cleanly terminates the call.

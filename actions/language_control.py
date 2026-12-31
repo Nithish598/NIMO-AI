@@ -1,8 +1,8 @@
 """
-actions/language_control.py — Explicit Response Language Switcher for ULTRON.
+actions/language_control.py — Explicit Response Language Switcher for NIMO.
 
 Auto-discovered by core/action_loader.py.
-Changes Ultron's spoken & written response language ONLY when the user
+Changes NIMO's spoken & written response language ONLY when the user
 explicitly commands it (e.g. 'Switch to English', 'Switch to Tamil',
 'Switch to Hindi', 'Switch to Telugu').
 """
@@ -28,7 +28,7 @@ def set_response_language(
     player: Any = None,
     **kwargs,
 ) -> str:
-    """Explicitly switch and persist Ultron's response language."""
+    """Explicitly switch and persist NIMO's response language."""
     params = parameters or {}
     raw_lang = str(params.get("language") or params.get("target_language") or "").strip()
     norm = normalize_response_language(raw_lang)
@@ -65,7 +65,7 @@ def set_response_language(
 TOOL = {
     "name": "set_response_language",
     "description": (
-        "Explicitly switches and permanently saves Ultron's response language. "
+        "Explicitly switches and permanently saves NIMO's response language. "
         "CALL THIS TOOL ONLY when the user explicitly commands to change the speaking/response language, "
         "such as 'Switch to English', 'Switch to Tamil', 'Switch to Hindi', 'Switch to Telugu', "
         "'Speak in English', or 'தமிழில் பேசு'. "

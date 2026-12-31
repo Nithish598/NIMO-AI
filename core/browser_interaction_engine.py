@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/browser_interaction_engine.py — Phase 1 Universal Browser Interaction,
 Verified Scrolling, Mouse/Keyboard Primitives, Page-Load Readiness,
-Safe Modal Dismissal, and Iframe Inspection Engine for ULTRON.
+Safe Modal Dismissal, and Iframe Inspection Engine for NIMO.
 
 Architecture guarantees:
   - Runs 100% deterministically (0 LLM tokens per operation) atop `AgentBrowserClient`.
@@ -140,7 +140,7 @@ def _build_discover_scroll_containers_js() -> str:
       area: Math.round((window.innerWidth || 0) * (window.innerHeight || 0)),
     });
   }
-  window.__ultronScrollSeq = (window.__ultronScrollSeq || 0);
+  window.__nimoScrollSeq = (window.__nimoScrollSeq || 0);
   const all = document.querySelectorAll('*');
   for (const el of all) {
     if (el === document.documentElement || el === document.body || el === docEl) continue;
@@ -157,12 +157,12 @@ def _build_discover_scroll_containers_js() -> str:
     if (el.id && /^[A-Za-z_][A-Za-z0-9_\-:.]*$/.test(el.id)) {
       sel = '#' + CSS.escape(el.id);
     } else {
-      let uid = el.getAttribute('data-ultron-scroll-id');
+      let uid = el.getAttribute('data-nimo-scroll-id');
       if (!uid) {
-        uid = 'u_sc_' + (++window.__ultronScrollSeq);
-        el.setAttribute('data-ultron-scroll-id', uid);
+        uid = 'u_sc_' + (++window.__nimoScrollSeq);
+        el.setAttribute('data-nimo-scroll-id', uid);
       }
-      sel = `[data-ultron-scroll-id="${uid}"]`;
+      sel = `[data-nimo-scroll-id="${uid}"]`;
     }
     const inModal = !!el.closest('[role="dialog"], [role="alertdialog"], dialog[open], .modal, [aria-modal="true"]');
     const heading = el.querySelector('h1, h2, h3, h4, legend');
@@ -357,8 +357,8 @@ _INSPECT_MODALS_JS = r"""(() => {
             dismissSel = '#' + CSS.escape(b.id);
           } else {
             const bid = 'u_md_btn_' + (seq++);
-            b.setAttribute('data-ultron-modal-btn', bid);
-            dismissSel = `[data-ultron-modal-btn="${bid}"]`;
+            b.setAttribute('data-nimo-modal-btn', bid);
+            dismissSel = `[data-nimo-modal-btn="${bid}"]`;
           }
           break;
         }
@@ -396,12 +396,12 @@ _INSPECT_IFRAMES_JS = r"""(() => {
     } else if (ifr.name && /^[A-Za-z_][A-Za-z0-9_\-:.]*$/.test(ifr.name)) {
       sel = `iframe[name="${ifr.name}"]`;
     } else {
-      let uid = ifr.getAttribute('data-ultron-iframe-id');
+      let uid = ifr.getAttribute('data-nimo-iframe-id');
       if (!uid) {
         uid = 'u_ifr_' + (seq++);
-        ifr.setAttribute('data-ultron-iframe-id', uid);
+        ifr.setAttribute('data-nimo-iframe-id', uid);
       }
-      sel = `[data-ultron-iframe-id="${uid}"]`;
+      sel = `[data-nimo-iframe-id="${uid}"]`;
     }
     let sameOrigin = false;
     let title = clean(ifr.title || ifr.getAttribute('aria-label') || ifr.name || ifr.id || '');

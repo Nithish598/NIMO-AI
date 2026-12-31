@@ -1,6 +1,6 @@
 """
-Speech-to-Text engines for ULTRON.
-Maintained by Nithish (https://github.com/Nithish598/astra).
+Speech-to-Text engines for NIMO.
+Maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Whisper  – offline transcription via faster-whisper (VAD-buffered)
 Vosk     – offline streaming transcription (lighter)

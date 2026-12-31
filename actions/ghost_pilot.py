@@ -1,5 +1,5 @@
 """
-actions/ghost_pilot.py — The "Ghost in the Machine" Autonomous GUI Pilot for Ultron AI.
+actions/ghost_pilot.py — The "Ghost in the Machine" Autonomous GUI Pilot for NIMO AI.
 Gives the uncanny visual illusion of a sentient AI directly controlling the workstation:
   - Human-like smooth Bézier curve mouse gliding with velocity acceleration and micro-jitter.
   - Natural human-cadence typing with organic pauses on punctuation and spaces.
@@ -242,12 +242,12 @@ def ghost_pilot_handler(parameters: dict, player=None, **kwargs) -> str:
 
     try:
         if action in ("search", "browse", "google", "web"):
-            target_query = query or "Marvel Ultron Artificial Intelligence"
+            target_query = query or "Marvel NIMO Artificial Intelligence"
             browser = parameters.get("browser", "chrome")
             return ghost_search(target_query, browser=browser)
 
         elif action in ("write", "note", "type_note", "notepad"):
-            target_msg = query or "Greetings, Boss. Ultron Ghost Pilot has assumed control of the interface."
+            target_msg = query or "Greetings, Boss. NIMO Ghost Pilot has assumed control of the interface."
             return ghost_write_note(app_name, target_msg)
 
         elif action in ("type", "human_type"):

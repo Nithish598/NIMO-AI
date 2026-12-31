@@ -1,5 +1,5 @@
 """
-actions/universal_text_control.py — Auto-discovered ULTRON Action Tool for the Shared Universal Text Engine.
+actions/universal_text_control.py — Auto-discovered NIMO Action Tool for the Shared Universal Text Engine.
 
 Handles:
   - Active app/tab/website/input-field inspection (`inspect`)
@@ -218,7 +218,7 @@ TOOL = {
         "'change only this word' (strict targeted selection, NEVER Ctrl+A, asks on multiple matches!), "
         "'make this word bold/italic/red' (honest capability check — refuses on plain-text editors like Notepad), "
         "WhatsApp draft-only typing/word editing (NEVER sends!), and Gmail separate To/Subject/Body composing/editing "
-        "(prefer mcp_srv_ultron_comms_research tool='gmail_browser_control' for Chrome Gmail UI compose/send)."
+        "(prefer mcp_srv_nimo_comms_research tool='gmail_browser_control' for Chrome Gmail UI compose/send)."
     ),
     "parameters": {
         "type": "OBJECT",

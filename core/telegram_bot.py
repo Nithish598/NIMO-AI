@@ -1,5 +1,5 @@
 """
-core/telegram_bot.py — Telegram Remote Control Engine for Ultron AI.
+core/telegram_bot.py — Telegram Remote Control Engine for NIMO AI.
 Enables full remote management of your workstation from your phone via Telegram:
   - Secure authorization: pairs with the Boss's Chat ID and rejects unauthorized access.
   - Live command execution: speak or text any natural language instruction from your phone.
@@ -63,7 +63,7 @@ class TelegramBot:
             return True
 
         self._running = True
-        self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="UltronTelegramBot")
+        self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="NimoTelegramBot")
         self._thread.start()
         print(f"[Telegram] Bot daemon started (Auth Chat ID: {self.chat_id or 'Waiting for auto-pair'})")
         return True
@@ -172,7 +172,7 @@ class TelegramBot:
             self.chat_id = sender_id
             save_telegram_config(self.token, self.chat_id, enabled=True)
             welcome_msg = (
-                f"🤖 *ULTRON AI — TELEMETRIC LINK ESTABLISHED*\n"
+                f"🤖 *NIMO AI — TELEMETRIC LINK ESTABLISHED*\n"
                 f"Handshake authenticated with *{user_name}* (Chat ID: `{sender_id}`).\n"
                 f"Workstation is now cryptographically bound to this phone link, Boss.\n\n"
                 f"Type /help to inspect remote command protocols."
@@ -191,7 +191,7 @@ class TelegramBot:
 
         if cmd_lower in ("/start", "/help"):
             help_text = (
-                "🤖 *ULTRON COMMAND DIRECTIVES:*\n"
+                "🤖 *NIMO COMMAND DIRECTIVES:*\n"
                 "• `/status` — System hardware metrics (CPU/RAM/GPU/Temp)\n"
                 "• `/screen` — Live desktop screenshot\n"
                 "• `/camera` — Live webcam snapshot\n"
@@ -300,7 +300,7 @@ class TelegramBot:
                 self.send_message(f"SFX error: {e}")
             return
 
-        # ── Natural Language Directive (Dispatched to Ultron Engine) ──────────
+        # ── Natural Language Directive (Dispatched to NIMO Engine) ──────────
         self.send_message("🧠 Processing directive...")
         if self.executor:
             try:
@@ -309,7 +309,7 @@ class TelegramBot:
             except Exception as e:
                 self.send_message(f"Execution error: {e}")
         else:
-            self.send_message("Ultron execution engine is not attached.")
+            self.send_message("NIMO execution engine is not attached.")
 
 
 # ── Global Singleton Management ──────────────────────────────────────────────

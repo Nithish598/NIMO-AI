@@ -1,5 +1,5 @@
 """
-actions/war_room.py — Multi-Monitor Command Matrix for ULTRON.
+actions/war_room.py — Multi-Monitor Command Matrix for NIMO.
 Transforms your workstation into a multi-monitor command center:
   - Multi-Monitor Hardware Detection & Resolution Mapping via Win32.
   - War Room Matrix Deployment: automatically organizes primary and secondary displays.
@@ -137,10 +137,10 @@ def launch_matrix_rain() -> str:
 
     cmd = (
         'powershell.exe -NoProfile -Command "'
-        "$host.UI.RawUI.WindowTitle = 'ULTRON MATRIX TELEMETRY'; "
+        "$host.UI.RawUI.WindowTitle = 'NIMO MATRIX TELEMETRY'; "
         "$host.UI.RawUI.ForegroundColor = 'Green'; "
         "$chars = '0123456789ABCDEF!@#$%^&*+-~'; "
-        "Write-Host '=== ULTRON CYBERNETIC MATRIX INITIALIZED ===' -ForegroundColor Cyan; "
+        "Write-Host '=== NIMO CYBERNETIC MATRIX INITIALIZED ===' -ForegroundColor Cyan; "
         "for ($i=0; $i -lt 120; $i++) { "
         "  $line = -join (1..75 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] }); "
         "  Write-Host $line; Start-Sleep -Milliseconds 25 "

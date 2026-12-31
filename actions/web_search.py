@@ -1,11 +1,11 @@
 """
-actions/web_search.py — Google-Powered Latest Web Search & Live News Action for ULTRON.
+actions/web_search.py — Google-Powered Latest Web Search & Live News Action for NIMO.
 
 Routes searches through core/google_search_engine.py:
 - Primary Google Search (Serper.dev Google SERP + Gemini Google Search Grounding when active)
 - Specialized verified live adapters (GoodReturns India Gold Rate + Yahoo spot cross-check,
   Wikipedia REST tech-disambiguated summaries, Google News RSS India, live shopping & specs)
-- Preserves ULTRON's older UI display (no embedded Chrome-like panel)
+- Preserves NIMO's older UI display (no embedded Chrome-like panel)
 - Simple Date & Time queries return verified clock output without opening any search box
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from core.web_intelligence import (
 
 
 def _format_voice_and_log_summary(res: dict[str, Any]) -> str:
-    """Format a concise, accurate, strictly grounded summary for ULTRON voice & older display."""
+    """Format a concise, accurate, strictly grounded summary for NIMO voice & older display."""
     if res.get("offline"):
         return (
             "Internet appears offline; live search results could not be retrieved. "

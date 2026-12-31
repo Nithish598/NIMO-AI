@@ -11,7 +11,7 @@ Provides a single deterministic, unit-testable editing model distinguishing:
   - SUBMIT (only when explicitly requested)
 
 Also detects unsupported rich-text formatting requests for plain-text Notepad
-(per-word font color, bold, italic, underline, font family/size) so ULTRON reports
+(per-word font color, bold, italic, underline, font family/size) so NIMO reports
 the limitation honestly instead of pretending formatting was applied.
 """
 from __future__ import annotations

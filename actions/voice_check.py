@@ -3,7 +3,7 @@ actions/voice_check.py — Optional On-Demand Silero VAD + Faster-Whisper Rechec
 
 Strictly for checking Silero VAD/Whisper status, re-checking unclear Tamil or English
 audio segments, or unloading Whisper from RAM.
-Does NOT intercept or perform email dictation — emails stay completely on ULTRON's
+Does NOT intercept or perform email dictation — emails stay completely on NIMO's
 existing Gmail / Gemini Live pipeline!
 """
 from __future__ import annotations

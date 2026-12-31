@@ -1,3 +1,4 @@
+// NIMO — Windows UI Automation Helper (adapted from MIT-licensed Opensky).
 // Reads the buttons of the window in front through Windows UI Automation.
 // It runs in its own process, because a single app that doesn't answer can block
 // it for good. Requests carry only a process ID, flags, a window token and a point.

@@ -405,7 +405,7 @@ def enter_unicode_text(text: str, method: str = "auto") -> tuple[bool, str]:
 # ── Low-Level Screen Capture, OCR & OpenCV Helpers ───────────────────────────
 
 def _get_ocr_ps1() -> Path:
-    ps1 = Path(tempfile.gettempdir()) / "ultron_winrt_ocr.ps1"
+    ps1 = Path(tempfile.gettempdir()) / "nimo_winrt_ocr.ps1"
     if not ps1.exists() or ps1.read_text(encoding="utf-8") != _WINRT_OCR_SCRIPT:
         ps1.write_text(_WINRT_OCR_SCRIPT, encoding="utf-8")
     return ps1
@@ -531,7 +531,7 @@ def read_ocr_lines(
         pass
 
     # Windows native WinRT OcrEngine subprocess fallback (only if in-process winrt unavailable)
-    tmp_img = Path(tempfile.gettempdir()) / f"ultron_wa_ocr_{os.getpid()}.png"
+    tmp_img = Path(tempfile.gettempdir()) / f"nimo_wa_ocr_{os.getpid()}.png"
     try:
         cv2.imwrite(str(tmp_img), bgr)
         ps1 = _get_ocr_ps1()
@@ -713,7 +713,7 @@ def _enum_whatsapp_windows() -> list[tuple[int, str, str, bool, tuple[int, int, 
 
 
 def _focus_hwnd(hwnd: int, maximize: bool = False) -> None:
-    """Force WhatsApp window reliably to foreground even over fullscreen Ultron HUD."""
+    """Force WhatsApp window reliably to foreground even over fullscreen NIMO HUD."""
     if not _WIN32 or not hwnd:
         return
     try:
@@ -737,8 +737,8 @@ def _focus_hwnd(hwnd: int, maximize: bool = False) -> None:
         fg = win32gui.GetForegroundWindow()
         if fg and fg != hwnd:
             fg_title = (win32gui.GetWindowText(fg) or "").lower()
-            # If Ultron's fullscreen HUD is covering the desktop, minimize it cleanly so clicks hit WhatsApp
-            if "ultron" in fg_title or "jarvis" in fg_title:
+            # If NIMO's fullscreen HUD is covering the desktop, minimize it cleanly so clicks hit WhatsApp
+            if "nimo" in fg_title or "jarvis" in fg_title:
                 try:
                     win32gui.ShowWindow(fg, win32con.SW_SHOWMINNOACTIVE)
                 except Exception:

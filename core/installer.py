@@ -1,6 +1,6 @@
 """
 NIMO (நிமோ) — Dependency auto-installer.
-Maintained by Nithish (https://github.com/Nithish598/astra).
+Maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Called automatically on first launch and after engine reconfiguration.
 Installs only the packages that are actually missing, then exits cleanly.

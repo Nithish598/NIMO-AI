@@ -1,5 +1,5 @@
 """
-actions/story_control.py — Auto-Discovered Continuous Storytelling Tool for ULTRON.
+actions/story_control.py — Auto-Discovered Continuous Storytelling Tool for NIMO.
 
 Call this whenever the user asks for a story (short, normal, long, funny, moral, adventure,
 mystery, bedtime, educational, Tamil, or English), asks to continue a paused/interrupted story,

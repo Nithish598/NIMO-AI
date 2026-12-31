@@ -2,7 +2,7 @@
 core/intelligent_router.py — Intelligent Multi-App & MCP Task Router (Phases 12 & 13).
 
 Parses complete natural Tamil, Tanglish, and English desktop/application commands
-and routes them cleanly according to ULTRON's priority order:
+and routes them cleanly according to NIMO's priority order:
   1. Verified MCP server tools (`mcp_<tool>`)
   2. Official CLIs / Windows APIs / Scripting (`winget`, `code.cmd`, Photoshop COM)
   3. Native Chrome / Browser Automation
@@ -487,7 +487,7 @@ def route_intelligent_command(raw_text: str) -> Optional[RoutedTask]:
                     params={
                         "action": "draft",
                         "to": m_to.group(1).strip(),
-                        "subject": (m_subj.group(1).strip() if m_subj else "Draft from ULTRON"),
+                        "subject": (m_subj.group(1).strip() if m_subj else "Draft from NIMO"),
                         "body": (m_body.group(1).strip() if m_body else ""),
                     },
                     category="gmail_draft",
@@ -555,7 +555,7 @@ def route_intelligent_command(raw_text: str) -> Optional[RoutedTask]:
     if "online compiler" in low or "online python" in low or "online html" in low:
         lang = "html" if "html" in low else ("javascript" if "javascript" in low or "js" in low else ("cpp" if "c++" in low or "cpp" in low else "python"))
         comp = "onecompiler" if lang == "html" else "programiz"
-        sample = "<!DOCTYPE html><html><body><h1>Hello from ULTRON</h1></body></html>" if lang == "html" else "print('Hello from ULTRON')"
+        sample = "<!DOCTYPE html><html><body><h1>Hello from NIMO</h1></body></html>" if lang == "html" else "print('Hello from NIMO')"
         return RoutedTask(tool="mcp_online_compiler_run", params={"compiler": comp, "language": lang, "code": sample}, category="online_compiler", control_layer="mcp", raw=text)
 
     # 1C-3. SEO Technical Audit & Keyword Research (Phase 17)

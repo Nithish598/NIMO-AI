@@ -1,5 +1,5 @@
 """
-actions/autonomous_agent.py — ULTRON Auto-Discovered Autonomous Task Orchestrator Tool.
+actions/autonomous_agent.py — NIMO Auto-Discovered Autonomous Task Orchestrator Tool.
 
 Allows Gemini Live or text chat to delegate complex multi-step engineering,
 research, and Windows desktop workflows to `core/task_orchestrator.py` with
@@ -25,7 +25,7 @@ def autonomous_task(parameters: dict, player=None, speak=None, response=None, se
 
     goal = str(params.get("goal") or params.get("task") or "").strip()
     if not goal:
-        return json.dumps({"ok": False, "verification_status": "FAILED", "error": "Provide a clear multi-step 'goal' for ULTRON's autonomous orchestrator."})
+        return json.dumps({"ok": False, "verification_status": "FAILED", "error": "Provide a clear multi-step 'goal' for NIMO's autonomous orchestrator."})
 
     proj_dir_raw = str(params.get("project_dir") or "").strip()
     if proj_dir_raw:

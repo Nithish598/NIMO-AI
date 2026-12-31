@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/hand_tracking_mode.py — Restored Original Working Minority Hand Gesture Engine (+ 0.5s Dwell).
 
-Restores the exact proven, crisp, repeatable hand-gesture algorithm from ULTRON's original
+Restores the exact proven, crisp, repeatable hand-gesture algorithm from NIMO's original
 `actions/gesture_control.py` backup (`hand_face_eye_tracking_20261228_233728`), keeping ONLY:
   - Centralized `InputControlAgent` routing (`move_tracking_cursor`, `tracking_click`, `tracking_scroll`)
   - Centralized single-owner `CameraTrackingManager` (`CAP_DSHOW` + `MJPG 640x480 @ 30 FPS`, zero MSMF stall)
@@ -124,7 +124,7 @@ def load_hand_config() -> dict[str, Any]:
 # ── Exact Original Working CursorStabilizer ──────────────────────────────────
 
 class OriginalCursorStabilizer:
-    """Exact proven 4-stage stabilizer from ULTRON's original Minority gesture_control.py."""
+    """Exact proven 4-stage stabilizer from NIMO's original Minority gesture_control.py."""
 
     def __init__(self, cfg: Optional[dict[str, Any]] = None) -> None:
         c = cfg or load_hand_config()

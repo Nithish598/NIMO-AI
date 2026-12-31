@@ -1,7 +1,7 @@
 """
 actions/opensky_integration.py — Autonomous Windows Computer-Use Tool (OpenSky + Freefall).
 
-Replaces the legacy placeholder stub with ULTRON's real unified desktop control tool:
+Replaces the legacy placeholder stub with NIMO's real unified desktop control tool:
   - OpenSky out-of-process UI Automation inspection & InvokePattern control pressing
   - Freefall 3-stage ChangeGate observation & tagged Win32 SendInput actuation
   - Windows File Explorer, Drives, Recycle Bin, Settings, Window Focus & App Launch

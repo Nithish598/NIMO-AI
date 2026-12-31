@@ -1,5 +1,5 @@
 """
-actions/workspace_recall.py — Neural Workspace Recall & Total Memory Engine for Ultron AI.
+actions/workspace_recall.py — Neural Workspace Recall & Total Memory Engine for NIMO AI.
 
 Maintains a local, encrypted SQLite full-text search (FTS5) semantic index of workspace
 activity, terminal commands, copied code snippets, user notes, and past tasks.
@@ -77,7 +77,7 @@ def _get_db() -> sqlite3.Connection:
 
 
 def remember(content: str, category: str = "general", source: str = "user_input", metadata: dict | None = None) -> str:
-    """Store an explicit memory, fact, command, or code snippet into Ultron's memory."""
+    """Store an explicit memory, fact, command, or code snippet into NIMO's memory."""
     clean = (content or "").strip()
     if not clean:
         return "Cannot store empty memory."
@@ -95,7 +95,7 @@ def remember(content: str, category: str = "general", source: str = "user_input"
                 (now_t, now_utc, category.lower().strip(), source.strip(), clean, meta_json)
             )
             mem_id = cur.lastrowid
-        return f"Memory stored in Ultron Neural Archive [ID #{mem_id} | Category: {category}]: '{clean[:80]}...'"
+        return f"Memory stored in NIMO Neural Archive [ID #{mem_id} | Category: {category}]: '{clean[:80]}...'"
     finally:
         conn.close()
 
@@ -138,7 +138,7 @@ def search_memories(query: str, limit: int = 8) -> str:
             rows = cur.fetchall()
 
         if not rows:
-            return f"No memories found matching '{query}' in Ultron's Neural Archive."
+            return f"No memories found matching '{query}' in NIMO's Neural Archive."
 
         lines = [
             f"🧠 NEURAL WORKSPACE RECALL — Search: '{query}'",
@@ -223,7 +223,7 @@ def recent_memories(limit: int = 10) -> str:
         )
         rows = cur.fetchall()
         if not rows:
-            return "Ultron Neural Archive is currently empty. Use 'remember' or 'snapshot' to begin indexing."
+            return "NIMO Neural Archive is currently empty. Use 'remember' or 'snapshot' to begin indexing."
 
         lines = [
             f"🧠 RECENT WORKSPACE ARCHIVE — Last {len(rows)} entries:",
@@ -255,7 +255,7 @@ def memory_stats() -> str:
         cat_breakdown = ", ".join(f"{c}: {n}" for c, n in cur.fetchall())
 
         return (
-            f"🧠 ULTRON NEURAL ARCHIVE METRICS:\n"
+            f"🧠 NIMO NEURAL ARCHIVE METRICS:\n"
             f"• Total Indexed Memories: {total_count}\n"
             f"• Categories:             {total_cats} ({cat_breakdown or 'None'})\n"
             f"• Storage Footprint:       {db_size_kb:.1f} KB (Local SQLite FTS5)\n"
@@ -302,7 +302,7 @@ def workspace_recall(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "workspace_recall",
     "description": (
-        "Neural Workspace Recall & Total Memory Engine for Ultron. "
+        "Neural Workspace Recall & Total Memory Engine for NIMO. "
         "Searches past workspace activity, terminal commands, copied code snippets, user notes, and past tasks (search), "
         "explicitly stores facts, instructions, commands, or code into memory (remember), "
         "captures live clipboard and foreground window states (snapshot), "

@@ -1,13 +1,13 @@
 """
-actions/workspace_matrix.py — Workspace Matrix & Mood-Aware Environment Orchestrator for Ultron AI.
+actions/workspace_matrix.py — Workspace Matrix & Mood-Aware Environment Orchestrator for NIMO AI.
 
 Orchestrates comprehensive multi-app and environmental workstation setups based on user mood, intent, or activity:
-  - "Ultron, aaj mere coding ka man hai" / "I feel like coding today" -> Developer Matrix (IDE, terminal, GitHub, lo-fi, focus lighting)
-  - "Ultron, aaj gaming ka man hai" / "Gaming mode on karo" -> Gaming Overdrive (Steam, Discord, volume boost, combat lighting)
-  - "Ultron, aaj padhai ka man hai" / "Study mode" -> Research Sanctuary (Notion/Obsidian, arXiv/Scholar, warm lighting, ambient acoustics)
-  - "Ultron, cyber audit mode" / "Recon setup" -> Security Operations (Terminal, network auditor, sentry HUD, tactical lighting)
-  - "Ultron, chill mode" / "Movie dekhna hai" -> Cinema Lounge (Netflix/YouTube, dimmed displays, immersive audio)
-  - "Ultron, video editing setup" -> Creative Studio (CapCut/Premiere/Blender, balanced acoustics)
+  - "NIMO, aaj mere coding ka man hai" / "I feel like coding today" -> Developer Matrix (IDE, terminal, GitHub, lo-fi, focus lighting)
+  - "NIMO, aaj gaming ka man hai" / "Gaming mode on karo" -> Gaming Overdrive (Steam, Discord, volume boost, combat lighting)
+  - "NIMO, aaj padhai ka man hai" / "Study mode" -> Research Sanctuary (Notion/Obsidian, arXiv/Scholar, warm lighting, ambient acoustics)
+  - "NIMO, cyber audit mode" / "Recon setup" -> Security Operations (Terminal, network auditor, sentry HUD, tactical lighting)
+  - "NIMO, chill mode" / "Movie dekhna hai" -> Cinema Lounge (Netflix/YouTube, dimmed displays, immersive audio)
+  - "NIMO, video editing setup" -> Creative Studio (CapCut/Premiere/Blender, balanced acoustics)
   - Custom user presets: Persistent storage in memory/workspace_presets.json.
 
 Fully cross-platform (Windows, macOS, Linux).
@@ -415,7 +415,7 @@ def orchestrate_workspace(
     target_project = project_path or str(_BASE_DIR)
 
     lines = [
-        f"[+] ULTRON WORKSPACE MATRIX // {title}",
+        f"[+] NIMO WORKSPACE MATRIX // {title}",
         "=" * 60,
     ]
 
@@ -503,7 +503,7 @@ def list_workspace_presets() -> str:
     """Format and return all available workspace presets."""
     presets = _load_presets()
     lines = [
-        "[+] ULTRON WORKSPACE PRESET REGISTRY",
+        "[+] NIMO WORKSPACE PRESET REGISTRY",
         "=" * 60,
     ]
     for key, data in presets.items():
@@ -556,11 +556,11 @@ def save_workspace_preset(
     presets[clean_name] = new_preset
     ok = _save_presets(presets)
     if ok:
-        return f"Successfully saved preset '{clean_name}'. You can activate it anytime with 'Ultron, switch to {clean_name} mode'."
+        return f"Successfully saved preset '{clean_name}'. You can activate it anytime with 'NIMO, switch to {clean_name} mode'."
     return f"Failed to persist preset '{clean_name}'."
 
 
-# ── Action Entrypoint for Ultron Action Loader ─────────────────────────────────
+# ── Action Entrypoint for NIMO Action Loader ─────────────────────────────────
 def workspace_matrix(
     parameters=None,
     response=None,
@@ -614,7 +614,7 @@ def workspace_matrix(
 TOOL = {
     "name": "workspace_matrix",
     "description": (
-        "Workspace Matrix & Mood Orchestrator for Ultron. "
+        "Workspace Matrix & Mood Orchestrator for NIMO. "
         "Intelligently understands user mood, intent, or desired activity in English, Hindi, or Hinglish "
         "and automatically configures the entire workstation (launches code editor/apps, opens project directory in terminal, "
         "deploys documentation/browser portals, sets optimal volume/display brightness, triggers focus lighting, and starts lo-fi/soundtracks). "

@@ -260,7 +260,7 @@ NIMO/
 
 ### 1. Clone the Repository
 ```powershell
-git clone https://github.com/Nithish598/astra.git
+git clone https://github.com/Nithish598/NIMO-AI.git
 cd astra
 ```
 
@@ -302,7 +302,7 @@ Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/
     "model": "models/gemini-3.1-flash-live-preview",
     "voice_profile": "Leda",
     "language": "en-US",
-    "ultron_voice_warp": false,
+    "nimo_voice_warp": false,
     "user_name": "User",
     "camera_index": 0
 }
@@ -338,7 +338,7 @@ Third-Year B.Sc. Computer Science Student · Aspiring AI Engineer
 
 **Technical Interests:** Artificial Intelligence · Generative AI · Agentic AI · Autonomous AI Agents · Python Development · Machine Learning · Deep Learning · Natural Language Processing · Computer Vision · Multimodal AI · Intelligent Automation · Human-Computer Interaction · Software Engineering
 
-**GitHub:** [github.com/Nithish598/astra](https://github.com/Nithish598/astra)
+**GitHub:** [github.com/Nithish598/NIMO-AI](https://github.com/Nithish598/NIMO-AI)
 
 ---
 

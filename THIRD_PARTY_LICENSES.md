@@ -1,6 +1,6 @@
 # Third-Party Open-Source Licenses & Attribution
 
-ULTRON incorporates adapted architectural components and Windows-compatible utilities from the following MIT-licensed open-source reference projects. Neither project is OpenAI's proprietary Skydive source code.
+NIMO incorporates adapted architectural components and Windows-compatible utilities from the following MIT-licensed open-source reference projects. Neither project is OpenAI's proprietary Skydive source code.
 
 ---
 
@@ -42,7 +42,7 @@ SOFTWARE.
 - **Used / Adapted Components:**
   - 4-layer Windows Safety Gate rules (cmd/PowerShell obfuscation normalization, cross-command typed-line assembly, destructive/credential/payment confirmation floors, `msvcrt.locking` single-active-agent lock) adapted into `core/safety_gate.py`.
   - Low-level Win32 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` Esc×2 emergency stop and `OUR_TAG = 0x05C7D1FE` self-input tagging adapted into `core/safety_gate.py` & `core/autonomous_computer_use.py`.
-  - 3-stage Screen `ChangeGate` (luma diff + 4×4 cell diff with caret-blink filtering), 6-clock performance telemetry, and MCP desktop-tool schema conventions adapted into `core/autonomous_computer_use.py`, `core/mcp_servers/ultron_desktop_mcp.py`, and `core/task_orchestrator.py`.
+  - 3-stage Screen `ChangeGate` (luma diff + 4×4 cell diff with caret-blink filtering), 6-clock performance telemetry, and MCP desktop-tool schema conventions adapted into `core/autonomous_computer_use.py`, `core/mcp_servers/nimo_desktop_mcp.py`, and `core/task_orchestrator.py`.
 - **License:** MIT License
 
 ```text

@@ -1,7 +1,7 @@
 """
 core/input_control_agent.py — PRIORITY 2: Advanced Mouse and Keyboard Control Agent.
 
-Centralized, single-owner Windows 11 input controller for ALL ULTRON agents.
+Centralized, single-owner Windows 11 input controller for ALL NIMO agents.
 Receives verified targets from `ScreenIntelligenceAgent`, enforces coordinate/DPI/focus
 validation, tracks key-down & mouse-button states, supports task ownership & cancellation,
 and guarantees `release_all_inputs()` on every exit or error path.
@@ -351,7 +351,7 @@ class MouseKeyboardControlAgent:
         return cx, cy
 
     def get_active_monitor(self, prefer_foreground: bool = True) -> dict[str, Any]:
-        """Identify the ACTUAL active monitor dynamically (foreground non-ULTRON window -> cursor monitor -> primary).
+        """Identify the ACTUAL active monitor dynamically (foreground non-NIMO window -> cursor monitor -> primary).
         Returns exact live bounds, DPI, display scale, and center_x=(left+right)//2, center_y=(top+bottom)//2."""
         geom = self.get_desktop_geometry()
         monitors = geom.get("monitors") or []
@@ -404,7 +404,7 @@ class MouseKeyboardControlAgent:
         return out
 
     def get_active_window_center(self, skip_self: bool = True) -> Optional[tuple[int, int, dict[str, Any]]]:
-        """Compute the exact center of the currently active (or top visible non-ULTRON) window."""
+        """Compute the exact center of the currently active (or top visible non-NIMO) window."""
         import os as _os
         my_pid = _os.getpid()
         win = self.screen.get_active_window()
@@ -926,14 +926,14 @@ class MouseKeyboardControlAgent:
 
         # Read existing text first without altering it
         prev_clip = _clipboard_read()
-        _clipboard_write("__ULTRON_APPEND_CHECK__")
+        _clipboard_write("__NIMO_APPEND_CHECK__")
         time.sleep(0.04)
         self.select_all(task_id=task_id)
         time.sleep(0.05)
         self.copy(task_id=task_id)
         time.sleep(0.07)
         existing = _clipboard_read() or ""
-        if existing == "__ULTRON_APPEND_CHECK__":
+        if existing == "__NIMO_APPEND_CHECK__":
             existing = ""
         if isinstance(prev_clip, str):
             _clipboard_write(prev_clip)
@@ -974,7 +974,7 @@ class MouseKeyboardControlAgent:
         """Replace a specific previous phrase inside the active field while preserving all other text."""
         t0 = time.perf_counter()
         prev_clip = _clipboard_read()
-        _clipboard_write("__ULTRON_CORRECT_CHECK__")
+        _clipboard_write("__NIMO_CORRECT_CHECK__")
         self.select_all(task_id=task_id)
         time.sleep(0.05)
         self.copy(task_id=task_id)
@@ -982,7 +982,7 @@ class MouseKeyboardControlAgent:
         existing = _clipboard_read() or ""
         if isinstance(prev_clip, str):
             _clipboard_write(prev_clip)
-        if existing == "__ULTRON_CORRECT_CHECK__" or old_phrase not in existing:
+        if existing == "__NIMO_CORRECT_CHECK__" or old_phrase not in existing:
             self.press_key("end", task_id=task_id)
             return InputOperationResult(
                 ok=False, operation="correct_text", observed_text=existing,
@@ -2031,7 +2031,7 @@ class MouseKeyboardControlAgent:
         dup = False
         if verify_via_clipboard:
             prev_clip = _clipboard_read()
-            _clipboard_write("__ULTRON_READBACK_SENTINEL__")
+            _clipboard_write("__NIMO_READBACK_SENTINEL__")
             time.sleep(0.05)
             self.select_all()
             time.sleep(0.05)
@@ -2040,7 +2040,7 @@ class MouseKeyboardControlAgent:
             got = _clipboard_read()
             if isinstance(prev_clip, str):
                 _clipboard_write(prev_clip)
-            if got is not None and got != "__ULTRON_READBACK_SENTINEL__":
+            if got is not None and got != "__NIMO_READBACK_SENTINEL__":
                 observed = got.replace("\r\n", "\n")
                 exp_nfc = unicodedata.normalize("NFC", clean)
                 obs_nfc = unicodedata.normalize("NFC", observed)
@@ -2370,15 +2370,15 @@ class MouseKeyboardControlAgent:
         return InputOperationResult(ok=False, operation="move", message="Provide (x, y) coordinates or a target location/element.")
 
     def _search_taskbar_and_visible_windows_uia(self, query: str, control_type: str = "") -> Optional[DetectedControl]:
-        """Search Windows Taskbar (Shell_TrayWnd) and top visible non-ULTRON windows via UIA
-        so clicks succeed even when ULTRON HUD is foreground or the button is on the taskbar/Settings/Explorer!"""
+        """Search Windows Taskbar (Shell_TrayWnd) and top visible non-NIMO windows via UIA
+        so clicks succeed even when NIMO HUD is foreground or the button is on the taskbar/Settings/Explorer!"""
         import os as _os
         my_pid = _os.getpid()
         q_low = (query or "").strip().lower()
         if not q_low:
             return None
 
-        # 1. Inspect top visible non-ULTRON windows (Settings, Chrome, Paint, Explorer, Notepad, WhatsApp)
+        # 1. Inspect top visible non-NIMO windows (Settings, Chrome, Paint, Explorer, Notepad, WhatsApp)
         candidate_hwnds: list[int] = []
         try:
             from core.autonomous_computer_use import list_visible_windows
@@ -2443,7 +2443,7 @@ class MouseKeyboardControlAgent:
         ):
             return None
 
-        # Choose target visible non-ULTRON window (if ULTRON HUD is foreground, pick top app window behind it)
+        # Choose target visible non-NIMO window (if NIMO HUD is foreground, pick top app window behind it)
         tgt_hwnd = 0
         win_dict: dict[str, Any] = {}
         win_rect = {"left": 0, "top": 0, "right": 1920, "bottom": 1080, "width": 1920, "height": 1080}
@@ -2835,9 +2835,9 @@ class MouseKeyboardControlAgent:
           0. Tier-0 UniversalScreenGrounder (4-tier UIA/OpenCV/Cropped-SoM) + Native C++ IUIAutomation (~40-180ms!).
           1. Named desktop regions ('top-right corner', 'center', 'chrome address bar', 'taskbar').
           2. Directional / visual / relative queries -> region-first UIA/CDP/OCR + cropped Gemini Vision.
-          3. Active non-ULTRON foreground window UIA / WinRT OCR.
+          3. Active non-NIMO foreground window UIA / WinRT OCR.
           4. Full-screen fresh capture + WinRT OCR across ENTIRE desktop.
-          5. Taskbar & top visible non-ULTRON window UIA + general natural-language/vision fallback.
+          5. Taskbar & top visible non-NIMO window UIA + general natural-language/vision fallback.
           Enforces single authoritative action_id (zero duplicate clicks) and NEVER scrolls while locating visible targets."""
         import os as _os
         import re as _re
@@ -3174,7 +3174,7 @@ class MouseKeyboardControlAgent:
                     elapsed_ms=(time.perf_counter() - t0) * 1000.0,
                 )
 
-        # Tier 2B: Active non-ULTRON foreground window UIA (fast path: ~50-100ms!; skip 4.4s WhatsApp WebView2 UIA!)
+        # Tier 2B: Active non-NIMO foreground window UIA (fast path: ~50-100ms!; skip 4.4s WhatsApp WebView2 UIA!)
         if ctrl is None and not fg_is_self and not is_whatsapp_target_win:
             before_snap = before_snap or self.screen.capture(mode="active_window", include_uia=True, include_ocr=False)
             m_fg = self.screen.find_target(q, control_type=control_type, snapshot=before_snap)
@@ -3204,7 +3204,7 @@ class MouseKeyboardControlAgent:
             if m_ocr.found and m_ocr.target is not None and not m_ocr.ambiguous:
                 ctrl = m_ocr.target
 
-        # Tier 4: Top visible non-ULTRON windows + Windows Taskbar UIA (icon-only buttons like Start/New folder/Settings)
+        # Tier 4: Top visible non-NIMO windows + Windows Taskbar UIA (icon-only buttons like Start/New folder/Settings)
         if ctrl is None:
             ctrl = self._search_taskbar_and_visible_windows_uia(q, control_type=control_type)
             if ctrl is not None and before_snap is None:

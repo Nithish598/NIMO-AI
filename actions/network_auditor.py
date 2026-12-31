@@ -1,5 +1,5 @@
 """
-actions/network_auditor.py — Autonomous Network Infrastructure & Security Auditor for Ultron AI.
+actions/network_auditor.py — Autonomous Network Infrastructure & Security Auditor for NIMO AI.
 
 Provides deep cyber auditing, local listening socket inspection, SSL/TLS certificate analysis,
 DNS resolver health & leak benchmarking, network interface configuration audits, active connection tracking,
@@ -26,7 +26,7 @@ try:
 except ImportError:
     _PSUTIL = False
 
-# Lazy-loaded when DNS/footprint audits run (saves ~235 ms at ULTRON startup)
+# Lazy-loaded when DNS/footprint audits run (saves ~235 ms at NIMO startup)
 def _load_dnspython():
     try:
         import dns.resolver as _dns_res
@@ -574,10 +574,10 @@ def audit_security_posture() -> str:
     """
     Master full-spectrum network security posture audit.
     Evaluates listening ports, Wi-Fi ciphers, DNS latency, external footprint,
-    and assigns an Ultron Security Rating with tactical recommendations.
+    and assigns an NIMO Security Rating with tactical recommendations.
     """
     lines = [
-        "🌐 ULTRON OVERLORD — MASTER CYBER AUDIT REPORT",
+        "🌐 NIMO OVERLORD — MASTER CYBER AUDIT REPORT",
         "═" * 60,
     ]
 
@@ -675,7 +675,7 @@ def audit_security_posture() -> str:
         posture_badge = "🔴 DEFENSE COMPROMISED"
 
     lines.append("─" * 60)
-    lines.append(f"🛡️ ULTRON SECURITY INDEX: {score}/100 — {posture_badge}")
+    lines.append(f"🛡️ NIMO SECURITY INDEX: {score}/100 — {posture_badge}")
     lines.append(f"Cyber Posture: {verdict}")
 
     if warnings:
@@ -726,7 +726,7 @@ def network_auditor(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "network_auditor",
     "description": (
-        "Ultron Network Security & Infrastructure Auditor. Conducts comprehensive cyber auditing including: "
+        "NIMO Network Security & Infrastructure Auditor. Conducts comprehensive cyber auditing including: "
         "inspecting local listening ports and binding processes (audit_listening_ports), "
         "analyzing SSL/TLS certificates, expiry dates, and cipher security (ssl_audit), "
         "benchmarking DNS resolver speed and detecting cache divergences (dns_audit), "

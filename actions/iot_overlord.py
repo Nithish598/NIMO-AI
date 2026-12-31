@@ -1,5 +1,5 @@
 """
-actions/iot_overlord.py — Project Genesis: Full IoT Smart Room Dominion for Ultron AI.
+actions/iot_overlord.py — Project Genesis: Full IoT Smart Room Dominion for NIMO AI.
 
 Controls local smart lighting, plugs, appliances, and Home Assistant / Tuya / MQTT systems.
 Executes cinematic environmental presets (Crimson Alert, Coding Matrix Cyan, Warm Amber Focus,
@@ -123,13 +123,13 @@ def set_room_theme(theme_name: str, entity_id: str = "light.all") -> str:
 
 def execute_lockdown_protocol() -> str:
     """
-    Executes Ultron Lockdown Protocol:
+    Executes NIMO Lockdown Protocol:
     1. Sets smart lighting to crimson red alert.
     2. Arms the Sentry surveillance webcam.
     3. Locks the Windows workstation screen.
     """
     lines = [
-        "[LOCKDOWN] INITIATING ULTRON LOCKDOWN PROTOCOL",
+        "[LOCKDOWN] INITIATING NIMO LOCKDOWN PROTOCOL",
         "=" * 55,
     ]
 
@@ -276,7 +276,7 @@ def iot_overlord(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "iot_overlord",
     "description": (
-        "Project Genesis: Full IoT Smart Room Dominion for Ultron AI. "
+        "Project Genesis: Full IoT Smart Room Dominion for NIMO AI. "
         "Synchronizes room lighting and atmosphere to cinematic themes ('crimson', 'cyan', 'matrix', 'amber', 'daylight', 'stealth') (theme), "
         "executes the emergency Lockdown Protocol (screen locked, red alert, sentry armed) (lockdown), "
         "activates ambient Focus Mode (focus_mode), "

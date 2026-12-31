@@ -1,5 +1,5 @@
 """
-actions/personal_website_builder.py — Dynamically Synthesized Autonomous Tool for Ultron AI.
+actions/personal_website_builder.py — Dynamically Synthesized Autonomous Tool for NIMO AI.
 Synthesized via Project Prometheus on 2026-12-18 20:40:17 UTC.
 """
 from __future__ import annotations
@@ -21,11 +21,11 @@ def personal_website_builder(parameters: dict, player=None, **kwargs) -> str:
         except Exception:
             pass
 
-    # Execution logic synthesized by Ultron
+    # Execution logic synthesized by NIMO
     result_lines = [
         f"[PERSONAL_WEBSITE_BUILDER] Directive successfully processed.",
         f"Parameter input: '{query}'",
-        "Status: Execution verified inside Ultron neural runtime."
+        "Status: Execution verified inside NIMO neural runtime."
     ]
     return "\n".join(result_lines)
 

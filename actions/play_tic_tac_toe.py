@@ -53,7 +53,7 @@ def play_game():
     while game.empty_squares():
         if letter == 'O':
             square = random.choice(game.available_moves())
-            print(f'Ultron (O) makes a move to square {square}')
+            print(f'NIMO (O) makes a move to square {square}')
         else:
             # For simplicity in this context, we'll ask the user here directly.
             # In a real tool integration, the user's move would come from the next prompt.

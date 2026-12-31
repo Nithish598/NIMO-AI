@@ -53,12 +53,12 @@ def resolve_folder_target(target: str) -> str:
         return f"{low[0].upper()}:\\"
     if low.startswith("c:") or low.startswith("d:") or low.startswith("e:"):
         return t
-    # If bare folder name (e.g. "Bandicam", "Ultron"), check standard Windows user folders + ULTRON root
+    # If bare folder name (e.g. "Bandicam", "NIMO"), check standard Windows user folders + NIMO root
     clean_name = re.sub(r"\s+folder\s*$", "", t, flags=re.I).strip() if t else ""
     if clean_name and ("\\" not in clean_name and "/" not in clean_name):
-        ultron_root = Path(__file__).resolve().parent.parent
-        if clean_name.lower() == ultron_root.name.lower() and ultron_root.is_dir():
-            return str(ultron_root)
+        nimo_root = Path(__file__).resolve().parent.parent
+        if clean_name.lower() == nimo_root.name.lower() and nimo_root.is_dir():
+            return str(nimo_root)
         search_parents = [
             Path.home() / "Videos",
             Path.home() / "Desktop",
@@ -69,7 +69,7 @@ def resolve_folder_target(target: str) -> str:
             Path.home() / "OneDrive" / "Documents",
             Path.home() / "OneDrive" / "Pictures",
             Path.home(),
-            ultron_root.parent,
+            nimo_root.parent,
         ]
         try:
             from core.app_registry import get_known_folder
@@ -106,7 +106,7 @@ class FileExplorerAgent:
     def open_folder(self, target: str = "", *, timeout_s: float = 10.0) -> dict[str, Any]:
         """Open a drive or folder in Windows File Explorer.
         FAST PATH: If a File Explorer window is already open and displays the requested folder/drive
-        (e.g. Bandicam, Ultron, Downloads, Local Disk C), move the real cursor & click it in milliseconds!"""
+        (e.g. Bandicam, NIMO, Downloads, Local Disk C), move the real cursor & click it in milliseconds!"""
         t0 = time.perf_counter()
         raw_t = (target or "").strip()
 

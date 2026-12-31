@@ -1,5 +1,5 @@
 """
-core/perf_monitor.py — Structured Performance & Stability Telemetry for ULTRON.
+core/perf_monitor.py — Structured Performance & Stability Telemetry for NIMO.
 
 Writes lightweight JSONL records to `memory/perf_metrics.jsonl` (auto-rotated at
 2 MB) covering stage-by-stage command latencies, ASR confidence, RAM/CPU/thread

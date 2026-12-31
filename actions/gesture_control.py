@@ -1,5 +1,5 @@
 """
-actions/gesture_control.py — Backward-Compatible Facade for ULTRON's Upgraded Hand Tracking Mode.
+actions/gesture_control.py — Backward-Compatible Facade for NIMO's Upgraded Hand Tracking Mode.
 
 Delegates directly to the centralized `core.camera_tracking_manager` + `core.hand_tracking_mode`
 so there is strictly ONE camera owner, ONE centralized Windows input controller (`InputControlAgent`),

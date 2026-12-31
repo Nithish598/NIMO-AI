@@ -1,5 +1,5 @@
 """
-Intelligent Search & Query Decision Classifier for ULTRON.
+Intelligent Search & Query Decision Classifier for NIMO.
 
 Classifies every incoming user query (Tamil, Tanglish, English, Hindi, Telugu)
 into the 14 supported domain categories and decides:

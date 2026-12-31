@@ -3,801 +3,801 @@
   "elephant": {
     "canonical_key": "elephant",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_elephant.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_elephant.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 206,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_elephant.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_elephant.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_elephant.png"
+      "memory/drawing_references/extracted/sheet2_elephant.png",
+      "memory/drawing_references/extracted/sheet1_elephant.png",
+      "memory/drawing_references/extracted/sheet3_elephant.png"
     ]
   },
   "dog": {
     "canonical_key": "dog",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_dog.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_dog.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 253,
     "height": 206,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_dog.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_dog.png"
+      "memory/drawing_references/extracted/sheet2_dog.png",
+      "memory/drawing_references/extracted/sheet1_dog.png"
     ]
   },
   "lion": {
     "canonical_key": "lion",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_lion.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_lion.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 255,
     "height": 207,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_lion.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_lion.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lion.png"
+      "memory/drawing_references/extracted/sheet2_lion.png",
+      "memory/drawing_references/extracted/sheet1_lion.png",
+      "memory/drawing_references/extracted/sheet3_lion.png"
     ]
   },
   "tiger": {
     "canonical_key": "tiger",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_tiger.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_tiger.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 264,
     "height": 207,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_tiger.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_tiger.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tiger.png"
+      "memory/drawing_references/extracted/sheet2_tiger.png",
+      "memory/drawing_references/extracted/sheet1_tiger.png",
+      "memory/drawing_references/extracted/sheet3_tiger.png"
     ]
   },
   "cow": {
     "canonical_key": "cow",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_cow.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_cow.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 206,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_cow.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cow.png"
+      "memory/drawing_references/extracted/sheet2_cow.png",
+      "memory/drawing_references/extracted/sheet3_cow.png"
     ]
   },
   "cat": {
     "canonical_key": "cat",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_cat.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_cat.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 237,
     "height": 206,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_cat.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_cat.png"
+      "memory/drawing_references/extracted/sheet2_cat.png",
+      "memory/drawing_references/extracted/sheet1_cat.png"
     ]
   },
   "apple": {
     "canonical_key": "apple",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_apple.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_apple.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_apple.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_apple.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_apple.png"
+      "memory/drawing_references/extracted/sheet2_apple.png",
+      "memory/drawing_references/extracted/sheet1_apple.png",
+      "memory/drawing_references/extracted/sheet3_apple.png"
     ]
   },
   "mango": {
     "canonical_key": "mango",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_mango.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_mango.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 254,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_mango.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_mango.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mango.png"
+      "memory/drawing_references/extracted/sheet2_mango.png",
+      "memory/drawing_references/extracted/sheet1_mango.png",
+      "memory/drawing_references/extracted/sheet3_mango.png"
     ]
   },
   "banana": {
     "canonical_key": "banana",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_banana.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_banana.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 256,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_banana.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_banana.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_banana.png"
+      "memory/drawing_references/extracted/sheet2_banana.png",
+      "memory/drawing_references/extracted/sheet1_banana.png",
+      "memory/drawing_references/extracted/sheet3_banana.png"
     ]
   },
   "orange": {
     "canonical_key": "orange",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_orange.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_orange.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 263,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_orange.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_orange.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_orange.png"
+      "memory/drawing_references/extracted/sheet2_orange.png",
+      "memory/drawing_references/extracted/sheet1_orange.png",
+      "memory/drawing_references/extracted/sheet3_orange.png"
     ]
   },
   "grapes": {
     "canonical_key": "grapes",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_grapes.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_grapes.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 257,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_grapes.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_grapes.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_grapes.png"
+      "memory/drawing_references/extracted/sheet2_grapes.png",
+      "memory/drawing_references/extracted/sheet1_grapes.png",
+      "memory/drawing_references/extracted/sheet3_grapes.png"
     ]
   },
   "watermelon": {
     "canonical_key": "watermelon",
     "category": "fruits",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_watermelon.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_watermelon.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 237,
     "height": 187,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_watermelon.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_watermelon.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_watermelon.png"
+      "memory/drawing_references/extracted/sheet2_watermelon.png",
+      "memory/drawing_references/extracted/sheet1_watermelon.png",
+      "memory/drawing_references/extracted/sheet3_watermelon.png"
     ]
   },
   "peacock": {
     "canonical_key": "peacock",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_peacock.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_peacock.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_peacock.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_peacock.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_peacock.png"
+      "memory/drawing_references/extracted/sheet2_peacock.png",
+      "memory/drawing_references/extracted/sheet1_peacock.png",
+      "memory/drawing_references/extracted/sheet3_peacock.png"
     ]
   },
   "parrot": {
     "canonical_key": "parrot",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_parrot.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_parrot.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 254,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_parrot.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_parrot.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_parrot.png"
+      "memory/drawing_references/extracted/sheet2_parrot.png",
+      "memory/drawing_references/extracted/sheet1_parrot.png",
+      "memory/drawing_references/extracted/sheet3_parrot.png"
     ]
   },
   "eagle": {
     "canonical_key": "eagle",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_eagle.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_eagle.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 256,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_eagle.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_eagle.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_eagle.png"
+      "memory/drawing_references/extracted/sheet2_eagle.png",
+      "memory/drawing_references/extracted/sheet1_eagle.png",
+      "memory/drawing_references/extracted/sheet3_eagle.png"
     ]
   },
   "sparrow": {
     "canonical_key": "sparrow",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_sparrow.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_sparrow.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 263,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_sparrow.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_sparrow.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sparrow.png"
+      "memory/drawing_references/extracted/sheet2_sparrow.png",
+      "memory/drawing_references/extracted/sheet1_sparrow.png",
+      "memory/drawing_references/extracted/sheet3_sparrow.png"
     ]
   },
   "pigeon": {
     "canonical_key": "pigeon",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_pigeon.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_pigeon.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 258,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_pigeon.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_pigeon.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_pigeon.png"
+      "memory/drawing_references/extracted/sheet2_pigeon.png",
+      "memory/drawing_references/extracted/sheet1_pigeon.png",
+      "memory/drawing_references/extracted/sheet3_pigeon.png"
     ]
   },
   "duck": {
     "canonical_key": "duck",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_duck.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_duck.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 237,
     "height": 175,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_duck.png"
+      "memory/drawing_references/extracted/sheet2_duck.png"
     ]
   },
   "car": {
     "canonical_key": "car",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_car.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_car.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 128,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_car.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_car.png"
+      "memory/drawing_references/extracted/sheet2_car.png",
+      "memory/drawing_references/extracted/sheet3_car.png"
     ]
   },
   "bike": {
     "canonical_key": "bike",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_bike.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_bike.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 254,
     "height": 147,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_bike.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_bike.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bike.png"
+      "memory/drawing_references/extracted/sheet2_bike.png",
+      "memory/drawing_references/extracted/sheet1_bike.png",
+      "memory/drawing_references/extracted/sheet3_bike.png"
     ]
   },
   "aeroplane": {
     "canonical_key": "aeroplane",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_aeroplane.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_aeroplane.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 256,
     "height": 125,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_aeroplane.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_aeroplane.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_aeroplane.png"
+      "memory/drawing_references/extracted/sheet2_aeroplane.png",
+      "memory/drawing_references/extracted/sheet1_aeroplane.png",
+      "memory/drawing_references/extracted/sheet3_aeroplane.png"
     ]
   },
   "bus": {
     "canonical_key": "bus",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_bus.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_bus.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 263,
     "height": 147,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_bus.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_bus.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bus.png"
+      "memory/drawing_references/extracted/sheet2_bus.png",
+      "memory/drawing_references/extracted/sheet1_bus.png",
+      "memory/drawing_references/extracted/sheet3_bus.png"
     ]
   },
   "train": {
     "canonical_key": "train",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_train.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_train.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 258,
     "height": 147,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_train.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_train.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_train.png"
+      "memory/drawing_references/extracted/sheet2_train.png",
+      "memory/drawing_references/extracted/sheet1_train.png",
+      "memory/drawing_references/extracted/sheet3_train.png"
     ]
   },
   "ship": {
     "canonical_key": "ship",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_ship.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_ship.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 237,
     "height": 125,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_ship.png"
+      "memory/drawing_references/extracted/sheet2_ship.png"
     ]
   },
   "tree": {
     "canonical_key": "tree",
     "category": "plants",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_tree.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_tree.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 259,
     "height": 136,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_tree.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_tree.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tree.png"
+      "memory/drawing_references/extracted/sheet2_tree.png",
+      "memory/drawing_references/extracted/sheet1_tree.png",
+      "memory/drawing_references/extracted/sheet3_tree.png"
     ]
   },
   "house": {
     "canonical_key": "house",
     "category": "buildings",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_house.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_house.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 254,
     "height": 135,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_house.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_house.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_house.png"
+      "memory/drawing_references/extracted/sheet2_house.png",
+      "memory/drawing_references/extracted/sheet1_house.png",
+      "memory/drawing_references/extracted/sheet3_house.png"
     ]
   },
   "mountain": {
     "canonical_key": "mountain",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_mountain.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_mountain.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 257,
     "height": 135,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_mountain.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_mountain.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mountain.png"
+      "memory/drawing_references/extracted/sheet2_mountain.png",
+      "memory/drawing_references/extracted/sheet1_mountain.png",
+      "memory/drawing_references/extracted/sheet3_mountain.png"
     ]
   },
   "waterfall": {
     "canonical_key": "waterfall",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_waterfall.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_waterfall.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 262,
     "height": 111,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_waterfall.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_waterfall.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_waterfall.png"
+      "memory/drawing_references/extracted/sheet2_waterfall.png",
+      "memory/drawing_references/extracted/sheet1_waterfall.png",
+      "memory/drawing_references/extracted/sheet3_waterfall.png"
     ]
   },
   "computer": {
     "canonical_key": "computer",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_computer.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_computer.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 258,
     "height": 134,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_computer.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_computer.png"
+      "memory/drawing_references/extracted/sheet2_computer.png",
+      "memory/drawing_references/extracted/sheet3_computer.png"
     ]
   },
   "clock": {
     "canonical_key": "clock",
     "category": "objects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_clock.png",
+    "image_path": "memory/drawing_references/extracted/sheet2_clock.png",
     "source": "local_sheet",
     "sheet": "sheet2",
     "priority": 100,
     "width": 237,
     "height": 135,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet2_clock.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_clock.png"
+      "memory/drawing_references/extracted/sheet2_clock.png",
+      "memory/drawing_references/extracted/sheet1_clock.png"
     ]
   },
   "horse": {
     "canonical_key": "horse",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_horse.png",
+    "image_path": "memory/drawing_references/extracted/sheet1_horse.png",
     "source": "local_sheet",
     "sheet": "sheet1",
     "priority": 105,
     "width": 249,
     "height": 167,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_horse.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_horse.png"
+      "memory/drawing_references/extracted/sheet1_horse.png",
+      "memory/drawing_references/extracted/sheet3_horse.png"
     ]
   },
   "crow": {
     "canonical_key": "crow",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_crow.png",
+    "image_path": "memory/drawing_references/extracted/sheet1_crow.png",
     "source": "local_sheet",
     "sheet": "sheet1",
     "priority": 105,
     "width": 247,
     "height": 158,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_crow.png"
+      "memory/drawing_references/extracted/sheet1_crow.png"
     ]
   },
   "sports_car": {
     "canonical_key": "sports_car",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_sports_car.png",
+    "image_path": "memory/drawing_references/extracted/sheet1_sports_car.png",
     "source": "local_sheet",
     "sheet": "sheet1",
     "priority": 105,
     "width": 253,
     "height": 116,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_sports_car.png"
+      "memory/drawing_references/extracted/sheet1_sports_car.png"
     ]
   },
   "truck": {
     "canonical_key": "truck",
     "category": "vehicles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_truck.png",
+    "image_path": "memory/drawing_references/extracted/sheet1_truck.png",
     "source": "local_sheet",
     "sheet": "sheet1",
     "priority": 105,
     "width": 247,
     "height": 114,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_truck.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_truck.png"
+      "memory/drawing_references/extracted/sheet1_truck.png",
+      "memory/drawing_references/extracted/sheet3_truck.png"
     ]
   },
   "beach": {
     "canonical_key": "beach",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_beach.png",
+    "image_path": "memory/drawing_references/extracted/sheet1_beach.png",
     "source": "local_sheet",
     "sheet": "sheet1",
     "priority": 105,
     "width": 257,
     "height": 137,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet1_beach.png",
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_beach.png"
+      "memory/drawing_references/extracted/sheet1_beach.png",
+      "memory/drawing_references/extracted/sheet3_beach.png"
     ]
   },
   "father": {
     "canonical_key": "father",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_father.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_father.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 95,
     "height": 115,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_father.png"
+      "memory/drawing_references/extracted/sheet3_father.png"
     ]
   },
   "human_face": {
     "canonical_key": "human_face",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_human_face.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_human_face.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 90,
     "width": 84,
     "height": 82,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_human_face.png"
+      "memory/drawing_references/extracted/sheet3_human_face.png"
     ]
   },
   "mother": {
     "canonical_key": "mother",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mother.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mother.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 100,
     "height": 115,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mother.png"
+      "memory/drawing_references/extracted/sheet3_mother.png"
     ]
   },
   "boy_child": {
     "canonical_key": "boy_child",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_boy_child.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_boy_child.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 92,
     "height": 115,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_boy_child.png"
+      "memory/drawing_references/extracted/sheet3_boy_child.png"
     ]
   },
   "girl_child": {
     "canonical_key": "girl_child",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_girl_child.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_girl_child.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 87,
     "height": 115,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_girl_child.png"
+      "memory/drawing_references/extracted/sheet3_girl_child.png"
     ]
   },
   "family": {
     "canonical_key": "family",
     "category": "humans",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_family.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_family.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 182,
     "height": 115,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_family.png"
+      "memory/drawing_references/extracted/sheet3_family.png"
     ]
   },
   "leopard": {
     "canonical_key": "leopard",
     "category": "animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_leopard.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_leopard.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 73,
     "height": 113,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_leopard.png"
+      "memory/drawing_references/extracted/sheet3_leopard.png"
     ]
   },
   "owl": {
     "canonical_key": "owl",
     "category": "birds",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_owl.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_owl.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 84,
     "height": 111,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_owl.png"
+      "memory/drawing_references/extracted/sheet3_owl.png"
     ]
   },
   "ant": {
     "canonical_key": "ant",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ant.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_ant.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 91,
     "height": 65,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ant.png"
+      "memory/drawing_references/extracted/sheet3_ant.png"
     ]
   },
   "bee": {
     "canonical_key": "bee",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bee.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_bee.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 93,
     "height": 73,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bee.png"
+      "memory/drawing_references/extracted/sheet3_bee.png"
     ]
   },
   "butterfly": {
     "canonical_key": "butterfly",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_butterfly.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_butterfly.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 105,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_butterfly.png"
+      "memory/drawing_references/extracted/sheet3_butterfly.png"
     ]
   },
   "mosquito": {
     "canonical_key": "mosquito",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mosquito.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mosquito.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 96,
     "height": 71,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mosquito.png"
+      "memory/drawing_references/extracted/sheet3_mosquito.png"
     ]
   },
   "ladybug": {
     "canonical_key": "ladybug",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ladybug.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_ladybug.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 87,
     "height": 63,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ladybug.png"
+      "memory/drawing_references/extracted/sheet3_ladybug.png"
     ]
   },
   "dragonfly": {
     "canonical_key": "dragonfly",
     "category": "insects",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_dragonfly.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_dragonfly.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 92,
     "height": 74,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_dragonfly.png"
+      "memory/drawing_references/extracted/sheet3_dragonfly.png"
     ]
   },
   "dolphin": {
     "canonical_key": "dolphin",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_dolphin.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_dolphin.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 84,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_dolphin.png"
+      "memory/drawing_references/extracted/sheet3_dolphin.png"
     ]
   },
   "shark": {
     "canonical_key": "shark",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_shark.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_shark.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 66,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_shark.png"
+      "memory/drawing_references/extracted/sheet3_shark.png"
     ]
   },
   "whale": {
     "canonical_key": "whale",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_whale.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_whale.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 96,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_whale.png"
+      "memory/drawing_references/extracted/sheet3_whale.png"
     ]
   },
   "octopus": {
     "canonical_key": "octopus",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_octopus.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_octopus.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 146,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_octopus.png"
+      "memory/drawing_references/extracted/sheet3_octopus.png"
     ]
   },
   "fish": {
     "canonical_key": "fish",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_fish.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_fish.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 93,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_fish.png"
+      "memory/drawing_references/extracted/sheet3_fish.png"
     ]
   },
   "sea_turtle": {
     "canonical_key": "sea_turtle",
     "category": "sea_animals",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sea_turtle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_sea_turtle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 119,
     "height": 80,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sea_turtle.png"
+      "memory/drawing_references/extracted/sheet3_sea_turtle.png"
     ]
   },
   "snake": {
     "canonical_key": "snake",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_snake.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_snake.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 95,
     "height": 79,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_snake.png"
+      "memory/drawing_references/extracted/sheet3_snake.png"
     ]
   },
   "lizard": {
     "canonical_key": "lizard",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lizard.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_lizard.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 91,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lizard.png"
+      "memory/drawing_references/extracted/sheet3_lizard.png"
     ]
   },
   "crocodile": {
     "canonical_key": "crocodile",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\crocodile.png",
+    "image_path": "memory/drawing_references/online_cache/crocodile.png",
     "source": "wikimedia",
     "license_info": "Apache-2.0 (Wikimedia Commons: File:Emoji u1f40a.svg)",
     "source_url": "https://commons.wikimedia.org/wiki/File:Emoji_u1f40a.svg",
@@ -808,813 +808,813 @@
   "frog": {
     "canonical_key": "frog",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_frog.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_frog.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 97,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_frog.png"
+      "memory/drawing_references/extracted/sheet3_frog.png"
     ]
   },
   "turtle": {
     "canonical_key": "turtle",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_turtle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_turtle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 104,
     "height": 51,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_turtle.png"
+      "memory/drawing_references/extracted/sheet3_turtle.png"
     ]
   },
   "chameleon": {
     "canonical_key": "chameleon",
     "category": "reptiles",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chameleon.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_chameleon.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 103,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chameleon.png"
+      "memory/drawing_references/extracted/sheet3_chameleon.png"
     ]
   },
   "carrot": {
     "canonical_key": "carrot",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_carrot.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_carrot.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 89,
     "height": 87,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_carrot.png"
+      "memory/drawing_references/extracted/sheet3_carrot.png"
     ]
   },
   "potato": {
     "canonical_key": "potato",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_potato.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_potato.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 98,
     "height": 65,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_potato.png"
+      "memory/drawing_references/extracted/sheet3_potato.png"
     ]
   },
   "tomato": {
     "canonical_key": "tomato",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tomato.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_tomato.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 104,
     "height": 87,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tomato.png"
+      "memory/drawing_references/extracted/sheet3_tomato.png"
     ]
   },
   "brinjal": {
     "canonical_key": "brinjal",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_brinjal.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_brinjal.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 118,
     "height": 87,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_brinjal.png"
+      "memory/drawing_references/extracted/sheet3_brinjal.png"
     ]
   },
   "cabbage": {
     "canonical_key": "cabbage",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cabbage.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_cabbage.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 113,
     "height": 85,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cabbage.png"
+      "memory/drawing_references/extracted/sheet3_cabbage.png"
     ]
   },
   "onion": {
     "canonical_key": "onion",
     "category": "vegetables",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_onion.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_onion.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 76,
     "height": 87,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_onion.png"
+      "memory/drawing_references/extracted/sheet3_onion.png"
     ]
   },
   "rose": {
     "canonical_key": "rose",
     "category": "plants_flowers",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rose.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_rose.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 75,
     "height": 88,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rose.png"
+      "memory/drawing_references/extracted/sheet3_rose.png"
     ]
   },
   "sunflower": {
     "canonical_key": "sunflower",
     "category": "plants_flowers",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sunflower.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_sunflower.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 93,
     "height": 89,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sunflower.png"
+      "memory/drawing_references/extracted/sheet3_sunflower.png"
     ]
   },
   "lotus": {
     "canonical_key": "lotus",
     "category": "plants_flowers",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lotus.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_lotus.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 95,
     "height": 73,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lotus.png"
+      "memory/drawing_references/extracted/sheet3_lotus.png"
     ]
   },
   "cactus": {
     "canonical_key": "cactus",
     "category": "plants_flowers",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cactus.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_cactus.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 72,
     "height": 87,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cactus.png"
+      "memory/drawing_references/extracted/sheet3_cactus.png"
     ]
   },
   "bamboo": {
     "canonical_key": "bamboo",
     "category": "plants_flowers",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bamboo.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_bamboo.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 77,
     "height": 89,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bamboo.png"
+      "memory/drawing_references/extracted/sheet3_bamboo.png"
     ]
   },
   "school": {
     "canonical_key": "school",
     "category": "places",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_school.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_school.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 106,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_school.png"
+      "memory/drawing_references/extracted/sheet3_school.png"
     ]
   },
   "hospital": {
     "canonical_key": "hospital",
     "category": "places",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_hospital.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_hospital.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 109,
     "height": 74,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_hospital.png"
+      "memory/drawing_references/extracted/sheet3_hospital.png"
     ]
   },
   "temple": {
     "canonical_key": "temple",
     "category": "places",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_temple.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_temple.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 77,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_temple.png"
+      "memory/drawing_references/extracted/sheet3_temple.png"
     ]
   },
   "mosque": {
     "canonical_key": "mosque",
     "category": "places",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mosque.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mosque.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 104,
     "height": 73,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mosque.png"
+      "memory/drawing_references/extracted/sheet3_mosque.png"
     ]
   },
   "church": {
     "canonical_key": "church",
     "category": "places",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_church.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_church.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 80,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_church.png"
+      "memory/drawing_references/extracted/sheet3_church.png"
     ]
   },
   "forest": {
     "canonical_key": "forest",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_forest.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_forest.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 65,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_forest.png"
+      "memory/drawing_references/extracted/sheet3_forest.png"
     ]
   },
   "river": {
     "canonical_key": "river",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_river.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_river.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 82,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_river.png"
+      "memory/drawing_references/extracted/sheet3_river.png"
     ]
   },
   "desert": {
     "canonical_key": "desert",
     "category": "landscapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_desert.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_desert.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 136,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_desert.png"
+      "memory/drawing_references/extracted/sheet3_desert.png"
     ]
   },
   "chair": {
     "canonical_key": "chair",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chair.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_chair.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 79,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chair.png"
+      "memory/drawing_references/extracted/sheet3_chair.png"
     ]
   },
   "table": {
     "canonical_key": "table",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_table.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_table.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 91,
     "height": 66,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_table.png"
+      "memory/drawing_references/extracted/sheet3_table.png"
     ]
   },
   "bed": {
     "canonical_key": "bed",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bed.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_bed.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 103,
     "height": 68,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bed.png"
+      "memory/drawing_references/extracted/sheet3_bed.png"
     ]
   },
   "sofa": {
     "canonical_key": "sofa",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sofa.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_sofa.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 107,
     "height": 66,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sofa.png"
+      "memory/drawing_references/extracted/sheet3_sofa.png"
     ]
   },
   "cupboard": {
     "canonical_key": "cupboard",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cupboard.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_cupboard.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 86,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cupboard.png"
+      "memory/drawing_references/extracted/sheet3_cupboard.png"
     ]
   },
   "lamp": {
     "canonical_key": "lamp",
     "category": "furniture",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lamp.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_lamp.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 61,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_lamp.png"
+      "memory/drawing_references/extracted/sheet3_lamp.png"
     ]
   },
   "laptop": {
     "canonical_key": "laptop",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_laptop.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_laptop.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 112,
     "height": 71,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_laptop.png"
+      "memory/drawing_references/extracted/sheet3_laptop.png"
     ]
   },
   "mobile": {
     "canonical_key": "mobile",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mobile.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mobile.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 58,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mobile.png"
+      "memory/drawing_references/extracted/sheet3_mobile.png"
     ]
   },
   "tv": {
     "canonical_key": "tv",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tv.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_tv.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 100,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_tv.png"
+      "memory/drawing_references/extracted/sheet3_tv.png"
     ]
   },
   "camera": {
     "canonical_key": "camera",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_camera.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_camera.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 94,
     "height": 70,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_camera.png"
+      "memory/drawing_references/extracted/sheet3_camera.png"
     ]
   },
   "headphones": {
     "canonical_key": "headphones",
     "category": "electronics",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_headphones.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_headphones.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 73,
     "height": 71,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_headphones.png"
+      "memory/drawing_references/extracted/sheet3_headphones.png"
     ]
   },
   "water_bottle": {
     "canonical_key": "water_bottle",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_water_bottle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_water_bottle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 80,
     "height": 70,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_water_bottle.png"
+      "memory/drawing_references/extracted/sheet3_water_bottle.png"
     ]
   },
   "mug": {
     "canonical_key": "mug",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mug.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mug.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 83,
     "height": 64,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mug.png"
+      "memory/drawing_references/extracted/sheet3_mug.png"
     ]
   },
   "bag": {
     "canonical_key": "bag",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bag.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_bag.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 76,
     "height": 70,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_bag.png"
+      "memory/drawing_references/extracted/sheet3_bag.png"
     ]
   },
   "umbrella": {
     "canonical_key": "umbrella",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_umbrella.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_umbrella.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 95,
     "height": 70,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_umbrella.png"
+      "memory/drawing_references/extracted/sheet3_umbrella.png"
     ]
   },
   "watch": {
     "canonical_key": "watch",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_watch.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_watch.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 64,
     "height": 70,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_watch.png"
+      "memory/drawing_references/extracted/sheet3_watch.png"
     ]
   },
   "glasses": {
     "canonical_key": "glasses",
     "category": "daily_essentials",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_glasses.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_glasses.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 92,
     "height": 48,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_glasses.png"
+      "memory/drawing_references/extracted/sheet3_glasses.png"
     ]
   },
   "doctor": {
     "canonical_key": "doctor",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_doctor.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_doctor.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 81,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_doctor.png"
+      "memory/drawing_references/extracted/sheet3_doctor.png"
     ]
   },
   "teacher": {
     "canonical_key": "teacher",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_teacher.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_teacher.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 76,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_teacher.png"
+      "memory/drawing_references/extracted/sheet3_teacher.png"
     ]
   },
   "police": {
     "canonical_key": "police",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_police.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_police.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 80,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_police.png"
+      "memory/drawing_references/extracted/sheet3_police.png"
     ]
   },
   "firefighter": {
     "canonical_key": "firefighter",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_firefighter.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_firefighter.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 79,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_firefighter.png"
+      "memory/drawing_references/extracted/sheet3_firefighter.png"
     ]
   },
   "soldier": {
     "canonical_key": "soldier",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_soldier.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_soldier.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 80,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_soldier.png"
+      "memory/drawing_references/extracted/sheet3_soldier.png"
     ]
   },
   "chef": {
     "canonical_key": "chef",
     "category": "professions",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chef.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_chef.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 73,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_chef.png"
+      "memory/drawing_references/extracted/sheet3_chef.png"
     ]
   },
   "sun": {
     "canonical_key": "sun",
     "category": "weather",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sun.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_sun.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 82,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_sun.png"
+      "memory/drawing_references/extracted/sheet3_sun.png"
     ]
   },
   "cloud": {
     "canonical_key": "cloud",
     "category": "weather",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cloud.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_cloud.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 90,
     "height": 63,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_cloud.png"
+      "memory/drawing_references/extracted/sheet3_cloud.png"
     ]
   },
   "rain": {
     "canonical_key": "rain",
     "category": "weather",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rain.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_rain.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 81,
     "height": 79,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rain.png"
+      "memory/drawing_references/extracted/sheet3_rain.png"
     ]
   },
   "snow": {
     "canonical_key": "snow",
     "category": "weather",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_snow.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_snow.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 81,
     "height": 81,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_snow.png"
+      "memory/drawing_references/extracted/sheet3_snow.png"
     ]
   },
   "rainbow": {
     "canonical_key": "rainbow",
     "category": "weather",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rainbow.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_rainbow.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 87,
     "height": 57,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rainbow.png"
+      "memory/drawing_references/extracted/sheet3_rainbow.png"
     ]
   },
   "eye": {
     "canonical_key": "eye",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_eye.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_eye.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 66,
     "height": 64,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_eye.png"
+      "memory/drawing_references/extracted/sheet3_eye.png"
     ]
   },
   "ear": {
     "canonical_key": "ear",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ear.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_ear.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 58,
     "height": 77,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_ear.png"
+      "memory/drawing_references/extracted/sheet3_ear.png"
     ]
   },
   "nose": {
     "canonical_key": "nose",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_nose.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_nose.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 60,
     "height": 74,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_nose.png"
+      "memory/drawing_references/extracted/sheet3_nose.png"
     ]
   },
   "mouth": {
     "canonical_key": "mouth",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mouth.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_mouth.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 94,
     "height": 59,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_mouth.png"
+      "memory/drawing_references/extracted/sheet3_mouth.png"
     ]
   },
   "hand": {
     "canonical_key": "hand",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_hand.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_hand.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 70,
     "height": 79,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_hand.png"
+      "memory/drawing_references/extracted/sheet3_hand.png"
     ]
   },
   "foot": {
     "canonical_key": "foot",
     "category": "body_parts",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_foot.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_foot.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 68,
     "height": 76,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_foot.png"
+      "memory/drawing_references/extracted/sheet3_foot.png"
     ]
   },
   "circle": {
     "canonical_key": "circle",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_circle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_circle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 54,
     "height": 66,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_circle.png"
+      "memory/drawing_references/extracted/sheet3_circle.png"
     ]
   },
   "square": {
     "canonical_key": "square",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_square.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_square.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 64,
     "height": 64,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_square.png"
+      "memory/drawing_references/extracted/sheet3_square.png"
     ]
   },
   "triangle": {
     "canonical_key": "triangle",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_triangle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_triangle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 69,
     "height": 66,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_triangle.png"
+      "memory/drawing_references/extracted/sheet3_triangle.png"
     ]
   },
   "rectangle": {
     "canonical_key": "rectangle",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rectangle.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_rectangle.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 76,
     "height": 58,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_rectangle.png"
+      "memory/drawing_references/extracted/sheet3_rectangle.png"
     ]
   },
   "star": {
     "canonical_key": "star",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_star.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_star.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 68,
     "height": 69,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_star.png"
+      "memory/drawing_references/extracted/sheet3_star.png"
     ]
   },
   "heart": {
     "canonical_key": "heart",
     "category": "shapes",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_heart.png",
+    "image_path": "memory/drawing_references/extracted/sheet3_heart.png",
     "source": "local_sheet",
     "sheet": "sheet3",
     "priority": 70,
     "width": 65,
     "height": 66,
     "variants": [
-      "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\extracted\\sheet3_heart.png"
+      "memory/drawing_references/extracted/sheet3_heart.png"
     ]
   },
   "bicycle": {
     "canonical_key": "bicycle",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\bicycle.png",
+    "image_path": "memory/drawing_references/online_cache/bicycle.png",
     "source": "openverse",
     "license_info": "Openverse (by 2.0)",
     "source_url": "https://www.flickr.com/photos/153584064@N07/46733122262",
@@ -1625,7 +1625,7 @@
   "acoustic_guitar": {
     "canonical_key": "acoustic_guitar",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\acoustic_guitar.png",
+    "image_path": "memory/drawing_references/online_cache/acoustic_guitar.png",
     "source": "openverse",
     "license_info": "Openverse (by 2.0)",
     "source_url": "https://www.flickr.com/photos/64097751@N00/4870057140",
@@ -1636,7 +1636,7 @@
   "violin": {
     "canonical_key": "violin",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\violin.png",
+    "image_path": "memory/drawing_references/online_cache/violin.png",
     "source": "wikimedia",
     "license_info": "CC BY-SA 4.0",
     "source_url": "https://commons.wikimedia.org/wiki/File:1935_Clown_with_Violin.svg",
@@ -1647,7 +1647,7 @@
   "rocket": {
     "canonical_key": "rocket",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\rocket.png",
+    "image_path": "memory/drawing_references/online_cache/rocket.png",
     "source": "wikimedia",
     "license_info": "Apache License 2.0",
     "source_url": "https://commons.wikimedia.org/wiki/File:NotoSans_-_Downwards_Rocket_-_1F66F.svg",
@@ -1658,7 +1658,7 @@
   "strawberry": {
     "canonical_key": "strawberry",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\strawberry.png",
+    "image_path": "memory/drawing_references/online_cache/strawberry.png",
     "source": "openverse",
     "license_info": "Openverse (cc0 1.0)",
     "source_url": "https://www.rawpixel.com/image/2297703/free-illustration-image-strawberry-food-fruit",
@@ -1669,7 +1669,7 @@
   "giraffe": {
     "canonical_key": "giraffe",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\giraffe.png",
+    "image_path": "memory/drawing_references/online_cache/giraffe.png",
     "source": "wikimedia",
     "license_info": "CC BY-SA 4.0",
     "source_url": "https://commons.wikimedia.org/wiki/File:Giraffe_heraldic.svg",
@@ -1680,7 +1680,7 @@
   "bird": {
     "canonical_key": "bird",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\bird.png",
+    "image_path": "memory/drawing_references/online_cache/bird.png",
     "source": "wikimedia",
     "license_info": "CC BY-SA 3.0",
     "source_url": "https://commons.wikimedia.org/wiki/File:Ba_bird_mirror.svg",
@@ -1691,7 +1691,7 @@
   "flower": {
     "canonical_key": "flower",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\flower.png",
+    "image_path": "memory/drawing_references/online_cache/flower.png",
     "source": "openverse",
     "license_info": "Openverse (by 2.0)",
     "source_url": "https://www.flickr.com/photos/97123293@N07/14685317930",
@@ -1702,7 +1702,7 @@
   "line": {
     "canonical_key": "line",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\line.png",
+    "image_path": "memory/drawing_references/online_cache/line.png",
     "source": "wikimedia",
     "license_info": "Public domain",
     "source_url": "https://commons.wikimedia.org/wiki/File:New_Line_Cinema_2011.svg",
@@ -1713,7 +1713,7 @@
   "erase_it_and_draw_a_dog": {
     "canonical_key": "erase_it_and_draw_a_dog",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\erase_it_and_draw_a_dog.png",
+    "image_path": "memory/drawing_references/online_cache/erase_it_and_draw_a_dog.png",
     "source": "openverse",
     "license_info": "Openverse (by-nc-nd 2.0)",
     "source_url": "https://www.flickr.com/photos/49503096783@N01/42942506260",
@@ -1724,7 +1724,7 @@
   "puppy": {
     "canonical_key": "puppy",
     "category": "online_reference",
-    "image_path": "C:\\Users\\shinc\\OneDrive\\Desktop\\network security basics\\Ultron\\memory\\drawing_references\\online_cache\\puppy.png",
+    "image_path": "memory/drawing_references/online_cache/puppy.png",
     "source": "openverse",
     "license_info": "Openverse (by-nc-nd 2.0)",
     "source_url": "https://www.flickr.com/photos/37825841@N04/4295759666",

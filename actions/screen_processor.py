@@ -1,5 +1,5 @@
 """
-Screen & webcam capture for ULTRON vision.
+Screen & webcam capture for NIMO vision.
 
 Provides the two capture entry points main.py uses — `_capture_screen()` and
 `_capture_camera()` — plus their helpers (compression, camera auto-detection,
@@ -278,7 +278,7 @@ def screen_mind_read(
     speak=None,
     **kwargs,
 ) -> str:
-    """Dedicated READ-ONLY screen reading workflow for ULTRON.
+    """Dedicated READ-ONLY screen reading workflow for NIMO.
 
     Captures a fresh screenshot of the current screen, extracts visible text via OCR +
     multimodal Vision, understands the visible layout, and explains clearly what is displayed.
@@ -316,7 +316,7 @@ def screen_mind_read(
     ocr_block = f"\n\nEXTRACTED VISIBLE OCR TEXT (from this exact fresh screenshot):\n{ocr_text[:2400]}" if ocr_text else ""
 
     system_reader_prompt = (
-        "You are ULTRON reading the user's current screen aloud (STRICTLY READ-ONLY). "
+        "You are NIMO reading the user's current screen aloud (STRICTLY READ-ONLY). "
         f"{lang_directive} "
         "Do NOT introduce yourself as a screen reader or say greetings like 'Vanakkam'. "
         "Jump straight into clearly and naturally describing what is actually displayed in 2-4 concise spoken sentences:\n"

@@ -1,7 +1,7 @@
 """
-actions/omni_telepathy.py — Omni-Link Telepathy (Phone ↔ PC Seamless Bridge) for Ultron AI.
+actions/omni_telepathy.py — Omni-Link Telepathy (Phone ↔ PC Seamless Bridge) for NIMO AI.
 
-Provides bi-directional telepathy between Ultron workstation and paired mobile devices:
+Provides bi-directional telepathy between NIMO workstation and paired mobile devices:
   - Physical Vision: Receives phone camera snapshots, analyzes physical objects/scenes, and responds over phone speaker.
   - Shared Neural Clipboard: Instant bi-directional clipboard sync between PC and connected phone.
   - Remote Workstation Control: Locks workstation, toggles media, adjusts volume, or triggers system commands remotely.

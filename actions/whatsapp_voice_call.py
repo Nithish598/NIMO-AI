@@ -1,5 +1,5 @@
 """
-actions/whatsapp_voice_call.py — WhatsApp Voice Call Action for Ultron AI.
+actions/whatsapp_voice_call.py — WhatsApp Voice Call Action for NIMO AI.
 
 Initiates a WhatsApp voice (audio) call using Windows UI Automation + OCR + visual
 verification via actions/_whatsapp_driver.py.

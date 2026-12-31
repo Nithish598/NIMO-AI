@@ -1,13 +1,13 @@
 """
 core/power_control.py — Verified Windows System Power Operations (Shutdown, Restart, Sleep)
-strictly gated behind ULTRON's Unified Voice + Manual Confirmation Manager (`core/confirm.py`).
+strictly gated behind NIMO's Unified Voice + Manual Confirmation Manager (`core/confirm.py`).
 
 CRITICAL SAFETY RULES:
   - NO automatic shutdown, restart, or sleep without explicit human confirmation.
   - Supports BOTH clicking Confirm on the HUD popup AND voice confirmation.
   - Uses full System32 paths (`shutdown.exe`) and checks real process return codes,
     fixing the previous bug where clicking Confirm could silently fail.
-  - Clearly distinguishes Windows OS power operations from closing ULTRON ("Goodbye ULTRON").
+  - Clearly distinguishes Windows OS power operations from closing NIMO ("Goodbye NIMO").
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def execute_windows_shutdown(*, delay_s: int = 3, dry_run: bool = False) -> dict
         exe = _shutdown_exe()
         try:
             p = subprocess.run(
-                [exe, "/s", "/t", str(delay), "/c", "ULTRON confirmed system shutdown"],
+                [exe, "/s", "/t", str(delay), "/c", "NIMO confirmed system shutdown"],
                 capture_output=True, text=True, timeout=8, **_WIN_HIDE,
             )
             if p.returncode == 1190:
@@ -58,7 +58,7 @@ def execute_windows_shutdown(*, delay_s: int = 3, dry_run: bool = False) -> dict
                 subprocess.run([exe, "/a"], capture_output=True, timeout=5, **_WIN_HIDE)
                 time.sleep(0.15)
                 p = subprocess.run(
-                    [exe, "/s", "/t", str(delay), "/c", "ULTRON confirmed system shutdown"],
+                    [exe, "/s", "/t", str(delay), "/c", "NIMO confirmed system shutdown"],
                     capture_output=True, text=True, timeout=8, **_WIN_HIDE,
                 )
             if p.returncode == 0:
@@ -111,14 +111,14 @@ def execute_windows_restart(*, delay_s: int = 3, dry_run: bool = False) -> dict[
         exe = _shutdown_exe()
         try:
             p = subprocess.run(
-                [exe, "/r", "/t", str(delay), "/c", "ULTRON confirmed system restart"],
+                [exe, "/r", "/t", str(delay), "/c", "NIMO confirmed system restart"],
                 capture_output=True, text=True, timeout=8, **_WIN_HIDE,
             )
             if p.returncode == 1190:
                 subprocess.run([exe, "/a"], capture_output=True, timeout=5, **_WIN_HIDE)
                 time.sleep(0.15)
                 p = subprocess.run(
-                    [exe, "/r", "/t", str(delay), "/c", "ULTRON confirmed system restart"],
+                    [exe, "/r", "/t", str(delay), "/c", "NIMO confirmed system restart"],
                     capture_output=True, text=True, timeout=8, **_WIN_HIDE,
                 )
             if p.returncode == 0:

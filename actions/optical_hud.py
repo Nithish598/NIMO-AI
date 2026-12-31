@@ -1,5 +1,5 @@
 """
-actions/optical_hud.py — Real-Time Optical HUD Vision ("Live Screen Co-Pilot") for Ultron AI.
+actions/optical_hud.py — Real-Time Optical HUD Vision ("Live Screen Co-Pilot") for NIMO AI.
 
 Provides real-time optical screen triage, terminal error diagnostics, document/table extraction,
 and visual co-pilot assistance directly from the active display.
@@ -28,7 +28,7 @@ try:
 except ImportError:
     _PIL = False
 
-# Lazy-loaded on first OCR call (saves ~650 ms at ULTRON startup)
+# Lazy-loaded on first OCR call (saves ~650 ms at NIMO startup)
 _TESSERACT = None
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
@@ -46,7 +46,7 @@ def _capture_screen_crop(region: str = "all") -> tuple[Optional[str], int, int]:
                 primary = monitors[1] if len(monitors) > 1 else monitors[0]
                 sct_img = sct.grab(primary)
                 img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
-                temp_path = os.path.join(tempfile.gettempdir(), f"ultron_optical_{int(time.time()*1000)}.png")
+                temp_path = os.path.join(tempfile.gettempdir(), f"nimo_optical_{int(time.time()*1000)}.png")
                 img.save(temp_path, format="PNG")
                 return temp_path, img.width, img.height
         except Exception:
@@ -56,7 +56,7 @@ def _capture_screen_crop(region: str = "all") -> tuple[Optional[str], int, int]:
     try:
         from PIL import ImageGrab
         img = ImageGrab.grab()
-        temp_path = os.path.join(tempfile.gettempdir(), f"ultron_optical_{int(time.time()*1000)}.png")
+        temp_path = os.path.join(tempfile.gettempdir(), f"nimo_optical_{int(time.time()*1000)}.png")
         img.save(temp_path, format="PNG")
         return temp_path, img.width, img.height
     except Exception as e:
@@ -129,7 +129,7 @@ def triage_screen_error() -> str:
         for label, err in found_errors[:3]:
             lines.append(f"• Detected Fault: {label}")
             lines.append(f"    Code Signature: {err[:140]}...")
-            lines.append(f"    Ultron Prescription: Inspect variable initialization and review traceback origin.")
+            lines.append(f"    NIMO Prescription: Inspect variable initialization and review traceback origin.")
             lines.append("")
     else:
         lines.append("Optical scan complete. No critical terminal stack traces or compiler faults detected on active display.")
@@ -199,7 +199,7 @@ def optical_hud(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "optical_hud",
     "description": (
-        "Real-Time Optical HUD Vision ('Live Screen Co-Pilot') for Ultron. "
+        "Real-Time Optical HUD Vision ('Live Screen Co-Pilot') for NIMO. "
         "Captures the active screen, triages compiler errors, stack traces, and terminal faults with immediate prescriptive fixes (triage_error), "
         "and visually inspects the active display content and foreground applications (inspect_screen). "
         "Use whenever user asks to look at their screen, debug an on-screen error, or inspect what they are looking at."

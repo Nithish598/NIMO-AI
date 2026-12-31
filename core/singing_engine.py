@@ -1,9 +1,9 @@
 """
 core/singing_engine.py — Public-Domain Nursery Rhymes, Original Song Composer,
-Copyright Guard & Pure NumPy/SciPy Melodic Singing Synthesizer for ULTRON.
+Copyright Guard & Pure NumPy/SciPy Melodic Singing Synthesizer for NIMO.
 
 Additive, CPU-only, zero extra installs (uses existing numpy, scipy, sounddevice):
-  - Sample rate: 24 kHz mono int16 (matches ULTRON's speaker format).
+  - Sample rate: 24 kHz mono int16 (matches NIMO's speaker format).
   - Real musical pitch synthesis with harmonic timbre, subtle vowel-formant warmth,
     gentle vibrato, legato pitch glide, ADSR envelope (zero clicks), light room echo,
     and bounded memory (max 45s per render ~2.16 MB peak).
@@ -539,7 +539,7 @@ def compose_original_song(mood: str = "happy", language: str = "ta", topic: str 
         "bpm": bpm,
         "lyrics_original": lyrics,
         "notes": notes,
-        "source_note": "100% original ULTRON melody & lyrics (no copyrighted melody or text copied).",
+        "source_note": "100% original NIMO melody & lyrics (no copyrighted melody or text copied).",
     }
 
 
@@ -762,7 +762,7 @@ class SingingEngine:
             target=self._play_pcm_worker,
             args=(pcm, title, on_level, on_speaking),
             daemon=True,
-            name="ultron-singing-synth",
+            name="nimo-singing-synth",
         )
         self._play_thread = th
         th.start()

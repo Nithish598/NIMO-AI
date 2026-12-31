@@ -1,8 +1,8 @@
-// ULTRON — Intelligent AI Desktop Assistant (app.js)
-// Developed and maintained by Nithish (https://github.com/Nithish598/astra)
+// NIMO — Intelligent AI Desktop Assistant (app.js)
+// Developed and maintained by Nithish (https://github.com/Nithish598/NIMO-AI)
 // ── Auth Tokens ───────────────────────────────────────────────────────────
-    const _authToken  = sessionStorage.getItem('ultron_token') || sessionStorage.getItem('jarvis_token');
-    const _sessionKey = sessionStorage.getItem('ultron_key') || sessionStorage.getItem('jarvis_key');
+    const _authToken  = sessionStorage.getItem('nimo_token') || sessionStorage.getItem('jarvis_token');
+    const _sessionKey = sessionStorage.getItem('nimo_key') || sessionStorage.getItem('jarvis_key');
 
     if (!_authToken) {
       location.replace('/login');
@@ -15,7 +15,7 @@
     }
 
     // ── AES-256-CBC Encryption ───────────────────────────────────────────────
-    const _AES_SALT = 'ULTRON-DASHBOARD-v1';
+    const _AES_SALT = 'NIMO-DASHBOARD-v1';
     let _aesKey = null;
 
     function _initCrypto(key) {
@@ -65,8 +65,8 @@
       return _audioCtx;
     }
 
-    // High-Tech Ultron Chime on Audio Activation
-    function playUltronChime() {
+    // High-Tech NIMO Chime on Audio Activation
+    function playNimoChime() {
       const ctx = getAudioCtx();
       if (!ctx) return;
       try {
@@ -101,7 +101,7 @@
       }
     }
 
-    // Visual & State Toggle when Ultron speaks
+    // Visual & State Toggle when NIMO speaks
     function setSpeakingUi(speaking) {
       const pill = document.getElementById('spk-pill');
       const mSpk = document.getElementById('m-spk');
@@ -160,11 +160,11 @@
         _phoneSpkUnlocked = true;
         const pill = document.getElementById('spk-pill');
         pill.className = 'spk-pill active';
-        document.getElementById('spk-label').textContent = '🔊 ULTRON AUDIO SYNC';
+        document.getElementById('spk-label').textContent = '🔊 NIMO AUDIO SYNC';
         const mSpk = document.getElementById('m-spk');
         if (mSpk) mSpk.textContent = 'DUAL ACTIVE';
         if (userAction) {
-          playUltronChime();
+          playNimoChime();
           toast('🔊 Phone Speaker Active');
           if (navigator.vibrate) navigator.vibrate(40);
         }
@@ -177,14 +177,14 @@
     });
 
     // ── Primary Engine: EdgeTTS Server Streaming to Phone Loudspeaker ────────
-    function speakUltronResponse(text) {
+    function speakNimoResponse(text) {
       if (!text) return;
 
       const clean = text
         .replace(/```[\s\S]*?```/g, '')
         .replace(/`([^`]+)`/g, '$1')
         .replace(/[*_~#>|]/g, '')
-        .replace(/^(?:ultron|jarvis|assistant|system)\s*:\s*/i, '')
+        .replace(/^(?:nimo|jarvis|assistant|system)\s*:\s*/i, '')
         .trim();
       if (!clean) return;
 
@@ -233,7 +233,7 @@
     // ── Disabled secondary browser Web Speech fallback (PC UnifiedVoiceManager owns voice identity) ──
     function speakTextFallback(text) {
       // Strictly disabled so browser robotic voices (e.g. Windows David) never conflict
-      // with ULTRON's configured Male/Female voice identity.
+      // with NIMO's configured Male/Female voice identity.
       if (window.speechSynthesis) {
         try { window.speechSynthesis.cancel(); } catch (_) {}
       }
@@ -327,11 +327,11 @@
           playPcmChunk(m.data, m.sr || 24000);
         } else if (m.type === 'log') {
           append(m.speaker, m.text);
-          if (m.speaker === 'ultron' || m.speaker === 'jarvis') {
-            speakUltronResponse(m.text);
+          if (m.speaker === 'nimo' || m.speaker === 'jarvis') {
+            speakNimoResponse(m.text);
           }
         } else if (m.type === 'speak') {
-          if (m.text) speakUltronResponse(m.text);
+          if (m.text) speakNimoResponse(m.text);
         } else if (m.type === 'status') {
           setStatus(m.state);
         } else if (m.type === 'wake') {
@@ -369,10 +369,10 @@
 
     function append(speaker, text) {
       const d = document.createElement('div');
-      const isUltron = (speaker === 'ultron' || speaker === 'jarvis');
-      if (isUltron) {
+      const isNimo = (speaker === 'nimo' || speaker === 'jarvis');
+      if (isNimo) {
         d.className = 'msg msg-j';
-        d.innerHTML = `<div class="lbl">ULTRON // AI ASSISTANT</div>${esc(text)}`;
+        d.innerHTML = `<div class="lbl">NIMO // AI ASSISTANT</div>${esc(text)}`;
       } else {
         d.className = 'msg msg-u';
         d.innerHTML = `<div class="lbl">OPERATOR // COMMANDER</div>${esc(text)}`;
@@ -397,7 +397,7 @@
       if (navigator.vibrate) navigator.vibrate(25);
       unlockAudio(true);
       doWake();
-      toast('Ping Transmitted to Ultron');
+      toast('Ping Transmitted to NIMO');
     }
 
     function toggleAvatarDeck() {
@@ -484,10 +484,10 @@
           const dlUrl = `/uploads/${encodeURIComponent(savedName)}?token=${encodeURIComponent(_authToken)}`;
           if (bar) { bar.style.width = '100%'; bar.style.background = 'var(--green)'; }
           if (st) { st.textContent = '✓'; st.className = 'fc-status done'; }
-          if (lbl) lbl.textContent = 'STORED IN ULTRON UPLOADS';
+          if (lbl) lbl.textContent = 'STORED IN NIMO UPLOADS';
           if (meta) meta.insertAdjacentHTML('beforeend',
             `<a class="fc-dl" href="${dlUrl}" download="${esc(savedName)}">⬇ Download back</a>`);
-          toast('File Transferred to Ultron');
+          toast('File Transferred to NIMO');
         } else {
           let errMsg = 'Upload failed';
           try { errMsg = JSON.parse(xhr.responseText).error || errMsg; } catch {}
@@ -578,7 +578,7 @@
       const d = document.createElement('div');
       d.className = 'msg msg-j';
       d.innerHTML = `
-        <div class="lbl">ULTRON OPTICAL INTELLIGENCE // PHYSICAL SENSOR</div>
+        <div class="lbl">NIMO OPTICAL INTELLIGENCE // PHYSICAL SENSOR</div>
         <div class="vision-card">
           <img src="${esc(m.url)}" class="vision-thumb" alt="Captured Optical Frame">
           <div class="vision-body">${esc(m.analysis)}</div>
@@ -586,7 +586,7 @@
       `;
       feed.appendChild(d);
       feed.scrollTop = feed.scrollHeight;
-      speakUltronResponse(m.analysis);
+      speakNimoResponse(m.analysis);
       if (navigator.vibrate) navigator.vibrate([60, 40, 80]);
     }
 
@@ -664,8 +664,8 @@
       if (time) time.textContent = `Timestamp: ${m.timestamp || new Date().toLocaleTimeString()} | Workstation LOCKED`;
       toggleBreachModal(true);
       if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
-      playUltronChime();
-      speakUltronResponse('Security alert. Workstation perimeter breach detected. Operating system has been locked.');
+      playNimoChime();
+      speakNimoResponse('Security alert. Workstation perimeter breach detected. Operating system has been locked.');
     }
 
     document.getElementById('file-inp').addEventListener('change', function () {
@@ -827,7 +827,7 @@
       _micIdle();
     }
 
-    // ── ULTRON CYBERNETIC AVATAR CANVAS RENDERER ──────────────────────────────
+    // ── NIMO CYBERNETIC AVATAR CANVAS RENDERER ──────────────────────────────
     const cvs = document.getElementById('avatar-canvas');
     const ctx = cvs.getContext('2d');
     const avatarImg = new Image();
@@ -929,7 +929,7 @@
       ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
       ctx.fill();
 
-      // ── 3. Ultron Head & Mandible ──────────────────────────────────────────
+      // ── 3. NIMO Head & Mandible ──────────────────────────────────────────
       // Head floating bob and speech nod
       const nod = Math.sin(_phase * 2) * 2.5 + (_vocalLevel * 4);
       const sway = Math.sin(_phase) * 1.8;

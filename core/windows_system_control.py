@@ -678,9 +678,9 @@ def set_battery_saver_state(turn_on: bool) -> dict[str, Any]:
 
     # Check if user ALREADY had Settings open before we touch it!
     existing_settings_hwnd = _find_settings_hwnd()
-    opened_by_ultron = (existing_settings_hwnd == 0)
+    opened_by_nimo = (existing_settings_hwnd == 0)
     hwnd = existing_settings_hwnd
-    closed_by_ultron = False
+    closed_by_nimo = False
     toggle_verified = False
     toggled_now = False
     before_toggle_state: Optional[int] = None
@@ -826,9 +826,9 @@ def set_battery_saver_state(turn_on: bool) -> dict[str, Any]:
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
     finally:
-        # STRICT RULE: Close Settings ONLY if ULTRON opened it for this task!
-        if opened_by_ultron and hwnd:
-            closed_by_ultron = _close_settings_hwnd(hwnd, timeout_s=1.2)
+        # STRICT RULE: Close Settings ONLY if NIMO opened it for this task!
+        if opened_by_nimo and hwnd:
+            closed_by_nimo = _close_settings_hwnd(hwnd, timeout_s=1.2)
 
     after = get_battery_saver_status()
     win32_matches = bool(after.get("ok") and bool(after.get("battery_saver_on")) == want)
@@ -842,8 +842,8 @@ def set_battery_saver_state(turn_on: bool) -> dict[str, Any]:
     changed_actual = bool(verified and toggled_now)
     close_note = (
         "closed Settings"
-        if closed_by_ultron
-        else ("kept your open Settings" if not opened_by_ultron else "Settings open")
+        if closed_by_nimo
+        else ("kept your open Settings" if not opened_by_nimo else "Settings open")
     )
 
     return {
@@ -855,9 +855,9 @@ def set_battery_saver_state(turn_on: bool) -> dict[str, Any]:
         "settings_value_text": text_state,
         "win32_flag_verified": win32_matches,
         "toggle_verified": toggle_verified,
-        "settings_opened": opened_by_ultron,
-        "settings_closed": closed_by_ultron,
-        "preserved_user_settings": not opened_by_ultron,
+        "settings_opened": opened_by_nimo,
+        "settings_closed": closed_by_nimo,
+        "preserved_user_settings": not opened_by_nimo,
         "changed": changed_actual,
         "method": "win11_energy_saver_uia+win32",
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),

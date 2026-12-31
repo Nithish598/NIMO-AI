@@ -1,5 +1,5 @@
 """
-actions/web_autopilot.py — Full Web Autopilot & Autonomous Concierge for Ultron AI.
+actions/web_autopilot.py — Full Web Autopilot & Autonomous Concierge for NIMO AI.
 Autonomous web intelligence, product price hunting, deep page summarization,
 and multi-source web research:
   - Price Hunter: searches across the web, extracts pricing telemetry, and builds comparison matrices.
@@ -254,7 +254,7 @@ def flight_autopilot(
     player=None,
 ) -> str:
     """
-    Autonomous Flight & Travel Concierge for Ultron.
+    Autonomous Flight & Travel Concierge for NIMO.
     Parses origin & destination, validates dates, scouts competitive route options,
     opens pre-filled booking gateway in browser, and returns tactical flight dossier.
     """

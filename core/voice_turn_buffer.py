@@ -2,7 +2,7 @@
 core/voice_turn_buffer.py — Natural Explanation Mode & Multilingual Continuation Buffer.
 
 Solves premature cutoffs when the user naturally explains a multi-sentence task
-(e.g., "ULTRON, I want to build a website. It should have a modern colorful interface...")
+(e.g., "NIMO, I want to build a website. It should have a modern colorful interface...")
 while keeping crisp single-action commands ("Open Chrome", "Scroll down", "Stop") instant.
 
 IMPORTANT: This module operates strictly on recognized text turns & timing metadata.
@@ -19,7 +19,7 @@ from typing import Optional
 from core.multilingual_stt import is_incomplete_utterance
 
 _CRISP_COMMAND_RE = re.compile(
-    r"^(?:(?:hey\s+)?ultron[\s,:-]+)?(?:stop|abort|cancel|scroll\s+(?:up|down)|"
+    r"^(?:(?:hey\s+)?nimo[\s,:-]+)?(?:stop|abort|cancel|scroll\s+(?:up|down)|"
     r"(?:next|previous|new|close)\s+tab|refresh|undo|redo|copy|paste|save|mute|"
     r"open\s+(?:chrome|notepad|calculator|explorer|settings|vscode|whatsapp)|"
     r"sleep|wake\s+up|smile|laugh|cry|pout|dance|bounce|நிறுத்து|சிரி|தூங்கு)$",

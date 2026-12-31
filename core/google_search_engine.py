@@ -1,5 +1,5 @@
 """
-core/google_search_engine.py — ULTRON Google-Powered Universal Search, Live Data & Discovery Engine.
+core/google_search_engine.py — NIMO Google-Powered Universal Search, Live Data & Discovery Engine.
 
 Replaces the outdated DDG-only/black-box retrieval flow with a clean, isolated, multi-provider
 Google-powered search architecture:
@@ -147,7 +147,7 @@ _ONLINE_CACHE: tuple[float, bool] = (0.0, False)
 
 def check_internet_online(timeout: float = 1.5) -> bool:
     global _ONLINE_CACHE
-    if os.environ.get("ULTRON_OFFLINE_TEST", "").strip() == "1":
+    if os.environ.get("NIMO_OFFLINE_TEST", "").strip() == "1":
         return False
     now = time.time()
     if _ONLINE_CACHE[1] and (now - _ONLINE_CACHE[0]) < 30.0:
@@ -186,7 +186,7 @@ def classify_search_intent(query: str) -> dict[str, Any]:
     if re.search(r"\b(?:in\s+chrome|on\s+chrome|chrome[\s\-]*la|chrome\s+tab|browser\s+tab)\b", low):
         return {"intent": "EXTERNAL_CHROME", "tab": "none", "open_panel": False, "clean_query": q}
 
-    # 3. Direct URL browsing inside ULTRON
+    # 3. Direct URL browsing inside NIMO
     if re.match(r"^https?://[^\s]+$", q, re.I):
         return {"intent": "OPEN_URL_IN_APP", "tab": "browser", "open_panel": True, "clean_query": q}
 
@@ -199,7 +199,7 @@ def classify_search_intent(query: str) -> dict[str, Any]:
     ):
         return {"intent": "LIVE_RATE", "tab": "all", "open_panel": True, "clean_query": q}
 
-    # 5. Play Video / Audio Song Inside ULTRON
+    # 5. Play Video / Audio Song Inside NIMO
     if re.search(r"\b(?:play|watch)\b", low) and re.search(r"\b(?:video|trailer|clip|mv|teaser|shorts?)\b", low):
         clean = re.sub(r"\b(?:play|watch|a|an|the|please|pannu|panna)\b", " ", q, flags=re.I)
         clean = re.sub(r"\s+", " ", clean).strip() or q
@@ -280,7 +280,7 @@ def _serper_request(
             timeout=timeout,
         )
         if resp.status_code == 401 or resp.status_code == 403:
-            return None, "Serper API key was rejected (401/403). Please verify your Serper key in ULTRON Settings."
+            return None, "Serper API key was rejected (401/403). Please verify your Serper key in NIMO Settings."
         if resp.status_code == 429 or resp.status_code == 400:
             body_err = resp.text[:160]
             if "credit" in body_err.lower() or "quota" in body_err.lower() or resp.status_code == 429:
@@ -540,7 +540,7 @@ def fetch_wikipedia_summary(query: str) -> Optional[dict[str, Any]]:
         return None
     low = subj.lower().strip()
     official_url = ""
-    wiki_headers = {"User-Agent": "ULTRON-Desktop-Assistant/1.0 (https://github.com/Nithish598/astra)"}
+    wiki_headers = {"User-Agent": "NIMO-Companion/1.0 (https://github.com/Nithish598/NIMO-AI)"}
     if low in _TECH_DISAMBIGUATION:
         slug, official_url = _TECH_DISAMBIGUATION[low]
     else:
@@ -1655,7 +1655,7 @@ def search_videos_google(query: str, *, page: int = 1, max_results: int = 16, sh
 
 
 def fetch_related_youtube_videos(video_title: str, channel: str = "", exclude_video_id: str = "", limit: int = 16) -> list[dict[str, Any]]:
-    """Dynamically fetch related YouTube videos for ULTRON's YouTube Watch Page right sidebar."""
+    """Dynamically fetch related YouTube videos for NIMO's YouTube Watch Page right sidebar."""
     q = f"{video_title} {channel}".strip()
     if len(q) > 90:
         q = video_title[:80]
@@ -1793,7 +1793,7 @@ def execute_google_search(
     tab: str = "all",
     page: int = 1,
 ) -> dict[str, Any]:
-    """Master entry point for ULTRON's Google-Powered Universal Search & Discovery experience."""
+    """Master entry point for NIMO's Google-Powered Universal Search & Discovery experience."""
     t0 = time.perf_counter()
     q = (query or "").strip()
     t = (tab or "all").strip().lower()
@@ -2122,7 +2122,7 @@ def execute_google_search(
         freshness_status = "UNAVAILABLE"
         answer = f"No live verified results could be retrieved for '{q}' right now."
 
-    # Build clean concise spoken summary for ULTRON voice output
+    # Build clean concise spoken summary for NIMO voice output
     voice_summary = re.sub(r"\s+", " ", (answer or "").replace("•", "")).strip()[:360]
 
     out = {

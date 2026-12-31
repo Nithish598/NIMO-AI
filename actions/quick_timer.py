@@ -1,5 +1,5 @@
 """
-quick_timer.py — Countdown timer and desktop notification action for Ultron AI.
+quick_timer.py — Countdown timer and desktop notification action for NIMO AI.
 Auto-discovered by core/action_loader.py.
 """
 from __future__ import annotations

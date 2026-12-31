@@ -1,5 +1,5 @@
 """
-memory/conversation_history.py — Persistent Conversation History Store for ULTRON.
+memory/conversation_history.py — Persistent Conversation History Store for NIMO.
 
 Persists real user and assistant chat turns with timestamps in
 `memory/conversation_history.json` so the Activity Log panel displays authentic
@@ -72,7 +72,7 @@ def append_message(role: str, sender: str, text: str) -> dict[str, Any] | None:
         now_dt = datetime.now()
         entry: dict[str, Any] = {
             "role": norm_role,
-            "sender": (sender or ("You" if norm_role == "user" else "Ultron")).strip(),
+            "sender": (sender or ("You" if norm_role == "user" else "NIMO")).strip(),
             "text": clean,
             "timestamp": _format_clock(now_dt),
             "date": now_dt.strftime("%Y-%m-%d"),

@@ -17,7 +17,7 @@ artificial-intelligence, generative-ai, agentic-ai, ai-assistant, desktop-assist
 
 ## 4. Exact Non-Destructive Commands to Publish (After Your Approval)
 ```powershell
-Set-Location "c:\Users\shinc\OneDrive\Desktop\network security basics\Ultron"
+Set-Location "c:\Users\shinc\OneDrive\Desktop\network security basics\NIMO"
 git status
 git add README.md FEATURE_CATALOGUE.md CHANGELOG.md docs/GITHUB_METADATA_PROPOSAL.md docs/assets/nimo_github_hero.png docs/assets/nimo_character_showcase.png docs/assets/nimo_feature_banner.png docs/assets/nimo_social_preview.png docs/assets/nimo_ui_dark.png docs/assets/nimo_ui_workspace.png docs/assets/nimo_ui_light.png
 git status

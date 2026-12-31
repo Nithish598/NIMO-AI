@@ -1,5 +1,5 @@
 """
-core/smart_media_engine.py — Unified Search, Image, News, Video & Music Backend for ULTRON.
+core/smart_media_engine.py — Unified Search, Image, News, Video & Music Backend for NIMO.
 
 Reuses existing project integrations:
   - core/web_intelligence.py (verified multi-source news & info retrieval)
@@ -233,16 +233,16 @@ def fetch_thumbnail_bytes(url: str, timeout: float = 7.0, max_bytes: int = 4_000
         return b""
 
 
-def download_image(url: str, title: str = "ultron_image") -> tuple[bool, str]:
-    """Download original-quality image into Windows Pictures/Ultron Downloads."""
+def download_image(url: str, title: str = "nimo_image") -> tuple[bool, str]:
+    """Download original-quality image into Windows Pictures/NIMO Downloads."""
     u = (url or "").strip()
     if not u.startswith(("http://", "https://")):
         return False, "Invalid image URL."
     try:
         from core.app_registry import get_known_folder
-        dest_dir = get_known_folder("pictures") / "Ultron Downloads"
+        dest_dir = get_known_folder("pictures") / "NIMO Downloads"
     except Exception:
-        dest_dir = Path.home() / "Pictures" / "Ultron Downloads"
+        dest_dir = Path.home() / "Pictures" / "NIMO Downloads"
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     try:

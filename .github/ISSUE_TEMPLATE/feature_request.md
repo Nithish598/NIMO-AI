@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a new capability or workflow improvement for ULTRON
+about: Suggest a new capability or workflow improvement for NIMO
 title: "[Feature] "
 labels: enhancement
 ---
@@ -15,5 +15,5 @@ Describe the problem or workflow this feature would improve.
 
 ## Acceptance Criteria
 - [ ] Verified deterministically (DOM/UIA/API postcondition check)
-- [ ] Respects 8 GB RAM constraints and existing ULTRON modules
+- [ ] Respects 8 GB RAM constraints and existing NIMO modules
 - [ ] Includes repeatable local fixture test

@@ -300,8 +300,8 @@ def close_window():
         if fg_title == "settings" or "systemsettings" in fg_proc:
             res = wm.close_window("settings")
             return "Closed Windows Settings." if res.get("ok") else (res.get("error") or "Could not close Settings.")
-        # If ULTRON's own overlay is foreground and Settings is open behind it, close Settings!
-        if "python" in fg_proc or "ultron" in fg_title:
+        # If NIMO's own overlay is foreground and Settings is open behind it, close Settings!
+        if "python" in fg_proc or "nimo" in fg_title:
             s_res = wm.close_window("settings")
             if s_res.get("ok"):
                 return "Closed Windows Settings."
@@ -440,8 +440,8 @@ def _active_zoom_helper(mode: str, steps: int = 2, percent: int | None = None) -
             act = "zoom_set" if (mode == "set" and percent) else ("zoom_reset" if mode == "reset" else f"zoom_{mode}")
             res = paint_operate(act, slot=int(percent if (mode == "set" and percent) else steps))
             return res.get("note") or f"Paint zoom {mode} done."
-        # If ULTRON overlay is focused and Paint is open behind it, zoom Paint!
-        if "python" in proc or "ultron" in title:
+        # If NIMO overlay is focused and Paint is open behind it, zoom Paint!
+        if "python" in proc or "nimo" in title:
             from core.app_readiness import wait_for_window_ready
             if wait_for_window_ready("Paint", process_names=("mspaint.exe",), title_patterns=("paint",), timeout_s=0.06, focus=False).ready:
                 from core.paint_artist import paint_operate
@@ -904,7 +904,7 @@ _IRREVERSIBLE = {
     # the WiFi off cuts the assistant's own connection to the Live API, so it
     # cannot be asked to turn it back on.
     "toggle_wifi": ("Switch WiFi off or on",
-                    "If this switches WiFi off, ULTRON loses its connection and "
+                    "If this switches WiFi off, NIMO loses its connection and "
                     "cannot switch it back on by voice."),
 }
 

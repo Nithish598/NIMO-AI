@@ -1,4 +1,4 @@
-# ── ULTRON — Intelligent AI Desktop Assistant (Maintained by Nithish) ─────────
+# ── NIMO — Intelligent AI Desktop Assistant (Maintained by Nithish) ─────────
 # pip skips any line whose sys_platform marker does not match your OS, so this
 # one file serves Windows, macOS and Linux. `python setup.py` runs it for you.
 
@@ -15,8 +15,8 @@ sounddevice>=0.4,<1
 numpy>=1.24,<3
 google-genai>=2.8.0,<3
 
-# ── Ultron Speech & Voice Synthesis (TTS & STT) ──────────────────────────────
-edge-tts>=6.1.0              # Neural voice engine (Ultron, Titan, Marcus, etc.)
+# ── NIMO Speech & Voice Synthesis (TTS & STT) ──────────────────────────────
+edge-tts>=6.1.0              # Neural voice engine (NIMO, Titan, Marcus, etc.)
 miniaudio>=1.59              # Low-latency streaming MP3 decoder for EdgeTTS
 pyttsx3>=2.90                # SAPI5 offline speech fallback engine
 SpeechRecognition>=3.10.0    # STT input audio processing

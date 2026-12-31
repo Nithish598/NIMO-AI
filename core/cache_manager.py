@@ -1,5 +1,5 @@
 """
-Expiring Search & Current-Affairs Cache Manager for ULTRON.
+Expiring Search & Current-Affairs Cache Manager for NIMO.
 
 Separates temporary search results & time-sensitive current facts from permanent
 user memory (memory/long_term.json). Every cached entry stores:

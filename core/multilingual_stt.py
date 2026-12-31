@@ -1,5 +1,5 @@
 """
-Multilingual Confidence-Scored Speech Recognition for ULTRON.
+Multilingual Confidence-Scored Speech Recognition for NIMO.
 
 Supports Tamil (ta-IN), English (en-IN), Hindi (hi-IN), Telugu (te-IN),
 and Tamil-English mixed speech (Tanglish) without confusing Tamil words
@@ -78,7 +78,7 @@ class STTResult:
 
 
 _ASR_CORRECTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b(?:ultra on|all tron|altron)\b", re.IGNORECASE), "Ultron"),
+    (re.compile(r"\b(?:ultra on|all tron|altron)\b", re.IGNORECASE), "NIMO"),
     (re.compile(r"\bwhats\s+app\b", re.IGNORECASE), "WhatsApp"),
     (re.compile(r"\bchief\s+mister\b", re.IGNORECASE), "chief minister"),
     (re.compile(r"\bprime\s+mister\b", re.IGNORECASE), "prime minister"),

@@ -54,7 +54,7 @@ class PaintVerificationStatus(str, Enum):
 
 
 _STOP_COMMAND_RE = re.compile(
-    r"^(?:please\s+|hey\s+|ultron\s+|boss\s+)*"
+    r"^(?:please\s+|hey\s+|nimo\s+|boss\s+)*"
     r"(?:"
     r"stop(?:\s+(?:it|now|drawing|painting|paint|this|that|everything|immediately|right\s+now))?"
     r"|cancel(?:\s+(?:drawing|painting|paint|current\s+task|task|this|it))?"

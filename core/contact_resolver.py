@@ -11,7 +11,7 @@ Safety invariants:
   - NEVER merges distinct names (e.g. 'Nithish' vs 'Das').
   - NEVER lets a short query like 'Das' match an unrelated long word like 'Dastkar'.
   - ALWAYS preserves the actual contact's original spelling for display & verification.
-  - When multiple contacts match closely, returns ambiguous=True so ULTRON asks the user.
+  - When multiple contacts match closely, returns ambiguous=True so NIMO asks the user.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ _TAMIL_NAME_MAP: dict[str, str] = {
 # Common Tamil/Tanglish conversational lead-in filler words that must not stick to names
 _LEAD_FILLER_RE = re.compile(
     r"^(?:(?:sari|seri|ok|okay|hey|hi|sir|bro|machan|ippo|ipo|appadiye|apadiye|"
-    r"andha|antha|indha|intha|plz|please|ultron|jarvis|"
+    r"andha|antha|indha|intha|plz|please|nimo|jarvis|"
     r"சரி|ஓகே|இப்ப|இப்போ|அப்படியே|அந்த|இந்த|வந்து|ஏய்)\s+)+",
     re.IGNORECASE,
 )

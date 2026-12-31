@@ -1,13 +1,13 @@
-# Contributing to ULTRON
+# Contributing to NIMO
 
-Thank you for your interest in contributing to **ULTRON – Intelligent AI Desktop Assistant**, developed and maintained by **Nithish**!
+Thank you for your interest in contributing to **NIMO – Intelligent AI Desktop Assistant**, developed and maintained by **Nithish**!
 
 ---
 
 ## Engineering Principles
 
 1. **Verification Before Completion:** Never claim an action succeeded based solely on a click or function return. Verify postconditions in live DOM, OS UIA, or API state.
-2. **Preserve Working Features:** ULTRON is an integrated multimodal desktop system. Avoid breaking Gemini Live voice interaction, Tamil-first language behavior, the 3D Kawaii OpenGL character, MCP servers, camera tracking, or existing desktop agents.
+2. **Preserve Working Features:** NIMO is an integrated multimodal desktop system. Avoid breaking Gemini Live voice interaction, Tamil-first language behavior, the 3D Kawaii OpenGL character, MCP servers, camera tracking, or existing desktop agents.
 3. **Optimize for 8 GB RAM Hardware:** Reuse persistent browser sessions, bound concurrent tabs (`<= 3`), avoid unnecessary LLM calls for deterministic browser actions, and clean up idle processes.
 4. **Zero Security Bypassing:** Never implement CAPTCHA solvers, OTP scrapers, credential harvesters, or WAF/anti-bot bypasses. Always hand login, OTP, CAPTCHA, and payment actions directly to the user in the visible browser.
 5. **Strict Transaction Boundaries:** Never automate final payment submission, irreversible order placement, ticket booking confirmation, or unauthorized form submission.

@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/youtube_agent.py — PHASE 6: Dedicated Complete YouTube Intelligence Agent.
 
-Integrated directly with ULTRON's shared:
+Integrated directly with NIMO's shared:
   - `ScreenIntelligenceAgent` (fresh DPI-aware observation & verification)
   - `ChromeCDPBridge` (Tier-1 live DOM/player state when Chrome remote debugging is active)
   - `MouseKeyboardControlAgent` (real visible physical cursor with landing checks)

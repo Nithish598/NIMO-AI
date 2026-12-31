@@ -1,5 +1,5 @@
 # NIMO — Your Intelligent AI Companion
-# Author: Nithish (https://github.com/Nithish598/astra)
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
 # Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/nimo_branding.py — Centralized NIMO (நிமோ) Identity, Icon Generation,
@@ -47,9 +47,9 @@ def ensure_nimo_icon(force: bool = False) -> Path:
         return ico_out
 
     candidates = [
-        root / "assets" / "kawaii" / "cache" / "ultron_profile_icon.png",
-        root / "docs" / "assets" / "ultron_kawaii_character.png",
-        root / "ultron_avatar.png",
+        root / "assets" / "kawaii" / "cache" / "nimo_profile_icon.png",
+        root / "docs" / "assets" / "nimo_kawaii_character.png",
+        root / "nimo_avatar.png",
     ]
     ico_out.parent.mkdir(parents=True, exist_ok=True)
     src_png = next((c for c in candidates if c.is_file() and c.stat().st_size > 1024), None)
@@ -69,7 +69,7 @@ def ensure_nimo_icon(force: bool = False) -> Path:
         except Exception:
             pass
 
-    legacy_ico = root / "config" / "ultron.ico"
+    legacy_ico = root / "config" / "nimo.ico"
     if legacy_ico.is_file() and legacy_ico.stat().st_size > 1024:
         try:
             shutil.copy2(legacy_ico, ico_out)
@@ -79,7 +79,7 @@ def ensure_nimo_icon(force: bool = False) -> Path:
     return ico_out
 
 
-def migrate_legacy_ultron_data(data_root: Path | None = None) -> dict[str, Any]:
+def migrate_legacy_assistant_data(data_root: Path | None = None) -> dict[str, Any]:
     """Non-destructively migrate legacy assistant identity/config files to NIMO.
 
     Never deletes existing user data, never modifies API keys, and only copies
@@ -122,16 +122,16 @@ def migrate_legacy_ultron_data(data_root: Path | None = None) -> dict[str, Any]:
                 except Exception:
                     pass
 
-    # Migrate stored assistant_name from legacy "Ultron" -> "NIMO" once without touching keys
+    # Migrate stored assistant_name from legacy "NIMO" -> "NIMO" once without touching keys
     cfg_path = target_root / "config" / "api_keys.json"
     if cfg_path.is_file():
         try:
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 cur_name = str(raw.get("assistant_name") or "").strip()
-                if cur_name.lower() in ("", "ultron") and not raw.get("migrated_from_ultron"):
+                if cur_name.lower() in ("", "nimo") and not raw.get("migrated_branding"):
                     raw["assistant_name"] = APP_NAME
-                    raw["migrated_from_ultron"] = True
+                    raw["migrated_branding"] = True
                     cfg_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
                     report["assistant_name_migrated"] = True
         except Exception:

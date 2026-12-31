@@ -1,5 +1,5 @@
 """
-media_controller.py — Universal Media & Audio Controller for Ultron AI.
+media_controller.py — Universal Media & Audio Controller for NIMO AI.
 Control Spotify, YouTube, VLC, browser media, and Windows media players from voice commands.
 Auto-discovered by core/action_loader.py.
 """
@@ -129,7 +129,7 @@ def media_volume_set(level: int) -> str:
 
 
 def _try_internal_media(action: str, player=None) -> tuple[bool, str]:
-    """Route playback control directly to ULTRON's embedded Music/Video player first."""
+    """Route playback control directly to NIMO's embedded Music/Video player first."""
     if player is None or not hasattr(player, "control_media"):
         return (False, "")
     try:
@@ -209,7 +209,7 @@ def media_controller_handler(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "media_controller",
     "description": (
-        "Controls playback and audio inside ULTRON's Mini Music/Video Player FIRST, "
+        "Controls playback and audio inside NIMO's Mini Music/Video Player FIRST, "
         "and falls back to external apps (Spotify, YouTube in Chrome, VLC, Windows media). "
         "ALWAYS pass explicit 'pause' when asked to pause, 'play' or 'resume' when asked to play/resume, "
         "'stop' to stop, 'next'/'previous' to switch tracks, 'mute' to mute, or 'volume_set' with volume 0-100. "

@@ -1,5 +1,5 @@
 """
-Real-Time Date, Time & Verification Engine for ULTRON.
+Real-Time Date, Time & Verification Engine for NIMO.
 
 Guarantees:
 1. Uses Windows system clock with timezone-aware Python datetime defaulted to Asia/Kolkata (IST, +05:30).
@@ -178,7 +178,7 @@ def _probe_network_utc(timeout: float = 2.5) -> tuple[Optional[datetime], str]:
         r = requests.get(
             "https://timeapi.io/api/Time/current/zone?timeZone=UTC",
             timeout=timeout,
-            headers={"User-Agent": "ULTRON-TimeVerifier/1.0"},
+            headers={"User-Agent": "NIMO-TimeVerifier/1.0"},
         )
         if r.status_code == 200:
             data = r.json()

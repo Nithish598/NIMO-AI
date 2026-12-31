@@ -1,12 +1,12 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/coding_agent.py — Autonomous Multi-Language Coding & Debugging Agent (Phase 4).
 
 Capabilities:
   - Existing VS Code project isolation: inspects open VS Code windows and ALWAYS
-    creates new projects inside an isolated dedicated folder (`~/Desktop/UltronProjects/<ProjectName>/`),
+    creates new projects inside an isolated dedicated folder (`~/Desktop/NimoProjects/<ProjectName>/`),
     never overwriting an already open workspace!
   - Multi-language syntax validation & execution: Python, JavaScript (Node.js),
     TypeScript, HTML/CSS, C# (.NET csc.exe), SQL (SQLite), Java/C/C++ where compilers exist.
@@ -34,7 +34,7 @@ from core.app_readiness import wait_for_window_ready
 from core.autonomous_computer_use import list_visible_windows
 from core.safety_gate import get_emergency_stop, get_safety_gate
 
-_DEFAULT_PROJECTS_BASE = Path.home() / "Desktop" / "UltronProjects"
+_DEFAULT_PROJECTS_BASE = Path.home() / "Desktop" / "NimoProjects"
 
 
 def detect_open_vscode_workspaces() -> list[str]:
@@ -50,7 +50,7 @@ def allocate_isolated_project_dir(project_name: str, base_dir: Optional[Path] = 
     """Guarantee a clean isolated project directory that never collides with an open VS Code workspace."""
     base = (base_dir or _DEFAULT_PROJECTS_BASE).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", (project_name or "Ultron_Project").strip()).strip("_") or "Ultron_Project"
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", (project_name or "Nimo_Project").strip()).strip("_") or "Nimo_Project"
     open_titles = " ".join(detect_open_vscode_workspaces()).lower()
 
     cand = base / clean

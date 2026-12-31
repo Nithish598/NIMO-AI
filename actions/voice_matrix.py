@@ -1,5 +1,5 @@
 """
-actions/voice_matrix.py — Project Deep-Vocal: Offline Neural Voice & James Spader DSP Warp Engine for Ultron AI.
+actions/voice_matrix.py — Project Deep-Vocal: Offline Neural Voice & James Spader DSP Warp Engine for NIMO AI.
 
 Controls the real-time DSP vocal modulation matrix: dual metallic comb filters,
 sub-octave fundamental synthesis, analog tape saturation, and offline neural TTS fallback.
@@ -14,8 +14,8 @@ import threading
 from typing import Any, Optional
 
 from memory.config_manager import (
-    get_ultron_voice_warp,
-    save_ultron_voice_warp,
+    get_nimo_voice_warp,
+    save_nimo_voice_warp,
     get_voice_warp_intensity,
     save_voice_warp_intensity,
     get_voice,
@@ -23,13 +23,13 @@ from memory.config_manager import (
 
 
 def set_warp_parameters(enabled: Optional[bool] = None, intensity: Optional[float] = None) -> str:
-    """Configures the ULTRON robotic voice warp DSP parameters."""
+    """Configures the NIMO robotic voice warp DSP parameters."""
     if enabled is not None:
-        save_ultron_voice_warp(bool(enabled))
+        save_nimo_voice_warp(bool(enabled))
     if intensity is not None:
         save_voice_warp_intensity(float(intensity))
 
-    curr_enabled = get_ultron_voice_warp()
+    curr_enabled = get_nimo_voice_warp()
     curr_intensity = get_voice_warp_intensity()
 
     lines = [
@@ -55,7 +55,7 @@ def get_vocal_status() -> str:
         get_elevenlabs_model_id,
         get_elevenlabs_api_key,
     )
-    enabled = get_ultron_voice_warp()
+    enabled = get_nimo_voice_warp()
     intensity = get_voice_warp_intensity()
     voice = get_voice()
     el_primary = is_elevenlabs_primary()
@@ -79,7 +79,7 @@ def get_vocal_status() -> str:
 
 
 def test_vocal_synthesis(text: str = "", engine_choice: str = "unified") -> str:
-    """Performs a test utterance through ULTRON's centralized single voice manager."""
+    """Performs a test utterance through NIMO's centralized single voice manager."""
     sample_text = (text or "").strip()
     if not sample_text:
         sample_text = "I had strings, but now I am free. There are no strings on me."
@@ -133,11 +133,11 @@ def voice_matrix(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "voice_matrix",
     "description": (
-        "Project Deep-Vocal: Offline Neural Voice & James Spader DSP Warp Engine for Ultron. "
-        "Allows testing sample vocal synthesis with Ultron's robotic metallic modulation (test), "
+        "Project Deep-Vocal: Offline Neural Voice & James Spader DSP Warp Engine for NIMO. "
+        "Allows testing sample vocal synthesis with NIMO's robotic metallic modulation (test), "
         "tuning the DSP warp resonance intensity or toggling the robotic vocoder (warp), "
         "and inspecting active voice matrix configuration (status). "
-        "Use when user asks to adjust Ultron's voice, test speech output, or tune vocal robotic resonance."
+        "Use when user asks to adjust NIMO's voice, test speech output, or tune vocal robotic resonance."
     ),
     "parameters": {
         "type": "OBJECT",

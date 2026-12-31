@@ -61,7 +61,7 @@ def run_code_local_runtime(code: str, language: str = "python", timeout_s: int =
     if not v.allowed:
         return {"ok": False, "runtime": f"local_{lang}", "decision": v.decision, "error": v.reason}
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix="ultron_run_"))
+    tmp_dir = Path(tempfile.mkdtemp(prefix="nimo_run_"))
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         if lang in ("python", "py"):

@@ -1,6 +1,6 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/browser_form_engine.py — Phase 2 Universal Google Forms & Multi-Section Form Engine.
 
@@ -46,7 +46,7 @@ from core.autonomous_browser_engine import (
 )
 from core.browser_interaction_engine import _extract_eval_result
 
-# Fields ULTRON will NEVER autofill from memory or log in plaintext
+# Fields NIMO will NEVER autofill from memory or log in plaintext
 _SENSITIVE_FIELD_RE = re.compile(
     r"(?i)\b(password|passwd|passcode|otp|one[- ]time|captcha|security\s*code|verification\s*code|"
     r"cvv|cvc|card\s*number|credit\s*card|debit\s*card|aadhaar|aadhar|pan\s*number|passport|"
@@ -76,9 +76,9 @@ _FORM_QUESTIONS_INSPECT_JS = r"""(() => {
     const st = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && parseFloat(st.opacity || '1') > 0.05;
   };
-  window.__ultronFidSeq = (window.__ultronFidSeq || 0);
-  if (!window.__ultronFormEpoch) {
-    window.__ultronFormEpoch = 'ep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  window.__nimoFidSeq = (window.__nimoFidSeq || 0);
+  if (!window.__nimoFormEpoch) {
+    window.__nimoFormEpoch = 'ep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   }
   const isChecked = el => !!(el && (el.checked || el.getAttribute('aria-checked') === 'true' || (el.classList && el.classList.contains('N2RpBe'))));
   const tagSel = el => {
@@ -87,12 +87,12 @@ _FORM_QUESTIONS_INSPECT_JS = r"""(() => {
       const sameId = document.querySelectorAll('#' + CSS.escape(el.id));
       if (sameId.length === 1) return '#' + CSS.escape(el.id);
     }
-    let fid = el.getAttribute('data-ultron-fid');
+    let fid = el.getAttribute('data-nimo-fid');
     if (!fid) {
-      fid = 'u_f_' + (++window.__ultronFidSeq);
-      el.setAttribute('data-ultron-fid', fid);
+      fid = 'u_f_' + (++window.__nimoFidSeq);
+      el.setAttribute('data-nimo-fid', fid);
     }
-    return `[data-ultron-fid="${fid}"]`;
+    return `[data-nimo-fid="${fid}"]`;
   };
   const labelForControl = el => {
     if (el.getAttribute('aria-label')) return clean(el.getAttribute('aria-label'));
@@ -458,7 +458,7 @@ _FORM_QUESTIONS_INSPECT_JS = r"""(() => {
   return {
     url: location.href,
     title: clean(document.title || ''),
-    page_epoch: window.__ultronFormEpoch || '',
+    page_epoch: window.__nimoFormEpoch || '',
     section_heading: clean((document.querySelector('.F9yp7e, .o3Dpx h2, [role="heading"][aria-level="2"]')?.innerText) || ''),
     questions,
   };
@@ -473,12 +473,12 @@ _FORM_NAV_BUTTONS_JS = r"""(() => {
     const st = getComputedStyle(el);
     return r.width > 8 && r.height > 8 && st.display !== 'none' && st.visibility !== 'hidden';
   };
-  window.__ultronNavSeq = (window.__ultronNavSeq || 0);
+  window.__nimoNavSeq = (window.__nimoNavSeq || 0);
   const tagNav = el => {
     if (el.id && /^[A-Za-z_][A-Za-z0-9_\-:.]*$/.test(el.id)) return '#' + CSS.escape(el.id);
-    let nid = el.getAttribute('data-ultron-nav');
-    if (!nid) { nid = 'u_nav_' + (++window.__ultronNavSeq); el.setAttribute('data-ultron-nav', nid); }
-    return `[data-ultron-nav="${nid}"]`;
+    let nid = el.getAttribute('data-nimo-nav');
+    if (!nid) { nid = 'u_nav_' + (++window.__nimoNavSeq); el.setAttribute('data-nimo-nav', nid); }
+    return `[data-nimo-nav="${nid}"]`;
   };
   const btns = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="reset"], [role="button"]')).filter(isVis);
   const res = { next: null, back: null, submit: null, clear: null };
@@ -606,7 +606,7 @@ def _is_record_email_checkbox(fi: FormFieldInfo) -> bool:
 
 
 def load_verified_safe_memory_facts() -> dict[str, str]:
-    """Read ONLY verified non-sensitive profile facts (e.g., user name) from ULTRON's existing memory.
+    """Read ONLY verified non-sensitive profile facts (e.g., user name) from NIMO's existing memory.
     NEVER reads passwords, cards, OTPs, or secrets."""
     facts: dict[str, str] = {}
     try:
@@ -730,7 +730,7 @@ def _match_user_value(
     if field_info.sensitive or field_info.is_rating:
         return None
 
-    # Only unambiguous non-sensitive identity keys from ULTRON memory
+    # Only unambiguous non-sensitive identity keys from NIMO memory
     if safe_memory.get("name") and (
         any(w in lbl_low for w in ("full name", "your name", "student name", "name of the student", "applicant name", "passenger name", "first name"))
         or lbl_low == "name"
@@ -761,9 +761,9 @@ class BrowserFormEngine:
         self._last_inspect_meta: dict[str, Any] = {}
 
     def rebuild_field_map(self, task: BrowserTaskState) -> None:
-        """Purge stale data-ultron-fid/nav tags and reset sequence counters so the field map is rebuilt cleanly."""
+        """Purge stale data-nimo-fid/nav tags and reset sequence counters so the field map is rebuilt cleanly."""
         self.client.eval_js(
-            "(() => { document.querySelectorAll('[data-ultron-fid]').forEach(e => e.removeAttribute('data-ultron-fid')); document.querySelectorAll('[data-ultron-nav]').forEach(e => e.removeAttribute('data-ultron-nav')); window.__ultronFidSeq = 0; window.__ultronNavSeq = 0; return true; })()",
+            "(() => { document.querySelectorAll('[data-nimo-fid]').forEach(e => e.removeAttribute('data-nimo-fid')); document.querySelectorAll('[data-nimo-nav]').forEach(e => e.removeAttribute('data-nimo-nav')); window.__nimoFidSeq = 0; window.__nimoNavSeq = 0; return true; })()",
             session=task.session_name,
             cancel_event=self.engine._cancel_event,
         )
@@ -1269,7 +1269,7 @@ class BrowserFormEngine:
         self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=4.0, cancel_event=self.engine._cancel_event)
         # Stamp/capture current page epoch before clicking Clear so we detect Google Forms' post-clear reload cleanly!
         r_ep0 = self.client.eval_js(
-            "(() => { if (!window.__ultronFormEpoch) window.__ultronFormEpoch = 'ep_pre_' + Date.now(); return window.__ultronFormEpoch; })()",
+            "(() => { if (!window.__nimoFormEpoch) window.__nimoFormEpoch = 'ep_pre_' + Date.now(); return window.__nimoFormEpoch; })()",
             session=sess, cancel_event=self.engine._cancel_event,
         )
         task.cli_commands += 1
@@ -1313,8 +1313,8 @@ class BrowserFormEngine:
                           return t && !/cancel|close|back|no/.test(t) && /^(clear\s+form|clear\s+all|reset(?:\s+form)?|confirm|yes|ok)$/.test(t);
                         });
                         if (hit) {
-                          hit.setAttribute('data-ultron-clear-confirm', '1');
-                          return '[data-ultron-clear-confirm="1"]';
+                          hit.setAttribute('data-nimo-clear-confirm', '1');
+                          return '[data-nimo-clear-confirm="1"]';
                         }
                       }
                       return '';
@@ -1346,7 +1346,7 @@ class BrowserFormEngine:
                     r_wait = self.client.eval_js(
                         f"""(() => {{
                           const rs = document.readyState;
-                          const ep = window.__ultronFormEpoch || '';
+                          const ep = window.__nimoFormEpoch || '';
                           const dlgOpen = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).some(d => {{
                             const r = d.getBoundingClientRect();
                             const st = getComputedStyle(d);
@@ -1616,7 +1616,7 @@ class BrowserFormEngine:
 
         for _sec_hop in range(8):
             if self.engine.is_cancelled():
-                return self.engine.stop_current_task("ULTRON STOP")
+                return self.engine.stop_current_task("NIMO STOP")
 
             # Inspect section WITHOUT jarring top-to-bottom-to-top scroll bounce!
             # Only perform a one-time below-the-fold sweep if the page looks lazily mounted (<=2 fields found).
@@ -1680,7 +1680,7 @@ class BrowserFormEngine:
                 changed_conditional_trigger = False
                 for fi in fields:
                     if self.engine.is_cancelled():
-                        return self.engine.stop_current_task("ULTRON STOP")
+                        return self.engine.stop_current_task("NIMO STOP")
                     if fi.disabled:
                         continue
                     if fi.sensitive:
@@ -1817,7 +1817,7 @@ class BrowserFormEngine:
             task.extracted_data["fill_errors"] = fill_errors
 
             if missing_required or missing_optional_ratings or skipped_sensitive:
-                # Smoothly scroll to the NEXT unanswered question ULTRON is asking the user about!
+                # Smoothly scroll to the NEXT unanswered question NIMO is asking the user about!
                 if first_missing_selector:
                     self._scroll_field_into_view_if_needed(task, first_missing_selector)
                 parts: list[str] = []

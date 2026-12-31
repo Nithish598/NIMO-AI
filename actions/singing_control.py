@@ -1,11 +1,11 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 actions/singing_control.py — Auto-Discovered Singing Interaction Mode, Original Singing,
-Copyright Check & Honest Dual-Mode Melody Response Tool for ULTRON.
+Copyright Check & Honest Dual-Mode Melody Response Tool for NIMO.
 
-Reuses ULTRON's existing shared microphone ring buffer & Silero VAD (no duplicate mic stream).
+Reuses NIMO's existing shared microphone ring buffer & Silero VAD (no duplicate mic stream).
 Honest Dual-Mode Delivery:
   - Expressive rhythmic/a cappella phrasing via Gemini Live (never fakes pitch-sung vocals,
     never invents missing lyrics, never plays unrelated background music or random rhymes).
@@ -46,7 +46,7 @@ def build_sing_back_directive(res: dict[str, Any]) -> str:
             "The captured words resemble a copyrighted song. Do NOT reproduce complete copyrighted lyrics "
             "or imitate the original recording. Politely explain that you can only perform an original "
             "variation with different wording and phrasing, or offer to play back the detected melody contour "
-            "using ULTRON's harmonic melody player."
+            "using NIMO's harmonic melody player."
         )
 
     if low_conf or not sung:
@@ -63,7 +63,7 @@ def build_sing_back_directive(res: dict[str, Any]) -> str:
         "captured sung_lyrics (with NO unrelated background music, NO random nursery rhymes, NO invented words, "
         f"and deliberate pauses at '|'), paced near {eff_bpm} BPM ({tempo_hint}). "
         "Be honest that this voice model uses expressive rhythmic phrasing rather than exact pitch-sung studio vocals; "
-        "also offer to play back the exact detected melody notes via ULTRON's harmonic melody player if they want. "
+        "also offer to play back the exact detected melody notes via NIMO's harmonic melody player if they want. "
     )
     if feedback_req:
         base += (
@@ -191,7 +191,7 @@ def singing_control(parameters: dict[str, Any], player=None, **kwargs) -> str:
         if res.get("ok"):
             res["directive"] = (
                 "Briefly tell the user you are playing back the exact detected melody notes "
-                "on ULTRON's harmonic melody player (no unrelated background music). "
+                "on NIMO's harmonic melody player (no unrelated background music). "
                 "Ask 'How did you like my version?' afterward."
             )
         return json.dumps(res, ensure_ascii=False)
@@ -216,7 +216,7 @@ TOOL = {
         "Singing Interaction Mode, Original Singing, Copyright Guard, and Honest Melody Playback. "
         "ALWAYS call listen_start first when user says 'listen to me singing', 'I will sing first then you sing', "
         "'repeat my singing', 'sing along with me', 'listen until I finish', or 'tell me how my singing sounds' "
-        "(ULTRON pauses live interruptions and waits through short musical pauses until they finish). "
+        "(NIMO pauses live interruptions and waits through short musical pauses until they finish). "
         "Use play_detected_melody ONLY when explicitly asked to play back the detected notes on the 24 kHz harmonic synth. "
         "Use check_copyright before ANY copyrighted song/artist request (never reproduce complete copyrighted lyrics). "
         "Never invent missing lyrics, never add unrelated background music, never produce random rhymes, "

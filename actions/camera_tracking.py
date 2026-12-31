@@ -190,7 +190,7 @@ def camera_tracking(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "camera_tracking",
     "description": (
-        "Strictly independent webcam cursor tracking modes for ULTRON: Hand Tracking ('hand', 0.5s dwell + precision cursor), "
+        "Strictly independent webcam cursor tracking modes for NIMO: Hand Tracking ('hand', 0.5s dwell + precision cursor), "
         "Face Tracking ('face', calibrated head movement), and Eye Tracking ('eye', 3D head-compensated binocular iris gaze + 9-pt adaptive calibration + optional 4-pt corner refinement + blink-safe dwell). "
         "Only ONE mode runs at a time; opening a mode safely closes any other mode. "
         "Actions: open, close, pause, resume, recalibrate, refine, stop_all, status."

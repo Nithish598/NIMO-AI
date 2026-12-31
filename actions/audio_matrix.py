@@ -1,5 +1,5 @@
 """
-actions/audio_matrix.py — Cinematic Sci-Fi SFX Soundboard & Audio Matrix for Ultron AI.
+actions/audio_matrix.py — Cinematic Sci-Fi SFX Soundboard & Audio Matrix for NIMO AI.
 Procedurally synthesizes and plays sci-fi audio feedback sound effects in real time:
   - Repulsor Power-up / Ion Charge
   - Red Alert / Lockdown Klaxon Siren
@@ -9,7 +9,7 @@ Procedurally synthesizes and plays sci-fi audio feedback sound effects in real t
   - Ethereal Sonar Detection Ping
   - Power Down / Systems Deactivate
   - Custom audio file playback from sound_effects/ directory
-  - Robotic Ultron audio voice modulation & speech delivery
+  - Robotic NIMO audio voice modulation & speech delivery
 Auto-discovered by core/action_loader.py.
 """
 from __future__ import annotations
@@ -216,10 +216,10 @@ def play_cinematic_boot() -> str:
 def list_available_sfx() -> str:
     """Returns catalog of available sci-fi sound effects."""
     lines = [
-        "🔊 ULTRON SCI-FI AUDIO MATRIX CATALOG",
+        "🔊 NIMO SCI-FI AUDIO MATRIX CATALOG",
         "─" * 45,
         "PROCEDURAL SOUND GENERATORS:",
-        "  • repulsor / charge   — ULTRON ion charging whine",
+        "  • repulsor / charge   — NIMO ion charging whine",
         "  • alarm / klaxon      — Red Alert tactical emergency siren",
         "  • bass_drop / drop    — Deep 30Hz cinematic earthquake impact",
         "  • servo / hydraulic   — Mechanical pneumatic motion whirr",
@@ -227,7 +227,7 @@ def list_available_sfx() -> str:
         "  • glitch / matrix     — High-speed cybernetic data stream burst",
         "  • power_down          — Descending systems deactivation whine",
         "─" * 45,
-        "Say 'Ultron, play sound <name>' or 'Ultron, soundboard alarm' to trigger.",
+        "Say 'NIMO, play sound <name>' or 'NIMO, soundboard alarm' to trigger.",
     ]
     return "\n".join(lines)
 
@@ -254,7 +254,7 @@ def audio_matrix_handler(parameters: dict, player=None, **kwargs) -> str:
             return play_cinematic_boot()
 
         elif action in ("warp", "voice_warp", "movie_voice", "vocoder"):
-            from memory.config_manager import get_ultron_voice_warp, save_ultron_voice_warp
+            from memory.config_manager import get_nimo_voice_warp, save_nimo_voice_warp
             # check parameters for state
             state_param = parameters.get("state")
             if state_param is not None:
@@ -264,11 +264,11 @@ def audio_matrix_handler(parameters: dict, player=None, **kwargs) -> str:
             elif sound in ("on", "enable", "activate", "true", "start"):
                 new_state = True
             else:
-                new_state = not get_ultron_voice_warp()
-            save_ultron_voice_warp(new_state)
+                new_state = not get_nimo_voice_warp()
+            save_nimo_voice_warp(new_state)
             status_text = "ENGAGED (Metallic Vibranium Resonance Active)" if new_state else "BYPASSED (Standard Speech Output)"
             play_sound_async("sonar" if new_state else "power_down")
-            return f"ULTRON Robotic Voice Warp: {status_text}."
+            return f"NIMO Robotic Voice Warp: {status_text}."
 
         elif action in ("list", "catalog", "sounds"):
             return list_available_sfx()
@@ -284,7 +284,7 @@ TOOL = {
     "name": "audio_matrix",
     "description": (
         "Cinematic Sci-Fi SFX Soundboard & Audio Matrix. Procedurally synthesizes and plays movie-grade "
-        "ULTRON synthesized sound effects in real time: 'repulsor' (ion charge whine), 'alarm' (Red Alert klaxon), "
+        "NIMO synthesized sound effects in real time: 'repulsor' (ion charge whine), 'alarm' (Red Alert klaxon), "
         "'bass_drop' (30Hz earthquake sub-bass), 'servo' (pneumatic mechanical whirr), 'sonar' (high-tech radar ping), "
         "'glitch' (data burst stream), 'power_down' (systems deactivation), or 'boot' (cinematic charge + sub-bass combo). "
         "Use whenever user asks to play a sound effect, sound alarm, repulsor sound, bass drop, or show off audio effects."

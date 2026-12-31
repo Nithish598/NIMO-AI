@@ -1,8 +1,8 @@
-// ULTRON — Intelligent AI Desktop Assistant (login.js)
-// Developed and maintained by Nithish (https://github.com/Nithish598/astra)
+// NIMO — Intelligent AI Desktop Assistant (login.js)
+// Developed and maintained by Nithish (https://github.com/Nithish598/NIMO-AI)
 // ── Auto-reconnect with stored device token ──────────────────────────────
     (async function() {
-      const devTok = localStorage.getItem('ultron_device_token') || localStorage.getItem('jarvis_device_token');
+      const devTok = localStorage.getItem('nimo_device_token') || localStorage.getItem('jarvis_device_token');
       if (!devTok) return;
       document.getElementById('reconnecting').style.display = 'block';
       try {
@@ -13,15 +13,15 @@
         });
         const d = await r.json();
         if (d.ok && d.token) {
-          sessionStorage.setItem('ultron_key', d.key);
-          sessionStorage.setItem('ultron_token', d.token);
+          sessionStorage.setItem('nimo_key', d.key);
+          sessionStorage.setItem('nimo_token', d.token);
           sessionStorage.setItem('jarvis_key', d.key);
           sessionStorage.setItem('jarvis_token', d.token);
           location.replace('/');
           return;
         }
       } catch (_) {}
-      localStorage.removeItem('ultron_device_token');
+      localStorage.removeItem('nimo_device_token');
       localStorage.removeItem('jarvis_device_token');
       document.getElementById('reconnecting').style.display = 'none';
     })();
@@ -51,8 +51,8 @@
         shake(); return;
       }
       if (data.ok && data.token) {
-        sessionStorage.setItem('ultron_key', key);
-        sessionStorage.setItem('ultron_token', data.token);
+        sessionStorage.setItem('nimo_key', key);
+        sessionStorage.setItem('nimo_token', data.token);
         sessionStorage.setItem('jarvis_key', key);
         sessionStorage.setItem('jarvis_token', data.token);
         location.href = '/';

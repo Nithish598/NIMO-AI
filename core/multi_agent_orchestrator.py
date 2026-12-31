@@ -1,5 +1,5 @@
 """
-core/multi_agent_orchestrator.py — ULTRON 15-Specialist Multi-Agent Central Orchestrator,
+core/multi_agent_orchestrator.py — NIMO 15-Specialist Multi-Agent Central Orchestrator,
 13-State Execution Machine & Strict Zero-False-Success Verification Engine (Phases 2, 18, 21, 22).
 
 Unifies ALL 15 specialist agents behind ONE central orchestrator and ONE shared ExecutionState
@@ -61,18 +61,18 @@ class AgentDescriptor:
 SPECIALIST_AGENTS: dict[str, AgentDescriptor] = {
     "central_orchestrator": AgentDescriptor("central_orchestrator", "Central Orchestrator Agent", "orchestration", "", ["plan", "route", "monitor", "recover", "verify"]),
     "task_understanding": AgentDescriptor("task_understanding", "Task Understanding & Reasoning Agent", "reasoning", "", ["intent", "context", "disambiguate", "decompose"]),
-    "windows_control": AgentDescriptor("windows_control", "Windows Computer Control Agent", "windows_os", "ultron_windows_system", ["display_scale", "brightness", "settings", "registry", "file_manager", "store", "system_info"]),
-    "mouse_keyboard": AgentDescriptor("mouse_keyboard", "Mouse & Keyboard Agent", "input", "ultron_desktop", ["click", "drag", "hover", "scroll", "type", "hotkey", "combobox", "slider"]),
-    "screen_intelligence": AgentDescriptor("screen_intelligence", "Screen Intelligence Agent", "vision", "ultron_desktop", ["observe", "uia_tree", "winrt_ocr", "change_gate", "readiness"]),
-    "application_control": AgentDescriptor("application_control", "Application Control Agent", "apps", "ultron_windows_system", ["discover_apps", "launch", "window_manage", "web_fallback"]),
-    "coding_development": AgentDescriptor("coding_development", "Coding & Development Agent", "coding", "ultron_dev_apps", ["isolated_project", "write_code", "test", "debug", "online_compiler"]),
-    "paint_drawing": AgentDescriptor("paint_drawing", "Paint & Drawing Agent", "drawing", "ultron_dev_apps", ["plan_art", "draw", "set_color", "fill_color", "select_tool", "erase", "save_as"]),
-    "whatsapp_intelligence": AgentDescriptor("whatsapp_intelligence", "WhatsApp Agent", "messaging", "ultron_dev_apps", ["unread", "recent", "reader", "status", "calls", "send_confirmed"]),
-    "gmail_email": AgentDescriptor("gmail_email", "Gmail & Email Intelligence Agent", "email", "ultron_comms_research", ["dashboard", "search", "read", "categorize", "subscriptions", "draft", "send_confirmed", "spam_trash_confirmed", "outlook"]),
-    "youtube_control": AgentDescriptor("youtube_control", "YouTube Agent", "media", "ultron_dev_apps", ["search", "play_first", "playback", "speed", "seek", "captions", "comments"]),
-    "browser_google": AgentDescriptor("browser_google", "Browser & Google Intelligence Agent", "browser", "ultron_comms_research", ["chrome_profiles", "tabs", "google_services", "seo_audit", "fresh_research"]),
-    "vscode_devtools": AgentDescriptor("vscode_devtools", "VS Code & Developer Tools Agent", "devtools", "ultron_dev_apps", ["vscode_open", "extensions", "git", "shell", "search_code"]),
-    "creative_video": AgentDescriptor("creative_video", "Video Editing & Creative Software Agent", "creative", "ultron_dev_apps", ["photoshop_com", "blender_3d", "premiere", "resolve", "capcut", "timeline"]),
+    "windows_control": AgentDescriptor("windows_control", "Windows Computer Control Agent", "windows_os", "nimo_windows_system", ["display_scale", "brightness", "settings", "registry", "file_manager", "store", "system_info"]),
+    "mouse_keyboard": AgentDescriptor("mouse_keyboard", "Mouse & Keyboard Agent", "input", "nimo_desktop", ["click", "drag", "hover", "scroll", "type", "hotkey", "combobox", "slider"]),
+    "screen_intelligence": AgentDescriptor("screen_intelligence", "Screen Intelligence Agent", "vision", "nimo_desktop", ["observe", "uia_tree", "winrt_ocr", "change_gate", "readiness"]),
+    "application_control": AgentDescriptor("application_control", "Application Control Agent", "apps", "nimo_windows_system", ["discover_apps", "launch", "window_manage", "web_fallback"]),
+    "coding_development": AgentDescriptor("coding_development", "Coding & Development Agent", "coding", "nimo_dev_apps", ["isolated_project", "write_code", "test", "debug", "online_compiler"]),
+    "paint_drawing": AgentDescriptor("paint_drawing", "Paint & Drawing Agent", "drawing", "nimo_dev_apps", ["plan_art", "draw", "set_color", "fill_color", "select_tool", "erase", "save_as"]),
+    "whatsapp_intelligence": AgentDescriptor("whatsapp_intelligence", "WhatsApp Agent", "messaging", "nimo_dev_apps", ["unread", "recent", "reader", "status", "calls", "send_confirmed"]),
+    "gmail_email": AgentDescriptor("gmail_email", "Gmail & Email Intelligence Agent", "email", "nimo_comms_research", ["dashboard", "search", "read", "categorize", "subscriptions", "draft", "send_confirmed", "spam_trash_confirmed", "outlook"]),
+    "youtube_control": AgentDescriptor("youtube_control", "YouTube Agent", "media", "nimo_dev_apps", ["search", "play_first", "playback", "speed", "seek", "captions", "comments"]),
+    "browser_google": AgentDescriptor("browser_google", "Browser & Google Intelligence Agent", "browser", "nimo_comms_research", ["chrome_profiles", "tabs", "google_services", "seo_audit", "fresh_research"]),
+    "vscode_devtools": AgentDescriptor("vscode_devtools", "VS Code & Developer Tools Agent", "devtools", "nimo_dev_apps", ["vscode_open", "extensions", "git", "shell", "search_code"]),
+    "creative_video": AgentDescriptor("creative_video", "Video Editing & Creative Software Agent", "creative", "nimo_dev_apps", ["photoshop_com", "blender_3d", "premiere", "resolve", "capcut", "timeline"]),
     "mcp_management": AgentDescriptor("mcp_management", "MCP Management Agent", "mcp", "", ["discover_servers", "health", "schemas", "call_tool"]),
 }
 

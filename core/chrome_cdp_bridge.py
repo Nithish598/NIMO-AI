@@ -18,7 +18,7 @@ When connected, provides:
     available quality levels, and comments).
 
 When Chrome remote debugging is NOT active (normal everyday Chrome 159), fails fast in
-<15ms with a 2.5s negative-probe cache so ULTRON seamlessly falls back to Chrome UIA +
+<15ms with a 2.5s negative-probe cache so NIMO seamlessly falls back to Chrome UIA +
 WinRT OCR + OpenCV + Gemini Vision with zero extra latency.
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _discover_devtools_active_port() -> Optional[tuple[int, str]]:
     candidates = [
         Path(local) / "Google" / "Chrome" / "User Data" / "DevToolsActivePort",
         Path(local) / "Google" / "Chrome Beta" / "User Data" / "DevToolsActivePort",
-        Path.home() / ".ultron_chrome_cdp" / "DevToolsActivePort",
+        Path.home() / ".nimo_chrome_cdp" / "DevToolsActivePort",
     ]
     for path in candidates:
         try:
@@ -60,7 +60,7 @@ def _discover_devtools_active_port() -> Optional[tuple[int, str]]:
 
 
 class ChromeCDPBridge:
-    """Thread-safe, fail-fast Chrome DevTools Protocol client for ULTRON."""
+    """Thread-safe, fail-fast Chrome DevTools Protocol client for NIMO."""
 
     def __init__(self, *, neg_cache_s: float = 2.5) -> None:
         self._lock = threading.RLock()
@@ -72,7 +72,7 @@ class ChromeCDPBridge:
 
     def _http_get_json(self, url: str, timeout_s: float = 0.35) -> Optional[Any]:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "ULTRON-CDP/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "NIMO-CDP/1.0"})
             with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="replace"))
         except Exception:

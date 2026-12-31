@@ -1,7 +1,7 @@
 """
-core/task_animator.py — Sci-Fi Procedural Task Animations for Ultron HUD.
+core/task_animator.py — Sci-Fi Procedural Task Animations for NIMO HUD.
 
-Renders task-specific ULTRON holographic visualizations at 60 FPS:
+Renders task-specific NIMO holographic visualizations at 60 FPS:
   1. SEARCH / HUNT (web_search, web_autopilot, price_hunter):
      - Dual-frequency counter-rotating compass azimuth dials with 64 tick marks.
      - 360° sweeping radar beam with phosphor glow persistence.
@@ -16,7 +16,7 @@ Renders task-specific ULTRON holographic visualizations at 60 FPS:
      - Multi-layer shockwave ripples on simulated clicks.
      - Precision 4-quadrant targeting crosshair with vernier stabilizer ticks and real-time coordinates.
      - Cascading background matrix glyph rain.
-  4. SWARM / DRONES (drone_swarm, sub_ultron):
+  4. SWARM / DRONES (drone_swarm, sub_nimo):
      - Orbiting 3D stealth drone fleet with perspective scaling and tilted orbital inclination.
      - Glowing plasma thruster contrails and active laser telemetry links with traveling data pulses.
      - Rotating hexagonal hive grid and drone status readouts.
@@ -207,7 +207,7 @@ class TaskAnimator:
             return "PURGE"
         if any(k in clean for k in ("ghost", "pilot", "takeover", "mouse", "keyboard", "desktop")):
             return "GHOST"
-        if any(k in clean for k in ("drone", "swarm", "sub_ultron", "fleet", "worker", "parallel_swarm", "multi_agent")):
+        if any(k in clean for k in ("drone", "swarm", "sub_nimo", "fleet", "worker", "parallel_swarm", "multi_agent")):
             return "SWARM"
         if any(k in clean for k in ("sentry", "security", "surveillance", "biometric", "face_auth", "face_id", "audit", "auditor", "port_scan", "ports", "listening", "airspace", "lockdown", "iot")):
             return "SENTRY"
@@ -290,7 +290,7 @@ class TaskAnimator:
             "SEARCH": "HUNTING THE NET // RECON RADAR ACTIVE",
             "PURGE": "DEEP PURGE // INCINERATING CORRUPT ROT",
             "GHOST": "GHOST PILOT // NEURAL SCREEN OVERRIDE",
-            "SWARM": "SUB-ULTRON SWARM // TACTICAL DRONE FLEET",
+            "SWARM": "SUB-NIMO SWARM // TACTICAL DRONE FLEET",
             "SENTRY": "SENTRY DEFENSE // PERIMETER RADAR ARMED",
             "MATRIX": "SYSTEM MATRIX // 3D HARDWARE ARCHITECTURE",
             "CODE": "NEURAL COMPILER // EXECUTING PROTOCOL",
@@ -449,7 +449,7 @@ class TaskAnimator:
                 qb["x"] = random.uniform(-0.95, 0.95)
 
     def get_eye_offsets(self) -> tuple[float, float, float]:
-        """Returns (gaze_dx, gaze_dy, eye_shutter) suggested for Ultron's face."""
+        """Returns (gaze_dx, gaze_dy, eye_shutter) suggested for NIMO's face."""
         if self.category == "GHOST":
             return (self._ghost_cursor.x() * 0.38, self._ghost_cursor.y() * 0.32, 0.92)
         elif self.category == "SEARCH":
@@ -513,7 +513,7 @@ class TaskAnimator:
             elif cat == "GENERIC":
                 self._paint_generic(p, cx, cy, r, master_alpha)
 
-            # 4. Draw Stark/Ultron Chamfered HUD Task Telemetry Banner
+            # 4. Draw Sci-Fi/NIMO Chamfered HUD Task Telemetry Banner
             self._paint_task_banner(p, cx, cy, r, w, master_alpha)
 
             # 5. Draw Task Complete Burst if active
@@ -528,7 +528,7 @@ class TaskAnimator:
     # ── Ambient HUD Framing & Holographic Orbitals ────────────────────────────
 
     def _paint_tactical_hud_frame(self, p: QPainter, w: float, h: float, alpha: float) -> None:
-        """Render sci-fi Stark/Ultron HUD corner brackets, subtle scanlines, and side telemetry decks."""
+        """Render sci-fi Sci-Fi/NIMO HUD corner brackets, subtle scanlines, and side telemetry decks."""
         try:
             col_crimson = QColor(255, 45, 40, int(190 * alpha))
             col_cyan = QColor(0, 240, 255, int(180 * alpha))
@@ -653,7 +653,7 @@ class TaskAnimator:
             pass
 
     def _paint_holographic_orbitals(self, p: QPainter, cx: float, cy: float, r: float, alpha: float) -> None:
-        """Render high-tech segmented rotating azimuth rings and targeting dials around Ultron's head."""
+        """Render high-tech segmented rotating azimuth rings and targeting dials around NIMO's head."""
         try:
             p.save()
             p.translate(cx, cy)
@@ -1450,7 +1450,7 @@ class TaskAnimator:
             ("SMART IOT", cx, cy + r * 1.22),
         ]
 
-        # Draw circuit traces connecting nodes to Ultron core
+        # Draw circuit traces connecting nodes to NIMO core
         for name, nx, ny in nodes:
             # Multi-layer circuit line
             p.setPen(QPen(QColor(0, 210, 255, int(60 * alpha)), 3.0))

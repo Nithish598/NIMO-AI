@@ -1,20 +1,20 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/gmail_browser_agent.py — Mode B: Advanced Gmail Browser Control Agent in Chrome.
 
 ADD-ONLY module that operates directly inside Gmail in Google Chrome while leaving
 Mode A (core/gmail_agent.py Gmail API OAuth workflow) 100% untouched.
 
-Architecture (reuses ULTRON's existing centralized engines — zero duplicate controllers):
+Architecture (reuses NIMO's existing centralized engines — zero duplicate controllers):
   - Window / Tab management: `core.chrome_browser_agent.get_chrome_browser_agent()`
   - Real physical cursor & keyboard: `core.input_control_agent.get_input_control_agent()`
   - Screen intelligence & readiness: `core.screen_intelligence_agent.get_screen_intelligence_agent()`
   - Optional live DOM/CDP bridge: `core.chrome_cdp_bridge.get_chrome_cdp_bridge()`
   - Dynamic Chrome UIA (C++ COM `IUIAutomation` with `pywinauto` fallback — ZERO hardcoded coords!)
   - Rich formatting & exact editing: `core.gmail_compose_editor` (native CF_HTML clipboard + state machine)
-  - Send authorization: parks behind ULTRON's existing Voice + Manual `ConfirmBanner` (`core/confirm.py`)
+  - Send authorization: parks behind NIMO's existing Voice + Manual `ConfirmBanner` (`core/confirm.py`)
 """
 from __future__ import annotations
 
@@ -697,7 +697,7 @@ class GmailBrowserAgent:
         return False, hwnd, f"Gmail did not finish loading in Chrome (active tab: '{title}'). Make sure Chrome is signed into Gmail and connected to the internet.", ms, {}
 
     def _click_real_control(self, rect: dict[str, int], *, hwnd: int = 0) -> bool:
-        """Bring Chrome cleanly to foreground if needed, then move ULTRON's real centralized
+        """Bring Chrome cleanly to foreground if needed, then move NIMO's real centralized
         Windows cursor directly to the control center and click in milliseconds."""
         try:
             if self.inp.estop.is_stopped():
@@ -903,7 +903,7 @@ class GmailBrowserAgent:
         if subj_f:
             prev_clip = _get_clipboard_text()
             try:
-                _set_clipboard_text("__ULTRON_SUBJ_PROBE__")
+                _set_clipboard_text("__NIMO_SUBJ_PROBE__")
                 self._click_real_control(subj_f["rect"], hwnd=hwnd)
                 time.sleep(0.04)
                 self.inp.hotkey(["ctrl", "a"])
@@ -912,7 +912,7 @@ class GmailBrowserAgent:
                 time.sleep(0.05)
                 copied = _get_clipboard_text().strip()
                 self.inp.press_key("right")
-                if copied != "__ULTRON_SUBJ_PROBE__":
+                if copied != "__NIMO_SUBJ_PROBE__":
                     self.session.subject = copied
                     return copied
             finally:
@@ -930,7 +930,7 @@ class GmailBrowserAgent:
             if body_f:
                 prev_clip = _get_clipboard_text()
                 try:
-                    _set_clipboard_text("__ULTRON_BODY_PROBE__")
+                    _set_clipboard_text("__NIMO_BODY_PROBE__")
                     self._click_real_control(body_f["rect"], hwnd=hwnd)
                     time.sleep(0.05)
                     self.inp.hotkey(["ctrl", "a"])
@@ -939,7 +939,7 @@ class GmailBrowserAgent:
                     time.sleep(0.06)
                     copied = _get_clipboard_text()
                     self.inp.press_key("right")
-                    if copied.strip() != "__ULTRON_BODY_PROBE__":
+                    if copied.strip() != "__NIMO_BODY_PROBE__":
                         live_text = copied.replace("\r\n", "\n").strip()
                 finally:
                     _set_clipboard_text(prev_clip)
@@ -2041,7 +2041,7 @@ class GmailBrowserAgent:
                 else:
                     raw_act = "edit_body"
             elif _eo_hint in ("replace_word", "replace_text", "replace_substring", "replace", "change", "correct_spelling", "fix_spelling"):
-                # Never fall through to 'status' (which returns ok=True and makes ULTRON lie!)
+                # Never fall through to 'status' (which returns ok=True and makes NIMO lie!)
                 return {
                     "ok": False,
                     "needs_clarification": True,

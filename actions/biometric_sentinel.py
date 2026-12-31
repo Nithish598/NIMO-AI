@@ -1,10 +1,10 @@
 """
-actions/biometric_sentinel.py — Biometric Face ID & Boss Recognition for Ultron AI.
+actions/biometric_sentinel.py — Biometric Face ID & Boss Recognition for NIMO AI.
 Provides movie-grade facial authentication and intruder defense:
   - Enrolls the Boss's facial signature using normalized OpenCV feature templates.
   - Authenticates live users via webcam.
   - Confirms Boss identity with personalized welcoming audio telemetry.
-  - Flags unknown intruders, captures evidence to ~/Pictures/Ultron_Sentry/,
+  - Flags unknown intruders, captures evidence to ~/Pictures/NIMO_Sentry/,
     triggers the Red Alert alarm, and locks down the workstation.
 Auto-discovered by core/action_loader.py.
 """
@@ -30,7 +30,7 @@ import numpy as np
 _OS = platform.system()
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _BIO_DIR = _BASE_DIR / "memory" / "boss_biometrics"
-_SENTRY_DIR = Path.home() / "Pictures" / "Ultron_Sentry"
+_SENTRY_DIR = Path.home() / "Pictures" / "Nimo_Sentry"
 
 # Match threshold for normalized cross-correlation
 _MATCH_THRESHOLD = 0.55
@@ -142,7 +142,7 @@ def authenticate_user(lock_on_intruder: bool = True) -> str:
     if not meta_file.exists():
         return (
             "No Boss biometric profile found on this system. "
-            "Say 'Ultron, enroll my face' or call biometric_sentinel with action='enroll' first."
+            "Say 'NIMO, enroll my face' or call biometric_sentinel with action='enroll' first."
         )
 
     # Load enrolled templates

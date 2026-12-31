@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/camera_tracking_manager.py — Centralized Single-Owner Camera Resource & Tracking Manager.
 
-Manages ULTRON's three strictly independent camera-based cursor tracking modes:
+Manages NIMO's three strictly independent camera-based cursor tracking modes:
   - "hand" : Independent Hand Tracking Mode (MediaPipe HandLandmarker)
   - "face" : Independent Face Tracking Mode (MediaPipe FaceLandmarker head pose)
   - "eye"  : Independent Eye Tracking Mode  (MediaPipe FaceLandmarker iris gaze)
@@ -57,7 +57,7 @@ def _is_desktop_surface_point(x: int, y: int) -> bool:
     """Fast Win32 check (<0.1ms): True ONLY for the bare Windows Desktop icon layer.
 
     Rejects Taskbar (Shell_TrayWnd), Start Menu, context menus (#32768),
-    File Explorer windows (CabinetWClass / DirectUIHWND), Chrome, VS Code, ULTRON, etc.
+    File Explorer windows (CabinetWClass / DirectUIHWND), Chrome, VS Code, NIMO, etc.
     """
     if _OS != "Windows":
         return False
@@ -524,7 +524,7 @@ class CameraTrackingManager:
         threading.Thread(
             target=self.stop_all,
             kwargs={"reason": reason or "Emergency stop"},
-            name="UltronCamEstopTeardown",
+            name="NimoCamEstopTeardown",
             daemon=True,
         ).start()
 
@@ -771,19 +771,19 @@ class CameraTrackingManager:
             self._cap_thread = threading.Thread(
                 target=self._capture_loop,
                 args=(cap,),
-                name=f"UltronCamCapture-{m}",
+                name=f"NimoCamCapture-{m}",
                 daemon=True,
             )
             self._infer_thread = threading.Thread(
                 target=self._inference_loop,
                 args=(m, tracker),
-                name=f"UltronCamTracker-{m}",
+                name=f"NimoCamTracker-{m}",
                 daemon=True,
             )
             self._cursor_thread = threading.Thread(
                 target=self._cursor_60hz_loop,
                 args=(m,),
-                name=f"UltronCursor60Hz-{m}",
+                name=f"NimoCursor60Hz-{m}",
                 daemon=True,
             )
             self._cap_thread.start()

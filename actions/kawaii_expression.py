@@ -1,8 +1,8 @@
 """
-actions/kawaii_expression.py — Direct 3D Kawaii Facial Expression & Cube Animation Tool for ULTRON.
+actions/kawaii_expression.py — Direct 3D Kawaii Facial Expression & Cube Animation Tool for NIMO.
 
 Auto-discovered by core/action_loader.py.
-Guarantees that whenever the user asks ULTRON to perform ANY facial expression or bodyless
+Guarantees that whenever the user asks NIMO to perform ANY facial expression or bodyless
 cube animation (in English, Tamil, or Tanglish — e.g. 'Get angry', 'Smile', 'Cry', 'Pout',
 'Sleep', 'Wake up', 'Bounce three times', 'Dance', 'கோபப்படு', 'கன்னத்தை உப்ப வை'),
 Gemini Live calls this tool directly, executes & verifies the real 3D animation on the
@@ -208,8 +208,8 @@ def perform_expression(
 TOOL = {
     "name": "perform_expression",
     "description": (
-        "Executes a real-time 3D Kawaii facial expression and/or bodyless cube animation on ULTRON's face. "
-        "MUST BE CALLED IMMEDIATELY whenever the user asks ULTRON to make ANY facial expression or cube animation "
+        "Executes a real-time 3D Kawaii facial expression and/or bodyless cube animation on NIMO's face. "
+        "MUST BE CALLED IMMEDIATELY whenever the user asks NIMO to make ANY facial expression or cube animation "
         "in English, Tamil, or Tanglish — including: 'Get angry', 'Smile', 'Laugh', 'Cry', 'Be sad', 'Be shy', "
         "'Blush', 'Get excited', 'Get surprised', 'Pout', 'Get annoyed', 'Get frustrated', 'Sleep', 'Go to sleep', "
         "'Wake up', 'Relax', 'Think', 'Love', 'Squeeze', 'Bounce three times', 'Stretch', 'Float', 'Dance', 'Wave', "

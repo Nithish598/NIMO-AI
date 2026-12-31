@@ -1,5 +1,5 @@
 """
-actions/network_scanner.py — Network Sentinel & LAN Overlord for Ultron AI.
+actions/network_scanner.py — Network Sentinel & LAN Overlord for NIMO AI.
 Scans local perimeter devices, probes open ports, inspects Wi-Fi telemetry,
 tests connection latency & download throughput, and identifies public network footprint.
 Auto-discovered by core/action_loader.py.
@@ -166,7 +166,7 @@ def scan_lan(quick: bool = True) -> str:
             dev = future_to_dev[future]
             dev["hostname"] = future.result()
 
-    # Build Ultron report
+    # Build NIMO report
     lines = [
         f"🛡️ PERIMETER SCAN — Subnet {subnet_prefix}.0/24",
         f"Total active nodes discovered: {len(devices)}",

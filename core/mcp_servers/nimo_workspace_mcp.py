@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/mcp_servers/ultron_workspace_mcp.py — Genuine Standalone MCP Stdio Server.
+core/mcp_servers/nimo_workspace_mcp.py — Genuine Standalone MCP Stdio Server.
 
 Implements MCP JSON-RPC 2.0 (protocol 2024-11-05) over stdin/stdout providing
 safety-gated, real tools for:
@@ -13,7 +13,7 @@ safety-gated, real tools for:
   - Web research / documentation summaries (DuckDuckGo / Wikipedia when online)
 
 Launch directly as an MCP server:
-    python core/mcp_servers/ultron_workspace_mcp.py
+    python core/mcp_servers/nimo_workspace_mcp.py
 """
 from __future__ import annotations
 
@@ -28,17 +28,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-# Ensure ULTRON root is importable
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(_ULTRON_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ULTRON_ROOT))
+# Ensure NIMO root is importable
+_NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_NIMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_NIMO_ROOT))
 
 from core.safety_gate import get_safety_gate
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "ultron-workspace-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "nimo-workspace-mcp", "version": "1.0.0"}
 
-_DEFAULT_WORKSPACE = _ULTRON_ROOT.parent
+_DEFAULT_WORKSPACE = _NIMO_ROOT.parent
 
 
 def _resolve_path(path_str: str) -> Path:
@@ -166,18 +166,18 @@ def _run_git(cwd: Path, git_args: list[str]) -> dict[str, Any]:
 
 
 def tool_git_status(args: dict[str, Any]) -> dict[str, Any]:
-    cwd = _resolve_path(str(args.get("path") or _ULTRON_ROOT))
+    cwd = _resolve_path(str(args.get("path") or _NIMO_ROOT))
     return _run_git(cwd, ["status", "--short", "--branch"])
 
 
 def tool_git_log(args: dict[str, Any]) -> dict[str, Any]:
-    cwd = _resolve_path(str(args.get("path") or _ULTRON_ROOT))
+    cwd = _resolve_path(str(args.get("path") or _NIMO_ROOT))
     n = max(1, min(30, int(args.get("limit") or 10)))
     return _run_git(cwd, ["log", f"-n{n}", "--oneline"])
 
 
 def tool_git_diff(args: dict[str, Any]) -> dict[str, Any]:
-    cwd = _resolve_path(str(args.get("path") or _ULTRON_ROOT))
+    cwd = _resolve_path(str(args.get("path") or _NIMO_ROOT))
     extra = ["--stat"] if args.get("stat_only", True) else []
     return _run_git(cwd, ["diff", *extra])
 
@@ -277,7 +277,7 @@ def tool_web_research(args: dict[str, Any]) -> dict[str, Any]:
         url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
             "q": query, "format": "json", "no_html": "1", "skip_disambig": "1"
         })
-        req = urllib.request.Request(url, headers={"User-Agent": "ULTRON-MCP-Research/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "NIMO-MCP-Research/1.0"})
         with urllib.request.urlopen(req, timeout=8.0) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         if data.get("AbstractText"):
@@ -308,7 +308,7 @@ def tool_web_research(args: dict[str, Any]) -> dict[str, Any]:
             wiki_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
                 "action": "opensearch", "search": query, "limit": str(max_results), "format": "json"
             })
-            req = urllib.request.Request(wiki_url, headers={"User-Agent": "ULTRON-MCP-Research/1.0"})
+            req = urllib.request.Request(wiki_url, headers={"User-Agent": "NIMO-MCP-Research/1.0"})
             with urllib.request.urlopen(req, timeout=8.0) as resp:
                 wdata = json.loads(resp.read().decode("utf-8", errors="replace"))
             if isinstance(wdata, list) and len(wdata) >= 4:
@@ -399,7 +399,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str,
         tool_sqlite_execute,
     ),
     "run_shell": (
-        "Run a PowerShell or CMD command safely (checked by ULTRON SafetyGate before execution) to build, run, or test projects.",
+        "Run a PowerShell or CMD command safely (checked by NIMO SafetyGate before execution) to build, run, or test projects.",
         {
             "type": "object",
             "properties": {

@@ -2,7 +2,7 @@
 core/drawing_reference_engine.py — Universal Visual Reference Knowledge Bank & Online API Retrieval.
 
 Supports:
-  1. Indexed Local Visual Reference Sheets (`Ultron/memory/drawing_references/`):
+  1. Indexed Local Visual Reference Sheets (`NIMO/memory/drawing_references/`):
      Automatically crops and indexes all 120+ categorized illustrations from the uploaded
      reference sheets (Humans & Families, Animals, Birds, Insects, Sea Animals, Reptiles &
      Amphibians, Fruits, Vegetables, Flowers, Plants & Trees, Places, Landscapes, Vehicles,
@@ -13,7 +13,7 @@ Supports:
      - Wikimedia Commons API (`https://commons.wikimedia.org/w/api.php`)
      Respects image licenses & attribution metadata, scores candidates for clean foreground
      isolability, and caches retrieved references locally for instant future reuse.
-  3. Graceful offline / abstract fallback flag so ULTRON falls back seamlessly to
+  3. Graceful offline / abstract fallback flag so NIMO falls back seamlessly to
      Gemini Vision-Reasoned declarative vector planning when no suitable reference image exists.
 """
 from __future__ import annotations
@@ -32,15 +32,25 @@ import cv2
 import numpy as np
 import requests
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_REF_ROOT = _ULTRON_ROOT / "memory" / "drawing_references"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+
+def _to_repo_rel(p: Path) -> str:
+    try:
+        return p.resolve().relative_to(_NIMO_ROOT.resolve()).as_posix()
+    except Exception:
+        return str(p)
+
+def _resolve_ref_path(raw: str) -> Path:
+    p = Path(str(raw or ''))
+    return p if p.is_absolute() else (_NIMO_ROOT / p)
+_REF_ROOT = _NIMO_ROOT / "memory" / "drawing_references"
 _SHEETS_DIR = _REF_ROOT / "sheets"
 _EXTRACTED_DIR = _REF_ROOT / "extracted"
 _ONLINE_CACHE_DIR = _REF_ROOT / "online_cache"
 _INDEX_PATH = _REF_ROOT / "index.json"
 _INDEX_SCHEMA_VERSION = 2
 
-_USER_AGENT = "UltronDesktopAssistant/2.1 (Personal AI Drawing Reference Engine; contact=local)"
+_USER_AGENT = "NimoCompanion/2.1 (Personal AI Drawing Reference Engine; contact=local)"
 
 # Canonical aliases so natural voice phrasings resolve accurately without false positives
 _SUBJECT_ALIASES: dict[str, str] = {
@@ -548,7 +558,7 @@ class DrawingReferenceEngine:
             entry = {
                 "canonical_key": key,
                 "category": category,
-                "image_path": str(out_file),
+                "image_path": _to_repo_rel(out_file),
                 "source": "local_sheet",
                 "sheet": sheet_tag,
                 "priority": priority,
@@ -561,8 +571,9 @@ class DrawingReferenceEngine:
                 idx[key] = entry
             else:
                 variants = list(existing.get("variants") or [])
-                if str(out_file) not in variants:
-                    variants.append(str(out_file))
+                rel_out = _to_repo_rel(out_file)
+                if rel_out not in variants:
+                    variants.append(rel_out)
                 if priority > int(existing.get("priority", 0)):
                     entry["variants"] = variants
                     idx[key] = entry
@@ -626,7 +637,7 @@ class DrawingReferenceEngine:
                     for k, v in old.items():
                         if k.startswith("__") or not isinstance(v, dict):
                             continue
-                        if not Path(str(v.get("image_path") or "")).is_file():
+                        if not _resolve_ref_path(str(v.get("image_path") or "")).is_file():
                             continue
                         if k not in idx:
                             idx[k] = v
@@ -666,7 +677,7 @@ class DrawingReferenceEngine:
         license_info: str = "",
         source_url: str = "",
     ) -> dict[str, Any]:
-        """Add a new reference image dynamically to ULTRON's reusable knowledge bank."""
+        """Add a new reference image dynamically to NIMO's reusable knowledge bank."""
         _, key = normalize_drawing_subject(subject)
         p = Path(image_path)
         if not p.is_file():
@@ -679,7 +690,7 @@ class DrawingReferenceEngine:
             self._index[key] = {
                 "canonical_key": key,
                 "category": category,
-                "image_path": str(p.resolve()),
+                "image_path": _to_repo_rel(p),
                 "source": source,
                 "license_info": license_info,
                 "source_url": source_url,
@@ -723,7 +734,7 @@ class DrawingReferenceEngine:
         if hit is None:
             return None
 
-        img_p = Path(str(hit.get("image_path") or ""))
+        img_p = _resolve_ref_path(str(hit.get("image_path") or ""))
         if not img_p.is_file():
             return None
         img = cv2.imread(str(img_p), cv2.IMREAD_UNCHANGED)

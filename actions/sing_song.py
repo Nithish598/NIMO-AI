@@ -8,7 +8,7 @@ except ImportError:
 import time
 
 def sing_song():
-    print("Ultron voice processing... synthesizing melody.")
+    print("NIMO voice processing... synthesizing melody.")
     if _PYGAME and pygame is not None:
         try:
             pygame.mixer.init()

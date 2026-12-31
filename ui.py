@@ -76,9 +76,9 @@ except Exception as _ke:
     print(f"[HUD] KawaiiAvatar import fallback: {_ke}")
 
 try:
-    from core.ultron_avatar import UltronAvatar
+    from core.nimo_avatar import NimoAvatar
 except Exception:
-    UltronAvatar = None
+    NimoAvatar = None
 
 try:
     from core.avatar import HoloAvatar
@@ -346,7 +346,7 @@ class _SysMetrics:
         self._wmi_conn  = None         # cached WMI connection (creating one is slow)
         self._wmi_ok    = None         # None=untested, False=unavailable here
         self._stop_ev = threading.Event()
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="UltronSysMetrics")
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="NimoSysMetrics")
         self._thread.start()
 
     def stop(self) -> None:
@@ -519,7 +519,7 @@ class HudCanvas(QWidget):
         self._assistant_name = assistant_name
 
         # Real-time 3D Kawaii Companion (loaded from user's Blender .blend asset).
-        # Falls back cleanly to UltronAvatar or HoloAvatar if OpenGL/asset unavailable.
+        # Falls back cleanly to NimoAvatar or HoloAvatar if OpenGL/asset unavailable.
         self._avatar = None
         if KawaiiAvatar is not None:
             try:
@@ -527,11 +527,11 @@ class HudCanvas(QWidget):
             except Exception as _ke:
                 print(f"[HUD] KawaiiAvatar init fallback: {_ke}")
                 self._avatar = None
-        if self._avatar is None and UltronAvatar is not None:
+        if self._avatar is None and NimoAvatar is not None:
             try:
-                self._avatar = UltronAvatar(face_path)
+                self._avatar = NimoAvatar(face_path)
             except Exception as _e:
-                print(f"[HUD] UltronAvatar init fallback: {_e}")
+                print(f"[HUD] NimoAvatar init fallback: {_e}")
                 self._avatar = None
         if self._avatar is None and HoloAvatar is not None:
             try:
@@ -828,7 +828,7 @@ class HudCanvas(QWidget):
             pass
 
     def set_active_task(self, task_name: str, label: str = "", details: str = "") -> None:
-        """Activate specialized Marvel/Ultron procedural task animation."""
+        """Activate specialized Animated/NIMO procedural task animation."""
         if self._task_animator is not None:
             self._task_animator.set_task(task_name, label, details)
         self.update()
@@ -1037,7 +1037,7 @@ class HudCanvas(QWidget):
                     self._avatar._tgt_shutter = gshutter
 
         if self._avatar is not None and self.hud_style == "face":
-            # Sync Disco Dance animation beat smoothly to ULTRON's active mini music player when playing!
+            # Sync Disco Dance animation beat smoothly to NIMO's active mini music player when playing!
             music_beat = 0.0
             try:
                 win = self.window()
@@ -1316,7 +1316,7 @@ class HudCanvas(QWidget):
         p.drawEllipse(QRectF(cx - inner, cy - inner, inner * 2, inner * 2))
 
         # 9. The name, sized from the string rather than from the radius alone:
-        #    "ULTRON" and a short name like "MAX" are very
+        #    "NIMO" and a short name like "MAX" are very
         #    different widths, and a fixed fraction of r spills one of them past
         #    the ring it is supposed to sit inside.
         name = self._assistant_name or ""
@@ -1433,7 +1433,7 @@ class HudCanvas(QWidget):
 
     def _paint_holo_environment(self, p: QPainter, cx: float, cy: float, r: float,
                                 W: float, H: float, amp: float) -> None:
-        """Render Iron Man / Ultron concentric neon rings, energy platform & floating particles
+        """Render Iron Man / NIMO concentric neon rings, energy platform & floating particles
         behind the live animated character (never interferes with lip-sync/avatar)."""
         t = self._tick * 0.016
         live = (self.speaking or amp > 0.03) and not self.muted
@@ -1497,7 +1497,7 @@ class HudCanvas(QWidget):
         for ang, span in ((40, 74), (185, 86), (300, 48)):
             _glow_arc(m_rect, base2 + ang, span, QColor("#FF00D4"), 2.4)
 
-        # Inner Laser Red glowing ring framing live Ultron's glowing eyes & furnace
+        # Inner Laser Red glowing ring framing live NIMO's glowing eyes & furnace
         r_red = r * 0.99
         red_rect = QRectF(cx - r_red, cy - r_red, r_red * 2, r_red * 2)
         red_c = QColor("#FF1744") if not self.muted else QColor("#8E3B59")
@@ -1505,7 +1505,7 @@ class HudCanvas(QWidget):
             _glow_arc(red_rect, t * 9.0 + ang, span, red_c, 2.5)
         p.restore()
 
-        # 3. Blazing Holographic Energy Platform directly beneath Ultron
+        # 3. Blazing Holographic Energy Platform directly beneath NIMO
         plat_y = cy + r * 0.89
         p.save()
         for scale_x, scale_y, col, lw in (
@@ -1571,7 +1571,7 @@ class HudCanvas(QWidget):
         _sy_status = min(H - 60.0, cy + fw * 0.415)
         _band_t = 6.0
         _band_h = max(90.0, _sy_status - 14.0 - _band_t)
-        # Larger, more dominant live Ultron character preserving exact aspect ratio & lip-sync!
+        # Larger, more dominant live NIMO character preserving exact aspect ratio & lip-sync!
         _r_head = min(fw * 0.405, _band_h / ((self._avatar.SPAN if self._avatar is not None else 1.35) + 0.04))
         _head_cy = _band_t + (_band_h - (self._avatar.SPAN if self._avatar is not None else 1.35) * _r_head) / 2.0 + _r_head * 0.94
 
@@ -1580,7 +1580,7 @@ class HudCanvas(QWidget):
             # Full galaxy stage edge-to-edge without any margin crop or dark border
             self._avatar.paint_stage(p, QRectF(0.0, 0.0, max(32.0, float(W)), max(32.0, float(H))))
         else:
-            # Legacy holographic rings & Ultron/Holo avatar fallback
+            # Legacy holographic rings & NIMO/Holo avatar fallback
             self._paint_holo_environment(p, cx, _head_cy - _r_head * 0.04, _r_head, W, H, self._amp_disp)
             if self._avatar is not None and self.hud_style == "face":
                 if self.muted:
@@ -1893,7 +1893,7 @@ class _HoloCardFrame(QFrame):
 
 
 class _HoloStatusCard(QWidget):
-    """Glowing chamfered status badge (AI CORE ONLINE, TACTICAL SECURED, PROTOCOL ULTRON)."""
+    """Glowing chamfered status badge (AI CORE ONLINE, TACTICAL SECURED, PROTOCOL NIMO)."""
 
     def __init__(self, title: str, subtitle: str, color: str, icon_kind: str,
                  dots: bool = False, parent=None):
@@ -4131,20 +4131,20 @@ class CustomizeOverlay(QWidget):
         lay.addLayout(rate_row)
         self._refresh_rate_btns()
 
-        # ── ULTRON Voice Warp DSP ───────────────────────────────────────────
+        # ── NIMO Voice Warp DSP ───────────────────────────────────────────
         lay.addSpacing(3)
         warp_row = QHBoxLayout(); warp_row.setSpacing(6)
         warp_row.addWidget(_lbl("NIMO VOICE WARP", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
         warp_row.addStretch()
 
-        from memory.config_manager import get_ultron_voice_warp, save_ultron_voice_warp
+        from memory.config_manager import get_nimo_voice_warp, save_nimo_voice_warp
         self._warp_btn = QPushButton()
         self._warp_btn.setFixedSize(150, 22)
         self._warp_btn.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
         self._warp_btn.setCursor(Qt.CursorShape.PointingHandCursor)
 
         def _update_warp_btn():
-            active = get_ultron_voice_warp()
+            active = get_nimo_voice_warp()
             txt = "⚡ MOVIE WARP: ON" if active else "BYPASS: OFF"
             bg = "#330005" if active else "#1a1a1a"
             border = C.PRI if active else C.TEXT_DIM
@@ -4156,8 +4156,8 @@ class CustomizeOverlay(QWidget):
             """)
 
         def _toggle_warp():
-            curr = get_ultron_voice_warp()
-            save_ultron_voice_warp(not curr)
+            curr = get_nimo_voice_warp()
+            save_nimo_voice_warp(not curr)
             _update_warp_btn()
 
         self._warp_btn.clicked.connect(_toggle_warp)
@@ -4295,7 +4295,7 @@ class CustomizeOverlay(QWidget):
         rate = getattr(self, "_sel_rate", "+0%")
         active_lang = get_response_language()
         preview_text = (
-            "உல்ட்ரான் குரல் அமைப்பு தயாராக உள்ளது, பாஸ்."
+            "நிமோ குரல் அமைப்பு தயாராக உள்ளது, பாஸ்."
             if active_lang == "ta" or "tamil" in (self._sel_voice or "").lower()
             else f"NIMO voice synthesis online. Profile {self._sel_voice} calibrated."
         )
@@ -4340,7 +4340,7 @@ class CustomizeOverlay(QWidget):
         self.hide()
 
     def _save(self):
-        name = self._name_input.text().strip() or "Ultron"
+        name = self._name_input.text().strip() or "NIMO"
         user = self._user_input.text().strip()
         from memory.config_manager import save_voice_rate
         save_voice_rate(getattr(self, "_sel_rate", "+15%"))
@@ -4751,7 +4751,7 @@ class TelegramOverlay(_HudOverlay):
         lay.addWidget(hdr)
 
         desc = QLabel(
-            "Command Ultron from your phone via your own Telegram Bot. "
+            "Command NIMO from your phone via your own Telegram Bot. "
             "Send natural language directives, receive live screenshots, and trigger security protocols from anywhere."
         )
         desc.setWordWrap(True)
@@ -4909,7 +4909,7 @@ class TelegramOverlay(_HudOverlay):
             self._status_lbl.setText("⚠ Pair with phone first or enter Chat ID")
             self._status_lbl.setStyleSheet(f"color: {C.ACC};")
             return
-        ok = send_telegram_alert("🤖 Ultron Telemetry Link: Test ping acknowledged. Workstation is operational, Boss.")
+        ok = send_telegram_alert("🤖 NIMO Telemetry Link: Test ping acknowledged. Workstation is operational, Boss.")
         if ok:
             self._status_lbl.setText("✔ Ping delivered to Telegram!")
             self._status_lbl.setStyleSheet(f"color: {C.GREEN};")
@@ -5493,7 +5493,7 @@ class RemoteKeyOverlay(QWidget):
             w.setWordWrap(True)
             return w
 
-        lay.addWidget(_lbl("◈  ULTRON // NEURAL UPLINK  ◈", 11, True, color=C.PRI))
+        lay.addWidget(_lbl("◈  NIMO // NEURAL UPLINK  ◈", 11, True, color=C.PRI))
         lay.addWidget(_lbl("MOBILE WORKSTATION SYNCHRONIZATION", 7, False, color=C.TEXT_DIM))
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"color: {C.BORDER}; margin: 1px 0;")
@@ -5650,7 +5650,7 @@ class RemoteKeyOverlay(QWidget):
         self._qr_label.setStyleSheet(
             "color: #00ff88; background: #001a0d; border-radius: 10px;"
         )
-        self._timer_lbl.setText("DEVICE UPLINK ACTIVE — ULTRON READY")
+        self._timer_lbl.setText("DEVICE UPLINK ACTIVE — NIMO READY")
         self._timer_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
 
     def _refresh_key(self):
@@ -5729,7 +5729,7 @@ class MainWindow(QMainWindow):
             pass
 
     def update_live_message(self, role: str, text: str, final: bool = False) -> None:
-        """Thread-safe real-time progressive Activity Log streaming for User & Ultron."""
+        """Thread-safe real-time progressive Activity Log streaming for User & NIMO."""
         try:
             if hasattr(self, "_activity_panel"):
                 self._activity_panel.update_live_message(role, text, final=final)
@@ -5751,12 +5751,12 @@ class MainWindow(QMainWindow):
 
         # Load customization from config
         _cfg = _read_full_config()
-        self._assistant_name: str = (_cfg.get("assistant_name") or "Ultron").strip()
+        self._assistant_name: str = (_cfg.get("assistant_name") or "NIMO").strip()
         _display = self._assistant_name.upper()
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
         _ui_color = (_cfg.get("ui_color") or "").strip()
-        # Preserve the multi-color Iron Man / Ultron holographic palette by default;
+        # Preserve the multi-color Iron Man / NIMO holographic palette by default;
         # ignore legacy monochrome crimson (#ff1f43) so cyan/blue/purple/magenta shine.
         if _ui_color and _ui_color.lower() not in (DEFAULT_UI_COLOR, "#ff1f43", "#00d4ff"):
             apply_ui_accent(_ui_color)
@@ -6273,7 +6273,7 @@ class MainWindow(QMainWindow):
         self._glass_host = None
         if getattr(self.hud, "_gl_win", None) is not None:
             gh = QWidget(self, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
-            gh.setObjectName("UltronGlassHost")
+            gh.setObjectName("NimoGlassHost")
             gh.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             gh.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
             self._glass_host = gh
@@ -7706,7 +7706,7 @@ class MainWindow(QMainWindow):
             sc.TargetPath       = target
             sc.Arguments        = f'"{args}"'
             sc.WorkingDirectory = work_dir
-            sc.Description      = "ULTRON — Intelligent AI Desktop Assistant (Developed by Nithish)"
+            sc.Description      = "NIMO — Intelligent AI Desktop Assistant (Developed by Nithish)"
             sc.IconLocation     = icon_loc
             sc.save()
             return
@@ -7721,7 +7721,7 @@ class MainWindow(QMainWindow):
             f'sc.TargetPath = "{target}"',
             f'sc.Arguments = Chr(34) & "{args}" & Chr(34)',
             f'sc.WorkingDirectory = "{work_dir}"',
-            'sc.Description = "ULTRON — Intelligent AI Desktop Assistant (Developed by Nithish)"',
+            'sc.Description = "NIMO — Intelligent AI Desktop Assistant (Developed by Nithish)"',
             f'sc.IconLocation = "{icon_loc}"',
             'sc.Save',
         ])
@@ -7832,10 +7832,10 @@ class MainWindow(QMainWindow):
         python  = Path(sys.executable)
         desktop = self._get_desktop_dir()
 
-        # ULTRON Kawaii application icon (.ico — also exported as .png for Linux/macOS)
+        # NIMO Kawaii application icon (.ico — also exported as .png for Linux/macOS)
         ico_path = Path(__file__).resolve().parent / "config" / "nimo.ico"
         if not ico_path.exists():
-            ico_path = Path(__file__).resolve().parent / "config" / "ultron.ico"
+            ico_path = Path(__file__).resolve().parent / "config" / "nimo.ico"
         if not ico_path.exists():
             self._build_jarvis_icon(ico_path)
 
@@ -7846,14 +7846,14 @@ class MainWindow(QMainWindow):
             if _os == "Windows":
                 pythonw  = python.parent / "pythonw.exe"
                 target   = str(pythonw if pythonw.exists() else python)
-                lnk      = str(desktop / "ULTRON.lnk")
+                lnk      = str(desktop / "NIMO.lnk")
                 icon_loc = str(ico_path) if ico_path.exists() else f"{target},0"
                 self._create_lnk_windows(lnk, target, str(script),
                                          str(script.parent), icon_loc)
 
             # ── macOS — proper .app bundle (no Terminal window) ───────────────
             elif _os == "Darwin":
-                app     = desktop / "ULTRON.app"
+                app     = desktop / "NIMO.app"
                 mac_dir = app / "Contents" / "MacOS"
                 res_dir = app / "Contents" / "Resources"
                 mac_dir.mkdir(parents=True, exist_ok=True)
@@ -7861,7 +7861,7 @@ class MainWindow(QMainWindow):
 
                 # Launcher executable (bash — runs as background process,
                 # macOS does NOT open Terminal for executables inside .app bundles)
-                launcher = mac_dir / "ULTRON"
+                launcher = mac_dir / "NIMO"
                 launcher.write_text(
                     "#!/usr/bin/env bash\n"
                     f'cd "{script.parent}"\n'
@@ -7876,10 +7876,10 @@ class MainWindow(QMainWindow):
                     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
                     '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
                     '<plist version="1.0"><dict>\n'
-                    '  <key>CFBundleExecutable</key><string>ULTRON</string>\n'
+                    '  <key>CFBundleExecutable</key><string>NIMO</string>\n'
                     '  <key>CFBundleIdentifier</key>'
-                    '<string>com.ultron.assistant</string>\n'
-                    '  <key>CFBundleName</key><string>ULTRON</string>\n'
+                    '<string>com.nimo.assistant</string>\n'
+                    '  <key>CFBundleName</key><string>NIMO</string>\n'
                     '  <key>CFBundlePackageType</key><string>APPL</string>\n'
                     '  <key>CFBundleVersion</key><string>1.0</string>\n'
                     '</dict></plist>\n'
@@ -7917,10 +7917,10 @@ class MainWindow(QMainWindow):
                         png_path = ico_path  # fallback to .ico
 
                 icon_line = f"Icon={png_path}\n" if png_path.exists() else ""
-                desk = desktop / "ULTRON.desktop"
+                desk = desktop / "NIMO.desktop"
                 desk.write_text(
                     "[Desktop Entry]\n"
-                    "Name=ULTRON\n"
+                    "Name=NIMO\n"
                     f"Exec={python} {script}\n"
                     f"Path={script.parent}\n"
                     "Type=Application\n"
@@ -8374,7 +8374,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(14, 6, 16, 6)
         lay.setSpacing(10)
 
-        # Left brand cluster: A emblem + ULTRON / AI ASSISTANT + action pills
+        # Left brand cluster: A emblem + NIMO / AI ASSISTANT + action pills
         logo = _BrandLogoWidget()
         lay.addWidget(logo, alignment=Qt.AlignmentFlag.AlignVCenter)
 
@@ -8440,7 +8440,7 @@ class MainWindow(QMainWindow):
         self._voice_hdr_btn.setFixedHeight(32)
         self._voice_hdr_btn.setFont(_hfont("head", 9, bold=True, spacing=1.2))
         self._voice_hdr_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._voice_hdr_btn.setToolTip("Voice Settings — Ultron voice profile & speed")
+        self._voice_hdr_btn.setToolTip("Voice Settings — NIMO voice profile & speed")
         self._voice_hdr_btn.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #04391f, stop:1 #065f32);
@@ -8887,7 +8887,7 @@ class MainWindow(QMainWindow):
     def _build_input_row(self) -> QHBoxLayout:
         row = QHBoxLayout(); row.setSpacing(6)
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Command (Ultron or ask anything...)")
+        self._input.setPlaceholderText("Command (NIMO or ask anything...)")
         self._input.setFont(_hfont("ui", 9))
         self._input.setFixedHeight(34)
         self._input.setStyleSheet("""
@@ -9047,7 +9047,7 @@ class MainWindow(QMainWindow):
         return w
 
     def _toggle_content_fullscreen(self) -> None:
-        """Expand or restore the Search Results / Media panel cleanly inside ULTRON."""
+        """Expand or restore the Search Results / Media panel cleanly inside NIMO."""
         if not hasattr(self, "_content_panel") or self._content_panel.isHidden():
             return
         self._content_in_fullscreen = not getattr(self, "_content_in_fullscreen", False)
@@ -9096,7 +9096,7 @@ class MainWindow(QMainWindow):
         self._content_panel.hide()
 
     def _on_media_ctrl_sig(self, action: str, req: object) -> None:
-        """GUI-thread verified playback control for ULTRON's internal Music & Video players."""
+        """GUI-thread verified playback control for NIMO's internal Music & Video players."""
         ev = req.get("done") if isinstance(req, dict) else None
         try:
             act = (action or "").strip().lower()
@@ -9115,42 +9115,42 @@ class MainWindow(QMainWindow):
                 playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
                 if act == "pause":
                     if not playing:
-                        handled, msg = True, f"'{vtitle}' is already paused inside ULTRON."
+                        handled, msg = True, f"'{vtitle}' is already paused inside NIMO."
                     else:
                         self._toggle_video_play()
                         still_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
                         handled = True
                         msg = (
-                            f"Paused '{vtitle}' inside ULTRON."
+                            f"Paused '{vtitle}' inside NIMO."
                             if not still_playing
                             else f"Tried to pause '{vtitle}', but state is still {vp.playbackState()}."
                         )
                 elif act in ("play", "resume"):
                     if playing:
-                        handled, msg = True, f"'{vtitle}' is already playing inside ULTRON."
+                        handled, msg = True, f"'{vtitle}' is already playing inside NIMO."
                     else:
                         self._toggle_video_play()
                         now_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
                         handled = True
                         msg = (
-                            f"Playing '{vtitle}' inside ULTRON."
+                            f"Playing '{vtitle}' inside NIMO."
                             if now_playing
-                            else f"Could not resume '{vtitle}' inside ULTRON (state={vp.playbackState()})."
+                            else f"Could not resume '{vtitle}' inside NIMO (state={vp.playbackState()})."
                         )
                 elif act in ("play_pause", "toggle"):
                     self._toggle_video_play()
                     now_playing = vp.playbackState() == QMediaPlayer.PlaybackState.PlayingState
                     handled = True
-                    msg = f"{'Resumed' if now_playing else 'Paused'} '{vtitle}' inside ULTRON."
+                    msg = f"{'Resumed' if now_playing else 'Paused'} '{vtitle}' inside NIMO."
                 elif act == "stop":
                     self._on_video_close()
-                    handled, msg = True, f"Stopped '{vtitle}' inside ULTRON."
+                    handled, msg = True, f"Stopped '{vtitle}' inside NIMO."
                 elif act in ("next", "next_track", "skip") and mp is not None and mp.has_video_playlist():
                     mp.play_next_video()
-                    handled, msg = True, "Switched to next video inside ULTRON."
+                    handled, msg = True, "Switched to next video inside NIMO."
                 elif act in ("prev", "previous", "previous_track", "back") and mp is not None and mp.has_video_playlist():
                     mp.play_prev_video()
-                    handled, msg = True, "Switched to previous video inside ULTRON."
+                    handled, msg = True, "Switched to previous video inside NIMO."
 
             if isinstance(req, dict):
                 req["handled"] = bool(handled)
@@ -9176,7 +9176,7 @@ class MainWindow(QMainWindow):
                 self._media_info_sig.emit(f"SEARCH — {q}", res)
             except Exception as e:
                 self._log_sig.emit(f"ERR: Follow-up search failed — {e}")
-        threading.Thread(target=_worker, daemon=True, name="ultron-search-followup").start()
+        threading.Thread(target=_worker, daemon=True, name="nimo-search-followup").start()
 
     def _expand_media_panel(self, target_h: int = 300):
         first_show = not self._content_panel.isVisible()
@@ -10304,7 +10304,7 @@ class MainWindow(QMainWindow):
     def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
                            voice: str = ""):
         """Update all name/theme-dependent UI elements and persist to config."""
-        self._assistant_name = name.strip() or "Ultron"
+        self._assistant_name = name.strip() or "NIMO"
         display = self._assistant_name.upper()
         self.setWindowTitle(f"{display} — Your Intelligent AI Companion")
         self._title_lbl.setText(display)
@@ -10634,7 +10634,7 @@ class MainWindow(QMainWindow):
         current["ai_provider"] = provider
         current["ai_model"] = model
         current["os_system"] = os_name
-        current["assistant_name"] = current.get("assistant_name") or "Ultron"
+        current["assistant_name"] = current.get("assistant_name") or "NIMO"
 
         if provider == "gemini":
             current["gemini_api_key"] = key
@@ -10670,7 +10670,7 @@ class MainWindow(QMainWindow):
             self._overlay.hide()
             self._overlay = None
         self._apply_state("LISTENING")
-        self._assistant_name = current.get("assistant_name", "Ultron") or "Ultron"
+        self._assistant_name = current.get("assistant_name", "NIMO") or "NIMO"
         self._log.append_log(f"SYS: Initialised. Provider={provider.upper()} ({model}). OS={os_name.upper()}. {self._assistant_name} online.")
         if getattr(self, "on_ai_provider_change", None):
             self.on_ai_provider_change()
@@ -11080,7 +11080,7 @@ class JarvisUI:
         return {}
 
     def set_active_task(self, task_name: str, label: str = "", details: str = "") -> None:
-        """Thread-safe: activate specialized Marvel/Ultron procedural task animation."""
+        """Thread-safe: activate specialized Animated/NIMO procedural task animation."""
         try:
             self._win._task_sig.emit(task_name, label, details)
         except Exception:
@@ -11141,7 +11141,7 @@ class JarvisUI:
             self._win._media_panel.stop_music()
 
     def control_media(self, action: str, timeout: float = 2.0) -> tuple[bool, str]:
-        """Thread-safe verified control for ULTRON's internal Music & Video players."""
+        """Thread-safe verified control for NIMO's internal Music & Video players."""
         req = {"done": threading.Event(), "handled": False, "message": ""}
         try:
             app = QApplication.instance()
@@ -11151,7 +11151,7 @@ class JarvisUI:
             self._win._media_ctrl_sig.emit(str(action or ""), req)
             if req["done"].wait(timeout=max(0.2, float(timeout))):
                 return (bool(req["handled"]), str(req["message"]))
-            return (True, f"Timed out waiting for ULTRON player to execute '{action}'.")
+            return (True, f"Timed out waiting for NIMO player to execute '{action}'.")
         except Exception as e:
             return (False, str(e))
 

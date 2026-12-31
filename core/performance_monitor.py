@@ -1,5 +1,5 @@
 # NIMO — Your Intelligent AI Companion
-# Author: Nithish (https://github.com/Nithish598/astra)
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
 # Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/performance_monitor.py — Real Measured FPS, Frame-Time, Latency & Adaptive Throttling.

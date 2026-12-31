@@ -102,7 +102,7 @@ def _fetch_public_text(url: str, timeout_s: float = 10.0, max_bytes: int = 400_0
     t0 = time.perf_counter()
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ULTRON-SEO-Inspector/1.0"},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NIMO-SEO-Inspector/1.0"},
     )
     ctx = _make_ssl_context()
     try:
@@ -195,7 +195,7 @@ def seo_keyword_research(topic: str) -> dict[str, Any]:
     if not q:
         return {"ok": False, "error": "Provide 'topic' or 'keyword'."}
     intent = classify_search_intent(q)
-    from core.mcp_servers.ultron_workspace_mcp import tool_web_research
+    from core.mcp_servers.nimo_workspace_mcp import tool_web_research
     live = tool_web_research({"query": q, "max_results": 6})
     suggestions = [
         {"keyword": q, "intent": intent},
@@ -241,7 +241,7 @@ def google_services_control(service: str, action: str = "open", query: str = "")
     svc = (service or "search").strip().lower().replace("google ", "").replace("google_", "")
     act = (action or "open").strip().lower()
     if act == "fresh_search":
-        from core.mcp_servers.ultron_workspace_mcp import tool_web_research
+        from core.mcp_servers.nimo_workspace_mcp import tool_web_research
         res = tool_web_research({"query": query or svc, "max_results": 6})
         res["retrieved_utc"] = datetime.now(timezone.utc).isoformat()
         return res
@@ -267,7 +267,7 @@ def google_services_control(service: str, action: str = "open", query: str = "")
         return {"ok": True, "service": svc, "url": url}
 
     from core.app_readiness import wait_for_window_ready
-    from core.mcp_servers.ultron_apps_mcp import _find_chrome_exe
+    from core.mcp_servers.nimo_apps_mcp import _find_chrome_exe
     exe = _find_chrome_exe()
     if exe:
         subprocess.Popen([exe, url], shell=False)

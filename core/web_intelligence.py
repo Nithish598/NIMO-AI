@@ -1,5 +1,5 @@
 """
-Real-Time Web Intelligence, Source Verification & Event Timeline Engine for ULTRON.
+Real-Time Web Intelligence, Source Verification & Event Timeline Engine for NIMO.
 
 Provides ChatGPT-style live web retrieval and verification across multiple independent
 providers (Google News RSS, Bing News RSS, DuckDuckGo News/Text, Official Gov/Press search,
@@ -104,7 +104,7 @@ class SearchSourceItem:
 
 def check_internet_available(timeout: float = 2.0) -> bool:
     """Honest, live reachability check. Supports explicit offline test override."""
-    if os.environ.get("ULTRON_OFFLINE_TEST", "").strip() == "1":
+    if os.environ.get("NIMO_OFFLINE_TEST", "").strip() == "1":
         return False
     for host, port in (("1.1.1.1", 443), ("8.8.8.8", 443), ("www.google.com", 443)):
         try:
@@ -908,7 +908,7 @@ def execute_verified_intelligence_query(
             "CURRENT STATUS:\nOFFLINE — Live verification unavailable.\n\n"
             f"DATE:\n{now_ist}\n\n"
             "EXPLANATION:\n"
-            "ULTRON does not fabricate live search results when disconnected. Stored memory/cache below (if any) may be outdated and is NOT verified against current web sources."
+            "NIMO does not fabricate live search results when disconnected. Stored memory/cache below (if any) may be outdated and is NOT verified against current web sources."
             f"{stale_note}\n\n"
             "SOURCES:\n- None (internet disconnected)\n\n"
             "VERIFICATION:\nUnconfirmed — internet unavailable."

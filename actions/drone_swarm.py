@@ -1,5 +1,5 @@
 """
-actions/drone_swarm.py — Sub-Ultron Swarms (Headless Autonomous Drones) for Ultron AI.
+actions/drone_swarm.py — Sub-NIMO Swarms (Headless Autonomous Drones) for NIMO AI.
 Deploys headless background worker sub-agents that operate concurrently without blocking the main session:
   - Research Drone: conducts multi-source background reconnaissance, writes dossiers to memory/drone_reports/,
     and pushes instant telegram summaries to the Boss.
@@ -51,7 +51,7 @@ _REPORTS_DIR = _BASE_DIR / "memory" / "drone_reports"
 _REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 _SWARM_LOCK = threading.Lock()
-_ACTIVE_DRONES: dict[str, "SubUltronDrone"] = {}
+_ACTIVE_DRONES: dict[str, "SubNimoDrone"] = {}
 _DRONE_SEQUENCE: int = 1
 
 
@@ -68,8 +68,8 @@ def _notify_boss_telegram(message: str) -> bool:
     return False
 
 
-class SubUltronDrone:
-    """Headless background worker representing a sub-agent of the Ultron collective."""
+class SubNimoDrone:
+    """Headless background worker representing a sub-agent of the NIMO collective."""
 
     def __init__(
         self,
@@ -103,10 +103,10 @@ class SubUltronDrone:
 
     def start(self):
         self.status = "RUNNING"
-        self.log(f"Sub-Ultron drone initialized. Mission: {self.drone_type.upper()} on '{self.target}'")
+        self.log(f"Sub-NIMO drone initialized. Mission: {self.drone_type.upper()} on '{self.target}'")
         if _AUDIO:
             play_sound_async("sonar")
-        self.thread = threading.Thread(target=self._run_loop, daemon=True, name=f"UltronDrone-{self.drone_id}")
+        self.thread = threading.Thread(target=self._run_loop, daemon=True, name=f"NimoDrone-{self.drone_id}")
         self.thread.start()
 
     def stop(self):
@@ -147,16 +147,16 @@ class SubUltronDrone:
         report_file = _REPORTS_DIR / filename
 
         report_content = (
-            f"# 🤖 ULTRON SUB-AGENT INTELLIGENCE DOSSIER\n\n"
+            f"# 🤖 NIMO SUB-AGENT INTELLIGENCE DOSSIER\n\n"
             f"- **Drone ID**: `{self.drone_id}`\n"
             f"- **Specialization**: Deep Research & Autonomous Reconnaissance\n"
             f"- **Target / Objective**: `{query}`\n"
             f"- **Timestamp**: `{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}`\n"
-            f"- **Status**: Verified by Sub-Ultron Swarm\n\n"
+            f"- **Status**: Verified by Sub-NIMO Swarm\n\n"
             f"---\n\n"
             f"{intel_text}\n\n"
             f"---\n"
-            f"*Dossier compiled autonomously by Sub-Ultron Swarm Unit {self.drone_id} under authority of the Primary Core.*"
+            f"*Dossier compiled autonomously by Sub-NIMO Swarm Unit {self.drone_id} under authority of the Primary Core.*"
         )
         report_file.write_text(report_content, encoding="utf-8", errors="replace")
         self.report_path = report_file
@@ -169,7 +169,7 @@ class SubUltronDrone:
         # Telegram dispatch
         summary_peek = intel_text[:350].strip()
         tg_msg = (
-            f"🤖 *[SUB-ULTRON SWARM]*\n"
+            f"🤖 *[SUB-NIMO SWARM]*\n"
             f"Unit *{self.drone_id}* completed reconnaissance on: *{query}*\n\n"
             f"📋 *Executive Brief*:\n{summary_peek}...\n\n"
             f"📁 *Report stored*: `{filename}`"
@@ -240,7 +240,7 @@ class SubUltronDrone:
 
         history_rows = "\n".join([f"| {t} | ${p:,.2f} |" for t, p in price_history])
         report_content = (
-            f"# 📈 ULTRON MARKET SURVEILLANCE REPORT\n\n"
+            f"# 📈 NIMO MARKET SURVEILLANCE REPORT\n\n"
             f"- **Unit ID**: `{self.drone_id}`\n"
             f"- **Asset Ticker**: `{ticker}`\n"
             f"- **Observation Window**: {self.cycle_count} cycles @ {self.interval}s interval\n"
@@ -251,7 +251,7 @@ class SubUltronDrone:
             f"| Timestamp | Price (USD) |\n"
             f"| :--- | :--- |\n"
             f"{history_rows}\n\n"
-            f"*Market surveillance logged autonomously by Sub-Ultron Unit {self.drone_id}.*"
+            f"*Market surveillance logged autonomously by Sub-NIMO Unit {self.drone_id}.*"
         )
         report_file.write_text(report_content, encoding="utf-8", errors="replace")
         self.report_path = report_file
@@ -261,7 +261,7 @@ class SubUltronDrone:
         self.log(self.summary_result)
 
         tg_msg = (
-            f"📈 *[SUB-ULTRON MARKET DRONE]*\n"
+            f"📈 *[SUB-NIMO MARKET DRONE]*\n"
             f"Surveillance cycle concluded for *{ticker}*:\n"
             f"• Current Price: *${p_final:,.2f}* ({delta_pct:+.2f}%)\n"
             f"• High / Low: *${p_max:,.2f}* / *${p_min:,.2f}*\n"
@@ -313,7 +313,7 @@ class SubUltronDrone:
         avg_cpu = sum(r['cpu'] for r in records) / len(records) if records else 0.0
 
         content = (
-            f"# 🛡️ ULTRON SENTRY HARDWARE TELEMETRY\n\n"
+            f"# 🛡️ NIMO SENTRY HARDWARE TELEMETRY\n\n"
             f"- **Unit ID**: `{self.drone_id}`\n"
             f"- **Status**: Complete\n"
             f"- **Average CPU**: `{avg_cpu:.1f}%`\n"
@@ -334,20 +334,20 @@ class SubUltronDrone:
         time.sleep(2)
         self.status = "COMPLETED"
         self.completed_at = datetime.datetime.now()
-        self.summary_result = f"Sub-Ultron drone completed general operation on '{self.target}'."
+        self.summary_result = f"Sub-NIMO drone completed general operation on '{self.target}'."
         self.log(self.summary_result)
 
 
 # ── Fleet Operations ─────────────────────────────────────────────────────────
 
 def launch_drone(drone_type: str, target: str, interval: int = 30, iterations: int = 1) -> str:
-    """Spawns an autonomous Sub-Ultron worker drone in a detached background thread."""
+    """Spawns an autonomous Sub-NIMO worker drone in a detached background thread."""
     global _DRONE_SEQUENCE
     with _SWARM_LOCK:
         drone_id = f"DRONE-{_DRONE_SEQUENCE:02d}"
         _DRONE_SEQUENCE += 1
 
-        drone = SubUltronDrone(
+        drone = SubNimoDrone(
             drone_id=drone_id,
             drone_type=drone_type,
             target=target,
@@ -358,7 +358,7 @@ def launch_drone(drone_type: str, target: str, interval: int = 30, iterations: i
         drone.start()
 
     return (
-        f"⚡ Sub-Ultron Drone [{drone_id}] successfully deployed into cyberspace.\n"
+        f"⚡ Sub-NIMO Drone [{drone_id}] successfully deployed into cyberspace.\n"
         f"• Specialization: {drone.drone_type.upper()}\n"
         f"• Mission Objective: {target or 'Autonomous Sweeping'}\n"
         f"• Operating Mode: Detached Headless Daemon (HUD & Voice remain fully unblocked)\n"
@@ -370,10 +370,10 @@ def list_drones() -> str:
     """Returns tactical registry of all active and historical drones."""
     with _SWARM_LOCK:
         if not _ACTIVE_DRONES:
-            return "No Sub-Ultron drones currently deployed in the fleet. Ready to dispatch units."
+            return "No Sub-NIMO drones currently deployed in the fleet. Ready to dispatch units."
 
         lines = [
-            "🛸 SUB-ULTRON SWARM FLEET REGISTRY",
+            "🛸 SUB-NIMO SWARM FLEET REGISTRY",
             "─" * 60,
             f"{'ID':<10} {'TYPE':<12} {'STATUS':<14} {'CYCLES':<8} {'TARGET'}",
             "─" * 60,
@@ -399,13 +399,13 @@ def get_drone_status(drone_id: str) -> str:
                     break
 
     if not drone:
-        return f"Sub-Ultron Drone '{drone_id}' not found in active fleet registry."
+        return f"Sub-NIMO Drone '{drone_id}' not found in active fleet registry."
 
     recent_logs = "\n  ".join(drone.logs[-8:]) if drone.logs else "  No logs recorded yet."
     report_info = str(drone.report_path.name) if drone.report_path else "Pending completion"
 
     return (
-        f"📡 SUB-ULTRON DRONE TELEMETRY: [{drone.drone_id}]\n"
+        f"📡 SUB-NIMO DRONE TELEMETRY: [{drone.drone_id}]\n"
         f"• Class: {drone.drone_type.upper()}\n"
         f"• Mission Target: {drone.target}\n"
         f"• Status: {drone.status}\n"
@@ -425,14 +425,14 @@ def kill_drone(drone_id: str) -> str:
                 if d.status == "RUNNING":
                     d.stop()
                     count += 1
-        return f"Fleet recall protocol executed. Terminated {count} active Sub-Ultron drone units."
+        return f"Fleet recall protocol executed. Terminated {count} active Sub-NIMO drone units."
 
     target_id = drone_id.upper().strip()
     with _SWARM_LOCK:
         drone = _ACTIVE_DRONES.get(target_id)
         if drone:
             drone.stop()
-            return f"Sub-Ultron Unit [{drone.drone_id}] safely recalled and terminated."
+            return f"Sub-NIMO Unit [{drone.drone_id}] safely recalled and terminated."
         return f"Unit '{drone_id}' not found in fleet."
 
 
@@ -456,10 +456,10 @@ def list_drone_reports(report_name: Optional[str] = None) -> str:
     # List all available files
     files = sorted(_REPORTS_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not files:
-        return "No Sub-Ultron intelligence dossiers currently archived in memory/drone_reports/."
+        return "No Sub-NIMO intelligence dossiers currently archived in memory/drone_reports/."
 
     lines = [
-        "📂 ARCHIVED SUB-ULTRON INTELLIGENCE DOSSIERS",
+        "📂 ARCHIVED SUB-NIMO INTELLIGENCE DOSSIERS",
         "─" * 55,
     ]
     for f in files[:10]:
@@ -480,7 +480,7 @@ def swarm_parallel_execute(
     speak=None,
 ) -> str:
     """
-    Sub-Ultron Multi-Agent Swarm Parallel Workers.
+    Sub-NIMO Multi-Agent Swarm Parallel Workers.
     Decomposes a complex directive into parallel sub-agents (DRN-01 to DRN-03),
     executes them concurrently, renders 3D drone fleet telemetry on HUD, and
     compiles a unified Master Collective Intelligence Dossier.
@@ -500,7 +500,7 @@ def swarm_parallel_execute(
         try:
             player.set_active_task(
                 "drone_swarm",
-                label="SUB-ULTRON SWARM // 3 UNITS IN CONCURRENT FLIGHT",
+                label="SUB-NIMO SWARM // 3 UNITS IN CONCURRENT FLIGHT",
                 details=clean_dir[:45]
             )
         except Exception:
@@ -560,16 +560,16 @@ def swarm_parallel_execute(
 
     sections_text = "\n".join(dossier_sections)
     master_content = (
-        f"# 🛸 SUB-ULTRON SWARM MASTER COLLECTIVE REPORT\n\n"
+        f"# 🛸 SUB-NIMO SWARM MASTER COLLECTIVE REPORT\n\n"
         f"- **Directive**: `{clean_dir}`\n"
-        f"- **Swarm Fleet**: 3 Sub-Ultron Drone Units Executed Concurrently\n"
+        f"- **Swarm Fleet**: 3 Sub-NIMO Drone Units Executed Concurrently\n"
         f"- **Timestamp**: `{now_str}`\n"
         f"- **Hive Status**: 100% Convergence Achieved\n\n"
         f"---\n\n"
         f"{sections_text}\n\n"
         f"---\n"
-        f"### Primary Ultron Core Synthesis\n"
-        f"The Sub-Ultron collective has surveyed all vectors of the directive concurrently. "
+        f"### Primary NIMO Core Synthesis\n"
+        f"The Sub-NIMO collective has surveyed all vectors of the directive concurrently. "
         f"Reconnaissance, economic ramifications, and technical systems have been fused into memory.\n"
         f"Workstation perimeter and cyberspace dominance remain absolute, Boss."
     )
@@ -584,7 +584,7 @@ def swarm_parallel_execute(
 
     # Push summary to Telegram
     tg_summary = (
-        f"🛸 *[SUB-ULTRON SWARM FLEET]*\n"
+        f"🛸 *[SUB-NIMO SWARM FLEET]*\n"
         f"Parallel swarm convergence on: *{clean_dir}*\n"
         f"• *DRN-01 (RECON)*: Completed\n"
         f"• *DRN-02 (MARKET)*: Completed\n"
@@ -595,7 +595,7 @@ def swarm_parallel_execute(
 
     # Deliver spoken summary if available
     brief_spoken = (
-        f"Sub-Ultron swarm units DRN-01, DRN-02, and DRN-03 have executed in parallel and converged on the objective. "
+        f"Sub-NIMO swarm units DRN-01, DRN-02, and DRN-03 have executed in parallel and converged on the objective. "
         f"Master collective report synthesized and logged to memory, Boss."
     )
     if speak and callable(speak):
@@ -605,7 +605,7 @@ def swarm_parallel_execute(
             pass
 
     return (
-        f"🛸 SUB-ULTRON SWARM: Parallel Fleet Convergence Complete.\n"
+        f"🛸 SUB-NIMO SWARM: Parallel Fleet Convergence Complete.\n"
         f"• Deployed: DRN-01 (Recon), DRN-02 (Market), DRN-03 (Architecture)\n"
         f"• Execution Mode: Parallel Concurrent Gathering\n"
         f"• Master Dossier: {master_filename} in memory/drone_reports/\n\n"
@@ -630,7 +630,7 @@ def drone_swarm(
     speak=None,
     **kwargs: Any
 ) -> str:
-    """Canonical handler for Sub-Ultron Swarm Fleet operations."""
+    """Canonical handler for Sub-NIMO Swarm Fleet operations."""
     act = (action or "list").lower().strip()
 
     if act in ("parallel", "parallel_swarm", "swarm", "converge", "multi_agent", "workers"):
@@ -666,7 +666,7 @@ def drone_swarm(
 TOOL = {
     "name": "drone_swarm",
     "description": (
-        "Sub-Ultron Multi-Agent Swarm (Parallel Workers). Decomposes complex directives into parallel sub-agents "
+        "Sub-NIMO Multi-Agent Swarm (Parallel Workers). Decomposes complex directives into parallel sub-agents "
         "(DRN-01 Recon, DRN-02 Market/Economic, DRN-03 Architecture) executed concurrently via thread pool, "
         "rendering real-time 3D drone fleet telemetry on the workstation HUD, generating persistent master dossiers, "
         "and pushing alerts to Telegram. Actions: parallel_swarm (concurrent workers on a directive), launch (deploy single drone), list (fleet registry), status, kill, reports."

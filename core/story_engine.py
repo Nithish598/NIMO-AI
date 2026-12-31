@@ -1,7 +1,7 @@
 """
 core/story_engine.py — Continuous Storytelling State & Ordered Chunk Playback Manager.
 
-Solves ULTRON stopping after 1-2 sentences and asking "Should I continue?" by maintaining
+Solves NIMO stopping after 1-2 sentences and asking "Should I continue?" by maintaining
 explicit story session state, length/genre specs, exact continuation cursor, and ordered
 bounded chunk lifecycle:
   IDLE -> RESPONSE_GENERATION -> AUDIO_GENERATION -> AUDIO_QUEUED -> AUDIO_PLAYING

@@ -2,7 +2,7 @@
 core/task_understanding_agent.py — PHASE 34: Accurate Task Understanding & Command Differentiation.
 
 Creates an explicit, structured `CommandSpec` dynamically from natural-language user
-requests BEFORE execution so ULTRON NEVER confuses:
+requests BEFORE execution so NIMO NEVER confuses:
   - Absolute values ("Set volume to 50", "Half volume", "Brightness 100") vs
     Relative changes ("Increase volume by 10", "Decrease brightness a little")
   - ON vs OFF, Enable vs Disable, Mute vs Unmute, Open vs Close, Minimize vs Maximize
@@ -788,7 +788,7 @@ def parse_command_spec(raw_text: str) -> Optional[CommandSpec]:
                 _use_paint_zoom = True
             elif "chrome" in _fg_proc or "msedge" in _fg_proc or "firefox" in _fg_proc:
                 _use_browser_zoom = True
-            elif "python" in _fg_proc or "ultron" in _fg_title:
+            elif "python" in _fg_proc or "nimo" in _fg_title:
                 try:
                     from core.app_readiness import wait_for_window_ready
                     if wait_for_window_ready("Paint", process_names=("mspaint.exe",), title_patterns=("paint",), timeout_s=0.06, focus=False).ready:
@@ -1129,7 +1129,7 @@ def parse_command_spec(raw_text: str) -> Optional[CommandSpec]:
     if re.match(r"^(?:please\s+)?save\s+(?:the\s+|this\s+)?(?:drawing|painting|artwork|paint)(?:\s+in\s+paint)?\s*[.!?]*$", low):
         return CommandSpec(
             domain="paint_lifecycle", operation="paint_save", target="Paint", value="",
-            expected_result="Paint drawing saved to Pictures/Ultron Drawings without closing Paint",
+            expected_result="Paint drawing saved to Pictures/NIMO Drawings without closing Paint",
             verification_method="Disk PNG verified via Pillow", raw_text=text,
         )
 

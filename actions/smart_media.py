@@ -1,8 +1,8 @@
 """
-actions/smart_media.py — ULTRON Unified Smart Media & Information Center Action.
+actions/smart_media.py — NIMO Unified Smart Media & Information Center Action.
 Auto-discovered by core/action_loader.py.
 
-Routes photos, info/news, videos, and music INSIDE the existing ULTRON UI panel
+Routes photos, info/news, videos, and music INSIDE the existing NIMO UI panel
 by default, and ONLY opens Google Chrome when the user explicitly requests Chrome
 or an external browser.
 
@@ -77,14 +77,14 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
             return browser_control({"action": "go_to", "browser": "chrome", "url": url}, player=player)
         return browser_control({"action": "search", "browser": "chrome", "query": clean_q, "engine": "google"}, player=player)
 
-    # ── Internal ULTRON Unified Smart Media & Information Center (DEFAULT) ───
+    # ── Internal NIMO Unified Smart Media & Information Center (DEFAULT) ───
     if player and hasattr(player, "show_media_loading"):
         label_map = {
             "images": f"Searching photos of '{query}'…",
             "info": f"Researching '{query}'…",
             "news": f"Fetching latest news on '{query}'…",
             "videos": f"Searching videos for '{query}'…",
-            "play_video": f"Loading video '{query}' inside ULTRON…",
+            "play_video": f"Loading video '{query}' inside NIMO…",
             "music": f"Searching music for '{query}'…",
             "search": f"Searching '{query}'…",
         }
@@ -96,8 +96,8 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
         if player and hasattr(player, "show_images"):
             player.show_images(query, items, error=res.get("error", ""))
         if not items:
-            return f"No real photographs found for '{query}' inside ULTRON ({res.get('error') or 'empty results'})."
-        return f"Displayed {len(items)} real photographs of '{query}' inside ULTRON's image gallery. Click any photo to preview or download."
+            return f"No real photographs found for '{query}' inside NIMO ({res.get('error') or 'empty results'})."
+        return f"Displayed {len(items)} real photographs of '{query}' inside NIMO's image gallery. Click any photo to preview or download."
 
     if action in ("info", "news", "search"):
         mode = "news" if action == "news" else "info"
@@ -111,7 +111,7 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
         if not summary and not n_art:
             return f"Could not find verified {mode} results for '{query}'."
         return (
-            f"Displayed {mode} card inside ULTRON for '{query}' "
+            f"Displayed {mode} card inside NIMO for '{query}' "
             f"({n_art} sources, {n_img} photos, status={res.get('status')}). "
             f"Summary: {summary[:420]}"
         )
@@ -123,7 +123,7 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
             player.show_videos(query, items, error=res.get("error", ""))
         if not items:
             return f"No playable videos found for '{query}' ({res.get('error') or 'empty'})."
-        return f"Displayed {len(items)} video results for '{query}' inside ULTRON. Click 'PLAY IN ULTRON' on any video to watch directly."
+        return f"Displayed {len(items)} video results for '{query}' inside NIMO. Click 'PLAY IN NIMO' on any video to watch directly."
 
     if action == "play_video":
         from actions.video_player import QUALITY_LABELS, parse_requested_quality
@@ -148,8 +148,8 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
         if v_url and player and hasattr(player, "show_video"):
             player.show_video(v_url, title or query, muted=False, audio_source=a_url)
             q_note = f" in {QUALITY_LABELS.get(req_h, f'{req_h}p')}" if req_h else ""
-            return f"Playing video '{title or query}'{q_note} inside ULTRON."
-        return f"Displayed video results inside ULTRON, but direct embedded playback was unavailable: {err}."
+            return f"Playing video '{title or query}'{q_note} inside NIMO."
+        return f"Displayed video results inside NIMO, but direct embedded playback was unavailable: {err}."
 
     if action == "music":
         res = search_music(query, max_results=6)
@@ -159,7 +159,7 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
         if not items:
             return f"No playable songs found for '{query}' ({res.get('error') or 'empty'})."
         top = items[0]["title"]
-        return f"Loaded {len(items)} songs matching '{query}' inside ULTRON's Mini Music Player. Playing '{top}' (you can pick another track from the list)."
+        return f"Loaded {len(items)} songs matching '{query}' inside NIMO's Mini Music Player. Playing '{top}' (you can pick another track from the list)."
 
     return f"Unknown smart_media action '{action}'. Use: images | info | news | videos | play_video | music | search | close."
 
@@ -167,14 +167,14 @@ def smart_media(parameters: dict = None, player=None, **kwargs) -> str:
 TOOL = {
     "name": "smart_media",
     "description": (
-        "ULTRON Unified Smart Media & Information Center. "
+        "NIMO Unified Smart Media & Information Center. "
         "Use by DEFAULT (destination='internal') whenever the user asks for: "
         "photos/images ('Show me Thalapathy Vijay photos', 'Iron Man images'), "
         "info/biography ('Tell me about Thalapathy Vijay'), "
         "latest news ('Show me the latest Vijay news'), "
-        "videos ('Search technology videos', 'Play Thalapathy video song', 'Play this video inside ULTRON' -> use action='play_video' whenever the user says 'video' or 'video song'!), "
+        "videos ('Search technology videos', 'Play Thalapathy video song', 'Play this video inside NIMO' -> use action='play_video' whenever the user says 'video' or 'video song'!), "
         "or audio-only music ('Play a Thalapathy audio song' -> action='music' ONLY when user did NOT ask for a video). "
-        "All results display INSIDE ULTRON without opening Chrome. "
+        "All results display INSIDE NIMO without opening Chrome. "
         "Set destination='chrome' ONLY when the user explicitly asks to open/search/play in Chrome or an external browser."
     ),
     "parameters": {
@@ -190,7 +190,7 @@ TOOL = {
             },
             "destination": {
                 "type": "STRING",
-                "description": "'internal' (DEFAULT — display inside ULTRON) or 'chrome' (ONLY if user explicitly says Chrome/browser)"
+                "description": "'internal' (DEFAULT — display inside NIMO) or 'chrome' (ONLY if user explicitly says Chrome/browser)"
             },
             "quality": {
                 "type": "STRING",

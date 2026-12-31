@@ -27,8 +27,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_REG_BACKUP_DIR = _ULTRON_ROOT / "backups" / "registry_backups"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_REG_BACKUP_DIR = _NIMO_ROOT / "backups" / "registry_backups"
 
 # Official Windows DPI scale step table used by DISPLAYCONFIG_DEVICE_INFO_GET/SET_DPI_SCALE
 _DPI_SCALE_TABLE = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500]

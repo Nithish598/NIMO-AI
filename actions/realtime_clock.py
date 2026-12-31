@@ -1,5 +1,5 @@
 """
-actions/realtime_clock.py — Authoritative IST Date, Time & Countdown Tool for ULTRON.
+actions/realtime_clock.py — Authoritative IST Date, Time & Countdown Tool for NIMO.
 
 Auto-discovered by core/action_loader.py.
 Uses core/time_engine.py (Windows clock in Asia/Kolkata + independent network check).

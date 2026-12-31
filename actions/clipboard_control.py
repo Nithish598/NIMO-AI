@@ -1,5 +1,5 @@
 """
-clipboard_control.py — Clipboard assistant for Ultron AI.
+clipboard_control.py — Clipboard assistant for NIMO AI.
 Read, copy to, or clear the system clipboard from voice commands.
 Auto-discovered by core/action_loader.py.
 """

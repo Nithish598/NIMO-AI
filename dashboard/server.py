@@ -1,6 +1,6 @@
 """
 dashboard/server.py — NIMO Local Encrypted Remote Dashboard.
-Developed and maintained by Nithish (https://github.com/Nithish598/astra).
+Developed and maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Plain HTTP on port 8000 (no SSL warnings, no firewall issues).
 Security at the application layer: AES-256-CBC with session-key-derived key.
@@ -45,8 +45,8 @@ MAX_UPLOAD_MB = 500
 def _make_uploads_dir() -> Path:
     """Return (and create) the cross-platform uploads folder."""
     for candidate in [
-        Path.home() / "Downloads" / "Ultron Uploads",
-        Path.home() / "Documents" / "Ultron Uploads",
+        Path.home() / "Downloads" / "NIMO Uploads",
+        Path.home() / "Documents" / "NIMO Uploads",
         BASE_DIR / "uploads",
     ]:
         try:
@@ -71,7 +71,7 @@ _KEY_CHARS = [c for c in (string.ascii_uppercase + string.digits)
               if c not in ('O', 'I', 'L', '0', '1')]
 
 # ── AES-256-CBC ───────────────────────────────────────────────────────────────
-_AES_SALT = b'ULTRON-DASHBOARD-v1'
+_AES_SALT = b'NIMO-DASHBOARD-v1'
 
 
 def _derive_key(session_key: str) -> bytes:
@@ -113,8 +113,8 @@ def _ensure_network_access(port: int) -> None:
     if sys.platform == "win32":
         import ctypes, time
 
-        port_rule = f"Ultron Dashboard Port {port}"
-        prog_rule  = "Ultron Dashboard Python"
+        port_rule = f"NIMO Dashboard Port {port}"
+        prog_rule  = "NIMO Dashboard Python"
         py_exe     = sys.executable
 
         def _netsh_rule_exists(name: str) -> bool:
@@ -170,7 +170,7 @@ def _ensure_network_access(port: int) -> None:
             )
 
         bat_body = "\r\n".join(bat_lines) + "\r\n"
-        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="ultron_fw_")
+        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="nimo_fw_")
         try:
             os.write(fd, bat_body.encode("mbcs"))   # Windows cmd.exe expects ANSI
             os.close(fd)
@@ -218,7 +218,7 @@ def _ensure_network_access(port: int) -> None:
                 print("[Dashboard] Refresh your phone browser to connect.")
             else:
                 print("[Dashboard] Setup was not allowed.")
-                print("[Dashboard] Phone connections may fail until Ultron is run as Administrator.")
+                print("[Dashboard] Phone connections may fail until NIMO is run as Administrator.")
         except Exception as e:
             print(f"[Dashboard] Firewall setup error: {e}")
         finally:
@@ -375,8 +375,8 @@ def _ensure_certs() -> bool:
     plain HTTP, which still works — the QR code simply encodes http:// instead.
     """
     certs = BASE_DIR / "config" / "certs"
-    key_p = certs / "ultron.key"
-    crt_p = certs / "ultron.crt"
+    key_p = certs / "nimo.key"
+    crt_p = certs / "nimo.crt"
     if not (key_p.exists() and crt_p.exists()):
         if (certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists():
             key_p = certs / "jarvis.key"
@@ -398,13 +398,13 @@ def _ensure_certs() -> bool:
 
     try:
         certs.mkdir(parents=True, exist_ok=True)
-        key_p = certs / "ultron.key"
-        crt_p = certs / "ultron.crt"
+        key_p = certs / "nimo.key"
+        crt_p = certs / "nimo.crt"
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
         who = x509.Name([
-            x509.NameAttribute(NameOID.COMMON_NAME, "Ultron Dashboard"),
-            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Ultron"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "NIMO Dashboard"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "NIMO"),
         ])
 
         # The SAN has to cover every address the phone might use: the LAN IP the
@@ -516,7 +516,7 @@ class DashboardServer:
     @staticmethod
     def _ssl_enabled() -> bool:
         certs = BASE_DIR / "config" / "certs"
-        return ((certs / "ultron.key").exists() and (certs / "ultron.crt").exists()) or \
+        return ((certs / "nimo.key").exists() and (certs / "nimo.crt").exists()) or \
                ((certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists())
 
     def get_url(self) -> str:
@@ -598,21 +598,21 @@ class DashboardServer:
             tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
             return bool(tok) and tok in self._tokens
 
-        # serve avatar image for mobile UI (original ULTRON Kawaii character)
+        # serve avatar image for mobile UI (original NIMO Kawaii character)
         @app.get("/avatar.png")
         @app.get("/static/nimo_avatar.png")
-        @app.get("/static/ultron_avatar.png")
+        @app.get("/static/nimo_avatar.png")
         async def serve_avatar():
             for candidate in [
-                STATIC_DIR / "ultron_avatar.png",
-                BASE_DIR / "docs" / "assets" / "ultron_kawaii_character.png",
-                BASE_DIR / "ultron_avatar.png",
+                STATIC_DIR / "nimo_avatar.png",
+                BASE_DIR / "docs" / "assets" / "nimo_kawaii_character.png",
+                BASE_DIR / "nimo_avatar.png",
             ]:
                 if candidate.exists():
                     return FileResponse(str(candidate), media_type="image/png")
             return JSONResponse({"error": "Avatar image not found"}, status_code=404)
 
-        # ── Ultra-Low-Latency Ultron Neural Speech Stream for Mobile Loudspeaker ──
+        # ── Ultra-Low-Latency NIMO Neural Speech Stream for Mobile Loudspeaker ──
         @app.get("/api/tts")
         async def tts_stream(text: str = "", token: str = ""):
             tok = token.strip()
@@ -718,7 +718,7 @@ class DashboardServer:
             from fastapi.responses import RedirectResponse
             return RedirectResponse(_CRYPTOJS_CDN)
 
-        # serve ULTRON dashboard stylesheets & client scripts
+        # serve NIMO dashboard stylesheets & client scripts
         @app.get("/static/{asset_name}")
         async def serve_dashboard_asset(asset_name: str):
             allowed = {
@@ -839,9 +839,9 @@ class DashboardServer:
 <h1>NIMO (நிமோ)</h1>
 <p>SYNCHRONIZING NEURAL UPLINK…</p>
 <script>
-  sessionStorage.setItem('ultron_token','{tok}');
-  sessionStorage.setItem('ultron_key','{key}');
-  localStorage.setItem('ultron_device_token','{dev_tok}');
+  sessionStorage.setItem('nimo_token','{tok}');
+  sessionStorage.setItem('nimo_key','{key}');
+  localStorage.setItem('nimo_device_token','{dev_tok}');
   sessionStorage.setItem('jarvis_token','{tok}');
   sessionStorage.setItem('jarvis_key','{key}');
   localStorage.setItem('jarvis_device_token','{dev_tok}');
@@ -1031,7 +1031,7 @@ class DashboardServer:
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
 
-            prompt = "Analyze this image captured from the phone camera. Identify key objects, text, context, or physical components, and deliver an authoritative Ultron tactical briefing."
+            prompt = "Analyze this image captured from the phone camera. Identify key objects, text, context, or physical components, and deliver an authoritative NIMO tactical briefing."
             raw_bytes: bytes | None = None
             content_type = req.headers.get("content-type", "")
 
@@ -1103,7 +1103,7 @@ class DashboardServer:
                 "timestamp": time.strftime("%H:%M:%S"),
             }))
 
-            # Speak briefing aloud through ULTRON's single centralized voice manager
+            # Speak briefing aloud through NIMO's single centralized voice manager
             try:
                 from core.voice_manager import get_voice_manager
                 spoken_brief = analysis[:280].replace("*", "").replace("#", "")
@@ -1237,8 +1237,8 @@ class DashboardServer:
         Chrome HTTPS-upgrades any bare IP:PORT the user types, so this port also needs TLS.
         User types IP:8001 → Chrome tries https → self-signed cert warning → accept once → done."""
         certs = BASE_DIR / "config" / "certs"
-        ssl_key  = certs / "ultron.key" if (certs / "ultron.key").exists() else certs / "jarvis.key"
-        ssl_cert = certs / "ultron.crt" if (certs / "ultron.crt").exists() else certs / "jarvis.crt"
+        ssl_key  = certs / "nimo.key" if (certs / "nimo.key").exists() else certs / "jarvis.key"
+        ssl_cert = certs / "nimo.crt" if (certs / "nimo.crt").exists() else certs / "jarvis.crt"
         asyncio.get_event_loop().run_in_executor(None, _ensure_network_access, PORT + 1)
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0", port=PORT + 1, log_level="warning",
@@ -1265,8 +1265,8 @@ class DashboardServer:
 
         use_ssl  = self._ssl_enabled()
         certs    = BASE_DIR / "config" / "certs"
-        ssl_key  = certs / "ultron.key" if (certs / "ultron.key").exists() else certs / "jarvis.key"
-        ssl_cert = certs / "ultron.crt" if (certs / "ultron.crt").exists() else certs / "jarvis.crt"
+        ssl_key  = certs / "nimo.key" if (certs / "nimo.key").exists() else certs / "jarvis.key"
+        ssl_cert = certs / "nimo.crt" if (certs / "nimo.crt").exists() else certs / "jarvis.crt"
 
         if use_ssl:
             asyncio.create_task(self._serve_alias())
@@ -1278,7 +1278,7 @@ class DashboardServer:
 
         proto = "https" if use_ssl else "http"
         print(f"[Dashboard] {proto}://{self._ip}:{PORT}")
-        print("[Dashboard] Press 'Remote Control' in Ultron UI to get the QR code.")
+        print("[Dashboard] Press 'Remote Control' in NIMO UI to get the QR code.")
         try:
             await uvicorn.Server(cfg).serve()
         except BaseException as e:

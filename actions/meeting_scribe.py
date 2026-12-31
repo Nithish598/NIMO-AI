@@ -1,8 +1,8 @@
 """
-actions/meeting_scribe.py — Omniscient Meeting & Call Scribe ("Black Box Protocol") for Ultron AI.
+actions/meeting_scribe.py — Omniscient Meeting & Call Scribe ("Black Box Protocol") for NIMO AI.
 
 Records meetings and voice calls in background threads, generates structured executive debriefs
-(Decisions, Action Items, Deadlines), and archives WAV audio to ~/Documents/Ultron_Meetings/.
+(Decisions, Action Items, Deadlines), and archives WAV audio to ~/Documents/Nimo_Meetings/.
 Auto-discovered by core/action_loader.py.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ except ImportError:
     _REQUESTS = False
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
-_MEETINGS_DIR = Path.home() / "Documents" / "Ultron_Meetings"
+_MEETINGS_DIR = Path.home() / "Documents" / "Nimo_Meetings"
 _MEETINGS_LOG = _MEETINGS_DIR / "meetings_index.json"
 
 _recording_lock = threading.Lock()
@@ -214,7 +214,7 @@ def recording_status() -> str:
 def list_meetings() -> str:
     """List archived meeting recordings."""
     if not _MEETINGS_LOG.exists():
-        return "No archived meeting recordings found in ~/Documents/Ultron_Meetings/."
+        return "No archived meeting recordings found in ~/Documents/Nimo_Meetings/."
     try:
         with open(_MEETINGS_LOG, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -266,9 +266,9 @@ def meeting_scribe(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "meeting_scribe",
     "description": (
-        "Omniscient Meeting & Call Scribe ('Black Box Protocol') for Ultron. "
+        "Omniscient Meeting & Call Scribe ('Black Box Protocol') for NIMO. "
         "Records meetings and calls in background threads (start), "
-        "stops recording, compiles an executive debrief, saves WAV audio to ~/Documents/Ultron_Meetings/, "
+        "stops recording, compiles an executive debrief, saves WAV audio to ~/Documents/Nimo_Meetings/, "
         "and dispatches a Telegram summary (stop), "
         "checks active recording status (status), and lists past archived sessions (list). "
         "Use whenever user asks to record a meeting, transcribe a call, or start black box recording."

@@ -1,5 +1,5 @@
 """
-core/autonomous_computer_use.py — Unified Windows 11 Computer-Use Engine for ULTRON.
+core/autonomous_computer_use.py — Unified Windows 11 Computer-Use Engine for NIMO.
 
 Combines the strongest Windows-native components from OpenSky and Freefall
 (both MIT License — see THIRD_PARTY_LICENSES.md):
@@ -576,7 +576,7 @@ class ScreenChangeGate:
 class OpenSkyUIAClient:
     """Python driver for OpenSky's compiled C# UIA helper (`opensky-controls.exe`).
 
-    Runs out-of-process so a hung target app can never freeze ULTRON, enforces a
+    Runs out-of-process so a hung target app can never freeze NIMO, enforces a
     strict timeout and 3-failure circuit breaker, and supports direct InvokePattern
     button presses without moving the mouse cursor.
     """
@@ -1076,14 +1076,14 @@ class UnifiedComputerUseEngine:
         except AgentActingError as exc:
             return {"ok": False, "message": str(exc)}
 
-    def _resolve_active_non_ultron_window(self) -> dict[str, Any]:
-        """Return the foreground window — or if ULTRON's own HUD/process is foreground, the top
-        visible non-ULTRON desktop window directly underneath it (e.g. Antigravity, WhatsApp, Chrome)."""
+    def _resolve_active_non_nimo_window(self) -> dict[str, Any]:
+        """Return the foreground window — or if NIMO's own HUD/process is foreground, the top
+        visible non-NIMO desktop window directly underneath it (e.g. Antigravity, WhatsApp, Chrome)."""
         fg = get_foreground_window_info()
         proc = str(fg.get("process") or "").lower()
         title = str(fg.get("title") or "").lower()
         my_pid = os.getpid()
-        is_self = (int(fg.get("pid") or 0) == my_pid) or ("ultron" in title and "python" in proc)
+        is_self = (int(fg.get("pid") or 0) == my_pid) or ("nimo" in title and "python" in proc)
         if not is_self and int(fg.get("hwnd") or 0):
             return fg
         for w in list_visible_windows(limit=12):
@@ -1094,14 +1094,14 @@ class UnifiedComputerUseEngine:
                 continue
             if wproc in ("explorer.exe",) and wtitle in ("program manager", ""):
                 continue
-            if "ultron" in wtitle and "python" in wproc:
+            if "nimo" in wtitle and "python" in wproc:
                 continue
             return {
                 "hwnd": int(w.get("hwnd") or 0),
                 "pid": wpid,
                 "process": w.get("process") or "",
                 "title": w.get("title") or "",
-                "was_behind_ultron": True,
+                "was_behind_nimo": True,
             }
         return fg
 
@@ -1109,7 +1109,7 @@ class UnifiedComputerUseEngine:
         """Pick a safe scrollable content-area coordinate inside the active window (Antigravity,
         WhatsApp active chat, File Explorer main pane, VS Code editor, Chrome/YouTube page, Paint)."""
         try:
-            fg = target_fg if target_fg is not None else self._resolve_active_non_ultron_window()
+            fg = target_fg if target_fg is not None else self._resolve_active_non_nimo_window()
             hwnd = int(fg.get("hwnd") or 0)
             proc = str(fg.get("process") or "").lower()
             if not hwnd or sys.platform != "win32":
@@ -1177,12 +1177,12 @@ class UnifiedComputerUseEngine:
         dy = -amt if d == "down" else amt if d == "up" else 0
         dx = -amt if d == "left" else amt if d == "right" else 0
 
-        fg = self._resolve_active_non_ultron_window()
+        fg = self._resolve_active_non_nimo_window()
         tgt_hwnd = int(fg.get("hwnd") or 0)
         proc = str(fg.get("process") or "").lower()
 
-        # If ULTRON's own HUD was foreground, activate the app behind it (Antigravity, WhatsApp, etc.) first!
-        if fg.get("was_behind_ultron") and tgt_hwnd:
+        # If NIMO's own HUD was foreground, activate the app behind it (Antigravity, WhatsApp, etc.) first!
+        if fg.get("was_behind_nimo") and tgt_hwnd:
             try:
                 from core.app_readiness import focus_hwnd
                 focus_hwnd(tgt_hwnd)
@@ -1192,7 +1192,7 @@ class UnifiedComputerUseEngine:
 
         # Ensure cursor is inside a real scrollable pane of the target window (Antigravity, WhatsApp, etc.)
         if x is None or y is None:
-            if fg.get("was_behind_ultron") or not self._cursor_inside_fg_content(hwnd_override=tgt_hwnd, proc_hint=proc):
+            if fg.get("was_behind_nimo") or not self._cursor_inside_fg_content(hwnd_override=tgt_hwnd, proc_hint=proc):
                 fx, fy = self._default_content_point_for_fg(fg)
                 if fx is not None and fy is not None:
                     x, y = fx, fy
@@ -1217,12 +1217,12 @@ class UnifiedComputerUseEngine:
         m = (mode or "in").strip().lower()
         n = max(1, min(10, int(steps or 2)))
 
-        fg = self._resolve_active_non_ultron_window()
+        fg = self._resolve_active_non_nimo_window()
         tgt_hwnd = int(fg.get("hwnd") or 0)
         proc = str(fg.get("process") or "").lower()
 
-        # If ULTRON's own HUD was foreground, bring the actual target app (Antigravity / WhatsApp / etc.) to front!
-        if fg.get("was_behind_ultron") and tgt_hwnd:
+        # If NIMO's own HUD was foreground, bring the actual target app (Antigravity / WhatsApp / etc.) to front!
+        if fg.get("was_behind_nimo") and tgt_hwnd:
             try:
                 from core.app_readiness import focus_hwnd
                 focus_hwnd(tgt_hwnd)
@@ -1235,7 +1235,7 @@ class UnifiedComputerUseEngine:
         use_keyboard_zoom = any(k in proc for k in ("antigravity", "code.exe", "whatsapp"))
 
         if not use_keyboard_zoom and (x is None or y is None) and m not in ("reset", "default", "normal"):
-            if fg.get("was_behind_ultron") or not self._cursor_inside_fg_content(hwnd_override=tgt_hwnd, proc_hint=proc):
+            if fg.get("was_behind_nimo") or not self._cursor_inside_fg_content(hwnd_override=tgt_hwnd, proc_hint=proc):
                 fx, fy = self._default_content_point_for_fg(fg)
                 if fx is not None and fy is not None:
                     x, y = fx, fy

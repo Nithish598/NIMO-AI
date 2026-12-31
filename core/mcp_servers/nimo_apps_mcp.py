@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/mcp_servers/ultron_apps_mcp.py — Specialized Application Control MCP Server
+core/mcp_servers/nimo_apps_mcp.py — Specialized Application Control MCP Server
 (VS Code, Antigravity, Chrome Profiles, YouTube, AI Web Apps, Adobe/Creative & WhatsApp).
 
 Genuine standalone MCP JSON-RPC 2.0 stdio server (protocol 2024-11-05).
@@ -25,9 +25,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(_ULTRON_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ULTRON_ROOT))
+_NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_NIMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_NIMO_ROOT))
 
 # Ensure Per-Monitor V2 DPI awareness BEFORE any Win32/Paint/YouTube coordinate call
 # so GetWindowRect(), UIA bounds, mss captures, and SendInput match 1:1 on 150% displays!
@@ -62,7 +62,7 @@ from core.safety_gate import get_safety_gate
 from core.universal_app_catalogue import get_app_catalogue
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "ultron-dev-apps-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "nimo-dev-apps-mcp", "version": "1.0.0"}
 
 
 def _find_chrome_exe() -> str:
@@ -215,7 +215,7 @@ def tool_vscode_control(args: dict[str, Any]) -> dict[str, Any]:
         backup_path = ""
         if p.is_file():
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            bdir = p.parent / ".ultron_backups"
+            bdir = p.parent / ".nimo_backups"
             bdir.mkdir(parents=True, exist_ok=True)
             bp = bdir / f"{p.name}.{stamp}.bak"
             shutil.copy2(p, bp)
@@ -225,7 +225,7 @@ def tool_vscode_control(args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "path": str(p), "bytes_written": len(content.encode("utf-8")), "backup_created": backup_path}
 
     if action == "search_code":
-        root = Path(str(args.get("path") or _ULTRON_ROOT)).expanduser().resolve()
+        root = Path(str(args.get("path") or _NIMO_ROOT)).expanduser().resolve()
         query = str(args.get("query") or "").strip()
         if not query or not root.is_dir():
             return {"ok": False, "error": "Provide valid 'path' and 'query'."}
@@ -333,7 +333,7 @@ def tool_vscode_control(args: dict[str, Any]) -> dict[str, Any]:
 
     if action == "run_command":
         command = str(args.get("command") or "").strip()
-        cwd = str(Path(str(args.get("path") or _ULTRON_ROOT)).expanduser().resolve())
+        cwd = str(Path(str(args.get("path") or _NIMO_ROOT)).expanduser().resolve())
         v = get_safety_gate().evaluate_shell(command)
         if not v.allowed:
             return {"ok": False, "decision": v.decision, "error": v.reason}
@@ -803,10 +803,10 @@ def tool_adobe_creative_control(args: dict[str, Any]) -> dict[str, Any]:
         if not blender_exe or not os.path.exists(blender_exe):
             return {"ok": False, "app": "Blender", "installed": False, "error": "Blender executable is not installed on this system."}
         obj_kind = str(args.get("subject") or "cube").strip().lower()
-        out_dir = Path(str(args.get("file_path") or (Path.home() / "Desktop" / "UltronProjects" / "BlenderScenes"))).expanduser().resolve()
+        out_dir = Path(str(args.get("file_path") or (Path.home() / "Desktop" / "NimoProjects" / "BlenderScenes"))).expanduser().resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         blend_out = out_dir / f"{re.sub(r'[^a-z0-9_]+', '_', obj_kind) or 'scene'}.blend"
-        py_script = out_dir / "_ultron_build_scene.py"
+        py_script = out_dir / "_nimo_build_scene.py"
         prim_call = {
             "sphere": "bpy.ops.mesh.primitive_uv_sphere_add(radius=1.2, location=(0,0,1.2))",
             "monkey": "bpy.ops.mesh.primitive_monkey_add(size=1.8, location=(0,0,1.2))",
@@ -818,7 +818,7 @@ def tool_adobe_creative_control(args: dict[str, Any]) -> dict[str, Any]:
             "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
             f"{prim_call}\n"
             "obj = bpy.context.active_object\n"
-            "mat = bpy.data.materials.new('UltronMaterial')\n"
+            "mat = bpy.data.materials.new('NimoMaterial')\n"
             "mat.use_nodes = True\n"
             "obj.data.materials.append(mat)\n"
             "bpy.ops.object.light_add(type='AREA', location=(4,-4,5))\n"

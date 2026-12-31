@@ -213,7 +213,7 @@ def is_configured() -> bool:
 def get_assistant_name() -> str:
     """Return the configured assistant name, or 'NIMO' if not set."""
     val = str(load_api_keys().get("assistant_name", "NIMO") or "NIMO").strip()
-    if val.lower() == "ultron":
+    if val.lower() == "nimo":
         return "NIMO"
     return val or "NIMO"
 
@@ -266,7 +266,7 @@ def save_telegram_config(token: str, chat_id: str = "", enabled: bool = True) ->
 # ── Official Gemini Live Prebuilt Voice Catalog (All 30 Verified on gemini-3.1-flash-live-preview) ──
 GEMINI_LIVE_VOICES: dict[str, dict[str, object]] = {
     # Female Voices (14 verified)
-    "Leda": {"label": "Leda — Youthful • Cute Kawaii", "gender": "female", "style": "Youthful", "tags": ("youthful", "soft", "kawaii"), "edge_voice": "ta-IN-PallaviNeural", "live_voice": "Leda", "pitch": "+0Hz", "desc": "Youthful, bright, sweet & expressive Gemini Live voice (default Kawaii ULTRON)"},
+    "Leda": {"label": "Leda — Youthful • Cute Kawaii", "gender": "female", "style": "Youthful", "tags": ("youthful", "soft", "kawaii"), "edge_voice": "ta-IN-PallaviNeural", "live_voice": "Leda", "pitch": "+0Hz", "desc": "Youthful, bright, sweet & expressive Gemini Live voice (default Kawaii NIMO)"},
     "Zephyr": {"label": "Zephyr — Bright • Cheerful", "gender": "female", "style": "Bright", "tags": ("youthful", "bright"), "edge_voice": "en-US-JennyNeural", "live_voice": "Zephyr", "pitch": "+0Hz", "desc": "Bright, airy, cheerful female Gemini Live voice"},
     "Kore": {"label": "Kore — Firm • Clear AI", "gender": "female", "style": "Firm", "tags": ("firm", "clear"), "edge_voice": "en-US-AriaNeural", "live_voice": "Kore", "pitch": "+0Hz", "desc": "Firm, crisp, confident female Gemini Live voice"},
     "Aoede": {"label": "Aoede — Breezy • Natural", "gender": "female", "style": "Breezy", "tags": ("breezy", "natural"), "edge_voice": "en-US-JennyNeural", "live_voice": "Aoede", "pitch": "+0Hz", "desc": "Breezy, articulate, conversational female Gemini Live voice"},
@@ -318,7 +318,7 @@ DEFAULT_VOICE    = "Leda"
 
 _LEGACY_VOICES = {
     "leda (kawaii)": "Leda", "leda": "Leda", "kawaii": "Leda", "led": "Leda",
-    "ultron": "Charon", "ultron (hindi)": "Charon", "ultron (tamil)": "Charon",
+    "nimo": "Charon", "nimo (hindi)": "Charon", "nimo (tamil)": "Charon",
     "titan": "Charon", "charon": "Charon", "sharon": "Charon", "madhur": "Charon",
     "vision": "Puck", "prabhat": "Puck", "puck": "Puck", "brian": "Iapetus",
     "apex": "Fenrir", "fenrir": "Fenrir",
@@ -399,18 +399,18 @@ def save_voice_pitch(pitch: str) -> None:
     _save_flag("voice_pitch", pitch)
 
 
-def get_ultron_voice_warp() -> bool:
+def get_nimo_voice_warp() -> bool:
     """Return whether the legacy metallic vocoder filter is active (default False for natural Kawaii voice)."""
-    return bool(load_api_keys().get("ultron_voice_warp", False))
+    return bool(load_api_keys().get("nimo_voice_warp", False))
 
 
-def save_ultron_voice_warp(enabled: bool) -> None:
-    """Persist the ULTRON robotic metallic vocoder filter toggle."""
-    _save_flag("ultron_voice_warp", bool(enabled))
+def save_nimo_voice_warp(enabled: bool) -> None:
+    """Persist the NIMO robotic metallic vocoder filter toggle."""
+    _save_flag("nimo_voice_warp", bool(enabled))
 
 
 def get_voice_warp_intensity() -> float:
-    """Return the intensity of ULTRON's robotic voice warp DSP (0.0 to 1.0, default 0.55)."""
+    """Return the intensity of NIMO's robotic voice warp DSP (0.0 to 1.0, default 0.55)."""
     val = load_api_keys().get("voice_warp_intensity", 0.55)
     try:
         return max(0.0, min(1.0, float(val)))
@@ -495,7 +495,7 @@ def get_elevenlabs_api_key() -> str:
 def get_tts_backend() -> str:
     """Return active primary speech backend ('gemini_tts', 'elevenlabs', 'gemini_live', or 'edgetts')."""
     _load_env_once()
-    env_backend = (os.environ.get("NIMO_TTS_BACKEND") or os.environ.get("ULTRON_TTS_BACKEND") or "").strip().lower()
+    env_backend = (os.environ.get("NIMO_TTS_BACKEND") or os.environ.get("NIMO_TTS_BACKEND") or "").strip().lower()
     if env_backend in _VALID_TTS_BACKENDS:
         return env_backend
     val = str(load_api_keys().get("tts_backend", DEFAULT_TTS_BACKEND) or DEFAULT_TTS_BACKEND).strip().lower()
@@ -512,17 +512,17 @@ def save_tts_backend(backend: str) -> None:
 
 
 def is_gemini_tts_primary() -> bool:
-    """Return True when Gemini Voice Design (voice_mznpkpibx47j) is ULTRON's primary voice backend."""
+    """Return True when Gemini Voice Design (voice_mznpkpibx47j) is NIMO's primary voice backend."""
     return get_tts_backend() == "gemini_tts"
 
 
 def is_elevenlabs_primary() -> bool:
-    """Return True when ElevenLabs is ULTRON's configured primary voice backend."""
+    """Return True when ElevenLabs is NIMO's configured primary voice backend."""
     return get_tts_backend() == "elevenlabs"
 
 
 def is_external_tts_primary() -> bool:
-    """Return True when ULTRON speaks via an external single-voice TTS engine (Gemini Voice Design or ElevenLabs)
+    """Return True when NIMO speaks via an external single-voice TTS engine (Gemini Voice Design or ElevenLabs)
     rather than Gemini Live's built-in audio output."""
     return get_tts_backend() in ("gemini_tts", "elevenlabs")
 
@@ -701,7 +701,7 @@ def get_hud_style() -> str:
     """Which centrepiece the HUD draws: the animated head, or the reactor core.
 
     Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what ULTRON shipped
+    about the same. Defaults to the head because that is what NIMO shipped
     with; anyone who preferred the older look can switch back in ⚙ and the
     choice survives a restart.
     """
@@ -828,7 +828,7 @@ def get_whisper_model_preference() -> str:
 
 
 def get_gesture_config() -> dict:
-    """Return tunable settings for ULTRON's Independent Hand Tracking Mode."""
+    """Return tunable settings for NIMO's Independent Hand Tracking Mode."""
     cfg = load_api_keys().get("gesture_config")
     cfg = cfg if isinstance(cfg, dict) else {}
 

@@ -819,7 +819,7 @@ def restore_from_recycle_bin(name: str, original_folder: str = "") -> str:
     """Restore a named item from the Windows Recycle Bin and verify it returned.
 
     Handles Windows Explorer's 'hide extensions for known file types' behavior
-    where item.Name is 'ultron_renamed' even when the file was 'ultron_renamed.txt'.
+    where item.Name is 'nimo_renamed' even when the file was 'nimo_renamed.txt'.
     """
     if _OS != "Windows":
         return f"Recycle Bin restore is not supported on {_OS}."

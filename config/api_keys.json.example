@@ -1,12 +1,12 @@
 {
-    "assistant_name": "Ultron",
+    "assistant_name": "NIMO",
     "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
     "os_system": "windows",
     "provider": "gemini",
     "model": "models/gemini-3.1-flash-live-preview",
     "voice_profile": "Leda",
     "language": "ta-IN",
-    "ultron_voice_warp": false,
+    "nimo_voice_warp": false,
     "user_name": "Boss",
     "camera_index": 0
 }

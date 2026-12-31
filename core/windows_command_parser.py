@@ -9,7 +9,7 @@ IMPORTANT:
   - Never intercepts WhatsApp messaging commands (those strictly belong to
     core/message_extractor.py).
   - Returns None whenever a command is ambiguous, incomplete, or conversational
-    so ULTRON falls back gracefully instead of guessing.
+    so NIMO falls back gracefully instead of guessing.
 """
 from __future__ import annotations
 
@@ -196,7 +196,7 @@ def _normalize_text(text: str) -> str:
     s = re.sub(r"[“”\"']", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     # Strip trailing wake-word/punctuation noise
-    s = re.sub(r"^(?:ultron|hey ultron|ok ultron)[,\s]+", "", s, flags=re.IGNORECASE).strip()
+    s = re.sub(r"^(?:nimo|hey nimo|ok nimo)[,\s]+", "", s, flags=re.IGNORECASE).strip()
     s = re.sub(r"[.!?,]+$", "", s).strip()
     return s
 
@@ -339,7 +339,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
         q_cg = ""
         m_cg1 = re.search(r"^(.+?)\s*(?:nu|nnu|னு|ன்னு)?\s*chat\s*gpt(?:[-\s]*(?:la|ல|in))?\s+(?:search|type|write|ask|send|submit)\b", raw_text.strip(), flags=re.I)
         if m_cg1:
-            q_cg = re.sub(r"^(?:ultron|hey ultron|ok ultron|in|on)\s+", "", m_cg1.group(1).strip(" \"'.,:-"), flags=re.I).strip()
+            q_cg = re.sub(r"^(?:nimo|hey nimo|ok nimo|in|on)\s+", "", m_cg1.group(1).strip(" \"'.,:-"), flags=re.I).strip()
         if not q_cg:
             m_cg2 = re.search(r"\bchat\s*gpt(?:[-\s]*(?:la|ல))?\s+(?:la\s+)?(.+?)\s+(?:search|type|write|ask|send|submit)(?:\s+pannu)?\s*$", raw_text.strip(), flags=re.I)
             if m_cg2:
@@ -395,7 +395,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
 
     # "Type what is OpenAI and search" / "Type <X> and search in Chrome"
     m_type_search = re.search(
-        r"^(?:ultron[,\s]+)?(?:in\s+chrome[,\s]+)?(?:open\s+chrome\s+and\s+)?(?:type|write|enter)\s+(.+?)\s+and\s+(?:search|submit|press\s+enter)(?:\s+(?:in|on)\s+(?:google\s+)?chrome)?\s*[.!?]*$",
+        r"^(?:nimo[,\s]+)?(?:in\s+chrome[,\s]+)?(?:open\s+chrome\s+and\s+)?(?:type|write|enter)\s+(.+?)\s+and\s+(?:search|submit|press\s+enter)(?:\s+(?:in|on)\s+(?:google\s+)?chrome)?\s*[.!?]*$",
         raw_text.strip(),
         flags=re.I,
     )
@@ -428,7 +428,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
                 raw_text.strip(), flags=re.I,
             )
             if m_cs_eng:
-                cand = re.sub(r"^(?:ultron|hey ultron|ok ultron|type|write)\s+", "", m_cs_eng.group(1).strip(" \"'.,"), flags=re.I).strip()
+                cand = re.sub(r"^(?:nimo|hey nimo|ok nimo|type|write)\s+", "", m_cs_eng.group(1).strip(" \"'.,"), flags=re.I).strip()
                 if cand:
                     sq = cand
         if not sq:
@@ -437,7 +437,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
                 raw_text.strip(), flags=re.I,
             )
             if m_cs2:
-                cand = re.sub(r"^(?:ultron|hey ultron|ok ultron)\s+", "", m_cs2.group(1).strip(" \"'.,"), flags=re.I).strip()
+                cand = re.sub(r"^(?:nimo|hey nimo|ok nimo)\s+", "", m_cs2.group(1).strip(" \"'.,"), flags=re.I).strip()
                 if cand:
                     sq = cand
         if not sq:
@@ -500,7 +500,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
                 raw=raw_text,
             )
 
-        # Play VIDEO / VIDEO SONG explicitly inside ULTRON's YouTube video player
+        # Play VIDEO / VIDEO SONG explicitly inside NIMO's YouTube video player
         # (MUST run BEFORE audio-only music matching so 'play thalapathy video song'
         # ALWAYS opens the video player on screen, never audio-only Mini Music Player!)
         m_play_vid = (
@@ -518,7 +518,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
             )
         )
         if m_play_vid:
-            qv = re.sub(r"^(?:ultron|jarvis|hey|ok|please)\s+", "", m_play_vid.group(1).strip(), flags=re.I).strip()
+            qv = re.sub(r"^(?:nimo|jarvis|hey|ok|please)\s+", "", m_play_vid.group(1).strip(), flags=re.I).strip()
             if qv:
                 q_final = f"{qv} video song" if ("song" in low or "பாடல்" in norm) else f"{qv} video"
                 # Detect explicit resolution request (e.g. 'play thalapathy kacheri video song at 4k')
@@ -601,7 +601,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
         )
 
     # ── 3. PHASE 9: Notepad Dictation, Continuous Typing & Correction ────────
-    _raw_clean = re.sub(r"^(?:ultron|hey\s+ultron|ok\s+ultron)[,\s]+", "", raw_text.strip(), flags=re.I).strip()
+    _raw_clean = re.sub(r"^(?:nimo|hey\s+nimo|ok\s+nimo)[,\s]+", "", raw_text.strip(), flags=re.I).strip()
 
     m_np_dict = re.search(
         r"^(?:(?:open\s+)?(?:notepad|நோட்பேட்)(?:\s+open|\s+ஓபன்)?\s*(?:and|panni|பண்ணி|la|-la)?\s*"
@@ -757,7 +757,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
         )
 
     # ── 6. Search / Open Folder or File (BEFORE app open so folder != app!) ─
-    # "Downloads-la irukkura ULTRON folder open pannu"
+    # "Downloads-la irukkura NIMO folder open pannu"
     m_ta_open_folder = re.search(
         r"\b(desktop|downloads|documents|pictures|videos|music)(?:[-\s]*la)?\s+(?:irukkura\s+)?([A-Za-z0-9_.\-\s]+?)\s+(folder|file)\s+(?:open|thira)",
         norm, flags=re.IGNORECASE,
@@ -772,7 +772,7 @@ def parse_windows_command(raw_text: str) -> Optional[ParsedWindowsCommand]:
             raw=raw_text,
         )
 
-    # "Open the ULTRON folder in File Explorer"
+    # "Open the NIMO folder in File Explorer"
     m_en_open_folder = re.search(
         r"\bopen\s+(?:the\s+)?folder\s+(?:named\s+)?([A-Za-z0-9_.\-\s]+?)(?:\s+in\s+(?:file\s*explorer|file\s*manager|desktop|downloads|documents|pictures))?$",
         norm, flags=re.IGNORECASE,

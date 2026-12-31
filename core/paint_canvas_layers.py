@@ -4,12 +4,12 @@ core/paint_canvas_layers.py — Multi-Object Paint Canvas Layer Registry, Open-S
 
 Capabilities:
   1. First-Class Canvas Object Layer Tracking:
-     Tracks every ULTRON-drawn object on the active Microsoft Paint canvas:
+     Tracks every NIMO-drawn object on the active Microsoft Paint canvas:
        - `object_id`, `subject`, `canonical_key`, `z_order`
        - `canvas_rect` (x, y, w, h in screen px)
        - `box_norm` (nx0, ny0, nx1, ny1 within canvas) & exact `screen_bbox` (x0, y0, x1, y1)
        - `stages` (complete vector drawing plan for automatic overlap re-stroke!)
-     Persisted to `Ultron/memory/paint_canvas_layers.json` so object tracking survives across
+     Persisted to `NIMO/memory/paint_canvas_layers.json` so object tracking survives across
      separate MCP tool calls (e.g. "Draw a rose" -> later turn "Erase the rose and draw a butterfly").
   2. Open-Space Multi-Object Placement (`allocate_region_for_new_object`):
      - Fresh/empty canvas -> centered generous canvas region (`ox, oy, side`).
@@ -44,8 +44,8 @@ import numpy as np
 
 from core.drawing_reference_engine import normalize_drawing_subject
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_LAYERS_PATH = _ULTRON_ROOT / "memory" / "paint_canvas_layers.json"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_LAYERS_PATH = _NIMO_ROOT / "memory" / "paint_canvas_layers.json"
 
 
 @dataclass
@@ -298,7 +298,7 @@ def detect_untracked_canvas_objects(
     canvas_bgr: np.ndarray,
     canvas_rect: tuple[int, int, int, int],
 ) -> list[tuple[int, int, int, int]]:
-    """Fallback OpenCV foreground object detector for drawings NOT created by ULTRON (e.g. hand-drawn).
+    """Fallback OpenCV foreground object detector for drawings NOT created by NIMO (e.g. hand-drawn).
     Returns sorted list of screen bounding boxes `(x0, y0, x1, y1)` of distinct non-white objects."""
     if canvas_bgr is None or canvas_bgr.size == 0:
         return []

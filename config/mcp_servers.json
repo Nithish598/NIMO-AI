@@ -2,24 +2,24 @@
   "version": 2,
   "servers": [
     {
-      "id": "ultron_workspace",
+      "id": "nimo_workspace",
       "name": "NIMO Workspace MCP (Filesystem, Git, SQLite, Shell, Web Research)",
       "transport": "stdio",
-      "command": ["${PYTHON}", "core/mcp_servers/ultron_workspace_mcp.py"],
-      "cwd": "${ULTRON_ROOT}",
+      "command": ["${PYTHON}", "core/mcp_servers/nimo_workspace_mcp.py"],
+      "cwd": "${NIMO_ROOT}",
       "enabled": true,
       "permission": "workspace_write",
       "tags": ["filesystem", "files", "git", "sqlite", "database", "terminal", "shell", "powershell", "coding", "tests", "research", "docs"],
       "verify_tool": "fs_list_dir",
-      "verify_args": {"path": "${ULTRON_ROOT}", "limit": 5},
-      "notes": "Verified built-in MCP server guarded by ULTRON SafetyGate."
+      "verify_args": {"path": "${NIMO_ROOT}", "limit": 5},
+      "notes": "Verified built-in MCP server guarded by NIMO SafetyGate."
     },
     {
-      "id": "ultron_desktop",
+      "id": "nimo_desktop",
       "name": "NIMO Desktop MCP (Windows 11 OpenSky UIA, ChangeGate, SendInput)",
       "transport": "stdio",
-      "command": ["${PYTHON}", "core/mcp_servers/ultron_desktop_mcp.py"],
-      "cwd": "${ULTRON_ROOT}",
+      "command": ["${PYTHON}", "core/mcp_servers/nimo_desktop_mcp.py"],
+      "cwd": "${NIMO_ROOT}",
       "enabled": true,
       "permission": "desktop_control",
       "tags": ["desktop", "windows", "uia", "controls", "mouse", "keyboard", "apps", "explorer", "drives", "settings", "automation"],
@@ -28,11 +28,11 @@
       "notes": "Verified built-in Windows 11 desktop MCP server backed by OpenSky UIA helper + Freefall ChangeGate + SafetyGate."
     },
     {
-      "id": "ultron_windows_system",
+      "id": "nimo_windows_system",
       "name": "NIMO Windows 11 System, Store, App Readiness & Local Media MCP",
       "transport": "stdio",
-      "command": ["${PYTHON}", "core/mcp_servers/ultron_windows_mcp.py"],
-      "cwd": "${ULTRON_ROOT}",
+      "command": ["${PYTHON}", "core/mcp_servers/nimo_windows_mcp.py"],
+      "cwd": "${NIMO_ROOT}",
       "enabled": true,
       "permission": "desktop_control",
       "tags": ["windows", "settings", "store", "winget", "install", "uninstall", "updates", "apps", "catalogue", "downloads", "media", "vlc", "explorer", "readiness"],
@@ -41,11 +41,11 @@
       "notes": "Verified Windows 11 OS, Settings URIs, winget/Microsoft Store, 12-category App Catalogue, Readiness Manager & Local Media MCP server."
     },
     {
-      "id": "ultron_dev_apps",
+      "id": "nimo_dev_apps",
       "name": "NIMO Apps & Dev MCP (VS Code, Antigravity, Chrome Profiles, YouTube, AI Apps, Adobe/Blender, Paint, WhatsApp, Chess)",
       "transport": "stdio",
-      "command": ["${PYTHON}", "core/mcp_servers/ultron_apps_mcp.py"],
-      "cwd": "${ULTRON_ROOT}",
+      "command": ["${PYTHON}", "core/mcp_servers/nimo_apps_mcp.py"],
+      "cwd": "${NIMO_ROOT}",
       "enabled": true,
       "permission": "desktop_control",
       "tags": ["vscode", "antigravity", "chrome", "profiles", "youtube", "chatgpt", "claude", "gemini", "copilot", "adobe", "photoshop", "premiere", "blender", "capcut", "whatsapp", "paint", "chess"],
@@ -54,11 +54,11 @@
       "notes": "Verified specialized application-control MCP server using official CLIs, Chrome Local State profiles, Photoshop COM / Blender scripting, Paint color/tool control, and WhatsApp dual-window OCR/UIA."
     },
     {
-      "id": "ultron_comms_research",
+      "id": "nimo_comms_research",
       "name": "NIMO Gmail, Outlook, Microsoft Office, SEO & Google Services MCP",
       "transport": "stdio",
-      "command": ["${PYTHON}", "core/mcp_servers/ultron_comms_mcp.py"],
-      "cwd": "${ULTRON_ROOT}",
+      "command": ["${PYTHON}", "core/mcp_servers/nimo_comms_mcp.py"],
+      "cwd": "${NIMO_ROOT}",
       "enabled": true,
       "permission": "desktop_control",
       "tags": ["gmail", "email", "spam", "trash", "subscriptions", "outlook", "office", "word", "excel", "seo", "google", "drive", "docs", "sheets", "calendar", "research"],

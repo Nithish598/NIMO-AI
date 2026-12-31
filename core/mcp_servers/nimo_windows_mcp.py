@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/mcp_servers/ultron_windows_mcp.py — Windows 11 System, Settings, Store (winget),
+core/mcp_servers/nimo_windows_mcp.py — Windows 11 System, Settings, Store (winget),
 Universal App Launcher (with Readiness), File Explorer & Local Media MCP Server.
 
 Genuine standalone MCP JSON-RPC 2.0 stdio server (protocol 2024-11-05).
@@ -24,9 +24,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(_ULTRON_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ULTRON_ROOT))
+_NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_NIMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_NIMO_ROOT))
 
 # Ensure Per-Monitor V2 DPI awareness so Win32 window rects, UIA bounds, and cursor coordinates align 1:1 on 150% displays!
 try:
@@ -42,7 +42,7 @@ from core.safety_gate import get_safety_gate
 from core.universal_app_catalogue import get_app_catalogue
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "ultron-windows-system-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "nimo-windows-system-mcp", "version": "1.0.0"}
 
 _MEDIA_EXTS = frozenset({".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".wmv", ".mp3", ".wav", ".flac", ".m4a"})
 
@@ -689,7 +689,7 @@ def tool_win_open_folder_and_list(args: dict[str, Any]) -> dict[str, Any]:
         path = _known_folder(low)
     else:
         from core.file_explorer_agent import get_file_explorer_agent, resolve_folder_target
-        # If File Explorer is already open & visibly shows this folder (e.g. Bandicam / Ultron), click it in ms!
+        # If File Explorer is already open & visibly shows this folder (e.g. Bandicam / NIMO), click it in ms!
         if open_ui and not re.match(r"^[a-zA-Z]:\\", target):
             try:
                 fe = get_file_explorer_agent()

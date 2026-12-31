@@ -50,7 +50,7 @@ _FAST_RULES: tuple[tuple[re.Pattern, str, dict[str, Any]], ...] = (
 
 def parse_fast_command(utterance: str) -> Optional[tuple[str, dict[str, Any]]]:
     """Sub-millisecond deterministic parser. Returns (kind, payload) or None."""
-    cleaned = re.sub(r"^(?:ultron[\s,:-]+|hey\s+ultron[\s,:-]+|please\s+)", "", (utterance or "").strip(), flags=re.I)
+    cleaned = re.sub(r"^(?:nimo[\s,:-]+|hey\s+nimo[\s,:-]+|please\s+)", "", (utterance or "").strip(), flags=re.I)
     cleaned = cleaned.rstrip(".!?").strip()
     if not cleaned or len(cleaned) > 64:
         return None
@@ -95,7 +95,7 @@ def execute_fast_command(utterance: str) -> Optional[dict[str, Any]]:
 
 
 def fast_action_optimized(parameters: dict, player=None, speak=None, response=None, session_memory=None) -> str:
-    """Auto-discovered ULTRON fast-action tool handler."""
+    """Auto-discovered NIMO fast-action tool handler."""
     cmd = str((parameters or {}).get("command") or "").strip()
     if not cmd:
         return "Provide a short deterministic 'command' (e.g. 'scroll down', 'next tab', 'open notepad')."

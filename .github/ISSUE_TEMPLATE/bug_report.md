@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a reproducible issue in ULTRON
+about: Report a reproducible issue in NIMO
 title: "[Bug] "
 labels: bug
 ---
@@ -15,7 +15,7 @@ A concise description of what happened vs. what you expected.
 - **Agent Browser Version:** (`agent-browser --version`)
 
 ## Steps to Reproduce
-1. Launch ULTRON (`python main.py`)
+1. Launch NIMO (`python main.py`)
 2. Speak / type command: `...`
 3. Observe behavior on screen / in Activity Log
 

@@ -1,5 +1,5 @@
 """
-actions/whatsapp_video_call.py — WhatsApp Video Call Action for Ultron AI.
+actions/whatsapp_video_call.py — WhatsApp Video Call Action for NIMO AI.
 
 Initiates a WhatsApp video call using Windows UI Automation + OCR + visual
 verification via actions/_whatsapp_driver.py.

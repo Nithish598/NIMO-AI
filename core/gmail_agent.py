@@ -1,10 +1,10 @@
 """
-core/gmail_agent.py — Official Google Gmail API v1 (Incremental OAuth 2.0) Agent for ULTRON.
+core/gmail_agent.py — Official Google Gmail API v1 (Incremental OAuth 2.0) Agent for NIMO.
 
 Security & Architecture:
   1. Official Google OAuth 2.0 Installed-Application Flow (`InstalledAppFlow.run_local_server`):
-     - Verified Desktop app client JSON at `Ultron/config/gmail_credentials.json` (outside frontend assets, gitignored).
-     - Secure token storage at `Ultron/config/gmail_token.json` (atomic writes, gitignored; NEVER logged!).
+     - Verified Desktop app client JSON at `NIMO/config/gmail_credentials.json` (outside frontend assets, gitignored).
+     - Secure token storage at `NIMO/config/gmail_token.json` (atomic writes, gitignored; NEVER logged!).
      - NEVER asks for or stores the user's Gmail password.
      - NEVER prints or logs credentials, client_secret, access tokens, refresh tokens, or email bodies.
   2. Least-Privilege Incremental Scopes (NEVER silently expands permissions):
@@ -37,16 +37,16 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Optional
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_CREDS_PATH = _ULTRON_ROOT / "config" / "gmail_credentials.json"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_CREDS_PATH = _NIMO_ROOT / "config" / "gmail_credentials.json"
 _LEGACY_CREDS_CANDIDATES = (
-    _ULTRON_ROOT / "config" / "gmail_credentials.json",
-    _ULTRON_ROOT / "config" / "credentials.json",
-    _ULTRON_ROOT / "credentials.json",
-    _ULTRON_ROOT / "credentials.json.json",
+    _NIMO_ROOT / "config" / "gmail_credentials.json",
+    _NIMO_ROOT / "config" / "credentials.json",
+    _NIMO_ROOT / "credentials.json",
+    _NIMO_ROOT / "credentials.json.json",
 )
-_TOKEN_PATH = _ULTRON_ROOT / "config" / "gmail_token.json"
-_ATTACHMENTS_DIR = _ULTRON_ROOT / "downloads" / "gmail_attachments"
+_TOKEN_PATH = _NIMO_ROOT / "config" / "gmail_token.json"
+_ATTACHMENTS_DIR = _NIMO_ROOT / "downloads" / "gmail_attachments"
 
 # Official Google Gmail API OAuth 2.0 Scopes (Least-Privilege Incremental Tiers)
 GMAIL_SCOPE_READONLY = "https://www.googleapis.com/auth/gmail.readonly"
@@ -474,7 +474,7 @@ def gmail_connect(*, scope_tier: str = "readonly", timeout_s: int = 180) -> dict
             open_browser=True,
             authorization_prompt_message="",
             success_message=(
-                "ULTRON Gmail authorization succeeded! You may close this browser tab and return to ULTRON."
+                "NIMO Gmail authorization succeeded! You may close this browser tab and return to NIMO."
             ),
             timeout_seconds=max(30, int(timeout_s)),
             access_type="offline",
@@ -1070,7 +1070,7 @@ def gmail_read(message_id: str = "latest") -> dict[str, Any]:
 
 
 def gmail_get_attachment(message_id: str, attachment_id: str, *, filename: str = "") -> dict[str, Any]:
-    """Safely download a single email attachment into Ultron/downloads/gmail_attachments/ (25 MB cap)."""
+    """Safely download a single email attachment into NIMO/downloads/gmail_attachments/ (25 MB cap)."""
     svc, meta = _get_gmail_service(required_capability="read", interactive_auth=False)
     if svc is None:
         return meta

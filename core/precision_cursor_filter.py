@@ -1,10 +1,10 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/precision_cursor_filter.py — Adaptive Precision Cursor Stabilization & Configurable Dwell Engine.
 
-Shared signal-processing foundation for ULTRON's three independent camera-tracking modes:
+Shared signal-processing foundation for NIMO's three independent camera-tracking modes:
   1. Hand Tracking Mode  (0.50s configurable dwell, palm-size-normalized index anchor)
   2. Face Tracking Mode  (0.60s configurable dwell + optional deliberate jawOpen click)
   3. Eye Tracking Mode   (0.75s configurable dwell, blink-gated iris gaze stabilization)

@@ -1,11 +1,11 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/display_calibration.py — Shared Adaptive Display & Calibration Framework.
 
 Provides a reusable, resolution- and DPI-independent calibration foundation designed
-for all three ULTRON camera-tracking systems:
+for all three NIMO camera-tracking systems:
   - PROFILE_EYE  ("eye")  -> config/eye_gaze_calibration.json     (active now)
   - PROFILE_HAND ("hand") -> config/hand_calibration_profile.json (future extension point)
   - PROFILE_FACE ("face") -> config/face_calibration_profile.json (future extension point)

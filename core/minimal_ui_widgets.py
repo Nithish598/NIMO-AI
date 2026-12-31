@@ -1,5 +1,5 @@
 # NIMO — Your Intelligent AI Companion
-# Author: Nithish (https://github.com/Nithish598/astra)
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
 # Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/minimal_ui_widgets.py — Minimalist Glassmorphism UI Components for NIMO.
@@ -393,7 +393,7 @@ class _GlassIconButton(QPushButton):
                 p.setPen(QPen(QColor(56, 189, 248, 210), 1.5))
                 p.drawEllipse(QPointF(cx, cy), min(w, h) * 0.45, min(w, h) * 0.45)
             elif self._active:
-                # Active subtle neon pulse ring while ULTRON is speaking (ready to interrupt!)
+                # Active subtle neon pulse ring while NIMO is speaking (ready to interrupt!)
                 pulse = 0.65 + 0.35 * math.sin(self._phase * 0.25)
                 p.setBrush(QBrush(QColor(236, 72, 153, int(36 + 26 * pulse))))
                 p.setPen(QPen(QColor(232, 121, 249, int(135 + 75 * pulse)), 1.35))
@@ -733,23 +733,23 @@ class _AccordionHeader(QPushButton):
         p.end()
 
 
-# ── Activity Log Profile Icon (Phase 1.1 STRICT: You = plain 'YOU' text ONLY; Ultron = exact original central Kawaii character!) ──
+# ── Activity Log Profile Icon (Phase 1.1 STRICT: You = plain 'YOU' text ONLY; NIMO = exact original central Kawaii character!) ──
 
-_ULTRON_ICON_PIXMAP_CACHE: Optional[QPixmap] = None
+_NIMO_ICON_PIXMAP_CACHE: Optional[QPixmap] = None
 
 
-def _get_ultron_character_pixmap() -> Optional[QPixmap]:
+def _get_nimo_character_pixmap() -> Optional[QPixmap]:
     """Load and cache the EXACT original central 3D Kawaii character asset PNG (zero redrawing)."""
-    global _ULTRON_ICON_PIXMAP_CACHE
-    if _ULTRON_ICON_PIXMAP_CACHE is not None and not _ULTRON_ICON_PIXMAP_CACHE.isNull():
-        return _ULTRON_ICON_PIXMAP_CACHE
+    global _NIMO_ICON_PIXMAP_CACHE
+    if _NIMO_ICON_PIXMAP_CACHE is not None and not _NIMO_ICON_PIXMAP_CACHE.isNull():
+        return _NIMO_ICON_PIXMAP_CACHE
     try:
-        from core.kawaii_gl_renderer import ensure_ultron_profile_icon
-        icon_path = ensure_ultron_profile_icon(size=160)
+        from core.kawaii_gl_renderer import ensure_nimo_profile_icon
+        icon_path = ensure_nimo_profile_icon(size=160)
         if icon_path is not None and icon_path.exists():
             pm = QPixmap(str(icon_path))
             if not pm.isNull():
-                _ULTRON_ICON_PIXMAP_CACHE = pm
+                _NIMO_ICON_PIXMAP_CACHE = pm
                 return pm
     except Exception as e:
         print(f"[ActivityLog] Character icon load warning: {e}")
@@ -757,7 +757,7 @@ def _get_ultron_character_pixmap() -> Optional[QPixmap]:
 
 
 class _MsgAvatarBadge(QWidget):
-    """Activity Log profile icon for Ultron & attachments ONLY (You rows display plain text 'YOU' with NO icon!)."""
+    """Activity Log profile icon for NIMO & attachments ONLY (You rows display plain text 'YOU' with NO icon!)."""
 
     def __init__(self, role: str, theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -795,7 +795,7 @@ class _MsgAvatarBadge(QWidget):
             p.drawRoundedRect(QRectF(9.0, 7.5, 10.0, 13.0), 2.0, 2.0)
         else:
             # STRICT PHASE 1.1: Exact original central pink Kawaii character image (NO Star icon!)
-            pm = _get_ultron_character_pixmap()
+            pm = _get_nimo_character_pixmap()
             if pm is not None and not pm.isNull():
                 scaled = pm.scaled(
                     26, 26,
@@ -896,7 +896,7 @@ class GlassChatInputBar(QWidget):
         self._sep3 = self._make_vsep()
         bar.addWidget(self._sep3)
 
-        # 4. Interrupt ULTRON & Continue Talking Button (IMAGE 2 5-bar waveform right of mic!)
+        # 4. Interrupt NIMO & Continue Talking Button (IMAGE 2 5-bar waveform right of mic!)
         self.wave_btn = _GlassIconButton("wave", size=38, theme=theme, parent=self._pill)
         self.wave_btn.setToolTip("Interrupt NIMO & continue talking [Esc]")
         self.wave_btn.clicked.connect(self.interrupt_requested.emit)
@@ -1176,7 +1176,7 @@ class ActivityLogCollapsedTab(QPushButton):
 class _MessageRowWidget(QWidget):
     """Single real conversation turn inside Activity Log.
     - User ('user')       : ONLY plain text 'YOU' (NO icon, NO image, NO avatar, NO logo) + message beside it.
-    - Ultron ('assistant'): Original central pink Kawaii character image + 'Ultron' + message.
+    - NIMO ('assistant'): Original central pink Kawaii character image + 'NIMO' + message.
     """
 
     def __init__(self, role: str, sender: str, text: str, timestamp: str, theme: str = "dark", parent=None):
@@ -1224,7 +1224,7 @@ class _MessageRowWidget(QWidget):
             content.addLayout(top_row)
             lay.addLayout(content, stretch=1)
         else:
-            # Ultron = exact original pink Kawaii character image (no Star icon!)
+            # NIMO = exact original pink Kawaii character image (no Star icon!)
             self._badge = _MsgAvatarBadge(role, theme=theme, parent=self)
             lay.addWidget(self._badge, 0, Qt.AlignmentFlag.AlignTop)
 
@@ -1631,7 +1631,7 @@ class GlassActivityLogPanel(QWidget):
             role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith(ai_pfx):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
-        elif sl.startswith("nimo:") or sl.startswith("ultron:") or sl.startswith("jarvis:"):
+        elif sl.startswith("nimo:") or sl.startswith("nimo:") or sl.startswith("jarvis:"):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
         elif sl.startswith("file:"):
             role, sender, body = "file", "Attachment", s.split(":", 1)[1].strip()
@@ -2683,7 +2683,7 @@ class GlassSettingsDrawer(QWidget):
             "Version: 2.0.0\n"
             "Developer: Nithish\n"
             "Education: Third-Year B.Sc. Computer Science Student\n"
-            "GitHub: github.com/Nithish598/astra"
+            "GitHub: github.com/Nithish598/NIMO-AI"
         )
         self._about_details_lbl.setFont(_ui_font(8))
         self._about_details_lbl.setWordWrap(True)

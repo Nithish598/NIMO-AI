@@ -1,6 +1,6 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
 core/kawaii_gl_renderer.py — Real-Time GPU OpenGL 3.3 Core Renderer for the
 User's Blender Kawaii 3D Companion (`White_Emoji_Expressive_Character_Colored.blend`).
@@ -3056,10 +3056,10 @@ class KawaiiGLRenderer:
         self._external_ctx = False
 
 
-def ensure_ultron_profile_icon(size: int = 160, force: bool = False) -> Optional[Path]:
+def ensure_nimo_profile_icon(size: int = 160, force: bool = False) -> Optional[Path]:
     """Return cached PNG path of the EXACT original central 3D Kawaii character (transparent bg)."""
     cache_dir = Path(__file__).resolve().parent.parent / "assets" / "kawaii" / "cache"
-    out_path = cache_dir / "ultron_profile_icon.png"
+    out_path = cache_dir / "nimo_profile_icon.png"
     if out_path.exists() and not force and out_path.stat().st_size > 1024:
         return out_path
     try:

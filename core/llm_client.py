@@ -1,6 +1,6 @@
 """
-Local LLM client for ULTRON.
-Maintained by Nithish (https://github.com/Nithish598/astra).
+Local LLM client for NIMO.
+Maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Supports two backends — selected via  "llm_provider"  in config/api_keys.json:
 
@@ -135,7 +135,7 @@ def warmup_model(system_prompt: str | None = None) -> bool:
     to evaluate the small delta (user message ± time context) instead of the full
     300-500 token system prompt → drops first-token latency from ~17 s to <1 s.
 
-    Pass the *static* part of the system prompt (the ULTRON protocol text, without
+    Pass the *static* part of the system prompt (the NIMO protocol text, without
     timestamps or per-minute context) so the prefix stays valid across calls.
     """
     url, model = get_llm_settings()
@@ -633,7 +633,7 @@ def call_unified(
     timeout: int = 60,
 ) -> dict:
     """
-    Unified multi-provider client for Ultron.
+    Unified multi-provider client for NIMO.
     Supports:
       - 'gemini': Google GenAI API
       - 'ollama': Local or remote Ollama server
@@ -798,8 +798,8 @@ def call_unified(
     if key:
         headers["Authorization"] = f"Bearer {key}"
     if p == "openrouter":
-        headers["HTTP-Referer"] = "https://ultron.ai"
-        headers["X-Title"] = "Ultron AI"
+        headers["HTTP-Referer"] = "https://github.com/Nithish598/NIMO-AI"
+        headers["X-Title"] = "NIMO AI"
 
     payload = {
         "model": m,

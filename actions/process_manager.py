@@ -1,5 +1,5 @@
 """
-process_manager.py — Process and task manager action for Ultron AI.
+process_manager.py — Process and task manager action for NIMO AI.
 Inspect, list, search, and terminate processes on the PC.
 Auto-discovered by core/action_loader.py.
 """

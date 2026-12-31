@@ -1,5 +1,5 @@
 """
-memory/cerebro_graph.py — Project Cerebro: Infinite Neural Memory Vector Graph Engine for Ultron AI.
+memory/cerebro_graph.py — Project Cerebro: Infinite Neural Memory Vector Graph Engine for NIMO AI.
 
 Implements a local, high-performance SQLite Knowledge Graph with:
 1. Entity-Relationship nodes and weighted directed edges.

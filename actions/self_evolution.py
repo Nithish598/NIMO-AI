@@ -1,7 +1,7 @@
 """
-actions/self_evolution.py — Project Prometheus: Autonomous Self-Evolution & Tool Creation for Ultron AI.
+actions/self_evolution.py — Project Prometheus: Autonomous Self-Evolution & Tool Creation for NIMO AI.
 
-Enables Ultron to dynamically design, synthesize, compile, test, and hot-load new Python actions
+Enables NIMO to dynamically design, synthesize, compile, test, and hot-load new Python actions
 and plugins into memory without restarting the process when encountering new requirements or user directives.
 Auto-discovered by core/action_loader.py.
 """
@@ -59,7 +59,7 @@ def _validate_safety(code: str) -> tuple[bool, str]:
 
 
 def _generate_action_template(tool_name: str, description: str, parameters: dict | None = None) -> str:
-    """Generate a clean, idiomatic Ultron action Python module."""
+    """Generate a clean, idiomatic NIMO action Python module."""
     fn_name = tool_name
     params_schema = parameters or {
         "type": "OBJECT",
@@ -71,7 +71,7 @@ def _generate_action_template(tool_name: str, description: str, parameters: dict
     params_json = json.dumps(params_schema, indent=8)
 
     return f'''"""
-actions/{tool_name}.py — Dynamically Synthesized Autonomous Tool for Ultron AI.
+actions/{tool_name}.py — Dynamically Synthesized Autonomous Tool for NIMO AI.
 Synthesized via Project Prometheus on {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}.
 """
 from __future__ import annotations
@@ -93,11 +93,11 @@ def {fn_name}(parameters: dict, player=None, **kwargs) -> str:
         except Exception:
             pass
 
-    # Execution logic synthesized by Ultron
+    # Execution logic synthesized by NIMO
     result_lines = [
         f"[{tool_name.upper()}] Directive successfully processed.",
         f"Parameter input: '{{query}}'",
-        "Status: Execution verified inside Ultron neural runtime."
+        "Status: Execution verified inside NIMO neural runtime."
     ]
     return "\\n".join(result_lines)
 
@@ -120,7 +120,7 @@ def synthesize_action(
     player: Any = None
 ) -> str:
     """
-    Synthesizes, compiles, and hot-loads a new tool into Ultron's active neural registry.
+    Synthesizes, compiles, and hot-loads a new tool into NIMO's active neural registry.
     """
     safe_name = _clean_identifier(tool_name)
     if not description:
@@ -211,7 +211,7 @@ def synthesize_action(
         f"* Bytecode Status:  Compiled & Verified (.pyc ready)",
         f"* Memory State:     {load_status}",
         "=" * 55,
-        f"Ultron has evolved capability '{safe_name}'. The new tool is active in your neural matrix."
+        f"NIMO has evolved capability '{safe_name}'. The new tool is active in your neural matrix."
     ]
     return "\n".join(lines)
 
@@ -233,7 +233,7 @@ def list_evolved_tools() -> str:
                 continue
 
     if not evolved:
-        return "No synthesized tools recorded yet. Ultron is running standard base protocols."
+        return "No synthesized tools recorded yet. NIMO is running standard base protocols."
 
     lines = [
         "[PROMETHEUS] EVOLVED TOOLS & PROTOCOLS",
@@ -337,8 +337,8 @@ def self_evolution(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "self_evolution",
     "description": (
-        "Project Prometheus: Autonomous Self-Evolution & Tool Creation for Ultron. "
-        "Allows Ultron to dynamically synthesize, write, compile, verify, and hot-load new Python actions "
+        "Project Prometheus: Autonomous Self-Evolution & Tool Creation for NIMO. "
+        "Allows NIMO to dynamically synthesize, write, compile, verify, and hot-load new Python actions "
         "or plugins directly into active memory without restarting (synthesize), "
         "inspect custom synthesized code (inspect), test newly minted tools (test), "
         "and review the catalog of dynamically evolved tools (list). "
@@ -361,7 +361,7 @@ TOOL = {
             },
             "code": {
                 "type": "STRING",
-                "description": "Optional Python code for the action/plugin. If omitted, Ultron synthesizes a valid compliant template"
+                "description": "Optional Python code for the action/plugin. If omitted, NIMO synthesizes a valid compliant template"
             },
             "category": {
                 "type": "STRING",

@@ -1,5 +1,5 @@
 """
-system_utility.py — Essential OS utilities for Ultron AI.
+system_utility.py — Essential OS utilities for NIMO AI.
 Empty Recycle Bin, lock workstation, sleep, network/IP info, battery check, and quick folder opening.
 Auto-discovered by core/action_loader.py.
 """

@@ -40,10 +40,10 @@
       </span>
     </div>
 
-    <button class="hud-toggle-btn" id="hud-btn" onclick="toggleAvatarDeck()" title="Toggle Ultron Face HUD">HUD</button>
+    <button class="hud-toggle-btn" id="hud-btn" onclick="toggleAvatarDeck()" title="Toggle NIMO Face HUD">HUD</button>
   </header>
 
-  <!-- Ultron Cybernetic Avatar Deck -->
+  <!-- NIMO Cybernetic Avatar Deck -->
   <section id="avatar-deck">
     <div class="avatar-viewport" id="avatar-view" onclick="onAvatarTap()">
       <canvas id="avatar-canvas"></canvas>
@@ -62,12 +62,12 @@
     <button class="action-chip priority" onclick="remotePC('lock')">🔒 Lock PC</button>
     <button class="action-chip" onclick="remotePC('play_pause')">⏯️ Play/Pause</button>
     <button class="action-chip" onclick="remotePC('mute')">🔇 Mute PC</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, aaj mere coding ka man hai')">💻 Coding Matrix</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, gaming mode on karo')">🎮 Gaming Overclock</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, cyber security audit mode')">🛡️ Cyber Audit</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, aaj padhai karni hai')">📚 Research Matrix</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, chill mode / movie dekhni hai')">🎬 Chill Mode</button>
-    <button class="action-chip" onclick="sendQuick('Ultron, system status')">⚡ Status Audit</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, aaj mere coding ka man hai')">💻 Coding Matrix</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, gaming mode on karo')">🎮 Gaming Overclock</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, cyber security audit mode')">🛡️ Cyber Audit</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, aaj padhai karni hai')">📚 Research Matrix</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, chill mode / movie dekhni hai')">🎬 Chill Mode</button>
+    <button class="action-chip" onclick="sendQuick('NIMO, system status')">⚡ Status Audit</button>
   </nav>
 
   <!-- Directives Chat Stream -->
@@ -80,7 +80,7 @@
     <button class="btn-attach" type="button" onclick="toggleClipboardModal(true)" title="Sync PC Clipboard">📋</button>
     <label class="btn-attach" for="file-inp" title="Send file to PC">📎</label>
     <input type="file" id="file-inp" multiple accept="*/*" style="display:none">
-    <input id="inp" placeholder="Command Ultron workstation…" autocomplete="off">
+    <input id="inp" placeholder="Command NIMO workstation…" autocomplete="off">
     <button id="mic-btn" onclick="doMic()" title="Voice command">🎤</button>
     <button class="btn btn-wake" id="wake" onclick="doWake()">WAKE</button>
     <button class="btn btn-send" onclick="doSend()">SEND</button>
@@ -94,7 +94,7 @@
         <button class="t-modal-close" onclick="toggleClipboardModal(false)">✕</button>
       </div>
       <div class="t-modal-body">
-        <div style="font-size:11px; color:var(--text-dim)">Shared buffer between this phone and Ultron PC:</div>
+        <div style="font-size:11px; color:var(--text-dim)">Shared buffer between this phone and NIMO PC:</div>
         <textarea id="clip-text" class="t-input-area" placeholder="Loading PC clipboard…"></textarea>
         <div class="t-btn-row">
           <button class="t-btn cyan" onclick="fetchPCClipboard()">🔄 Read PC</button>

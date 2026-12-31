@@ -1,9 +1,9 @@
 """
-ULTRON Holographic 2D/3D Fallback Avatar for the HUD.
-Maintained by Nithish (https://github.com/Nithish598/astra).
+NIMO Holographic 2D/3D Fallback Avatar for the HUD.
+Maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Legacy fallback renderer when OpenGL Kawaii 3D avatar is unavailable:
-  * High-fidelity multi-layer compositor using authentic Ultron Prime chassis
+  * High-fidelity multi-layer compositor using authentic NIMO Prime chassis
   * Precision-masked articulated titanium mandible plate with real-time lip-sync
   * Deep internal 3D throat cavity with glowing crimson vocal furnace & titanium grill slats
   * Additive neural energy pulse in forehead fissures and cheek cooling vents (zero chrome tinting)
@@ -32,8 +32,8 @@ def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
-class UltronAvatar:
-    """ULTRON Holographic Fallback Avatar with real-time vocal articulation."""
+class NimoAvatar:
+    """NIMO Holographic Fallback Avatar with real-time vocal articulation."""
 
     SPAN: float = 1.35  # Normalized vertical span for HUD layout calculation
 
@@ -86,16 +86,16 @@ class UltronAvatar:
         self._load_and_decompose_layers(image_path)
 
     def _load_and_decompose_layers(self, image_path: str | Path | None) -> None:
-        """Load the authentic Ultron asset and separate into Skull, Mandible, and Glow layers."""
+        """Load the authentic NIMO asset and separate into Skull, Mandible, and Glow layers."""
         resolved_path = None
         candidates = []
         if image_path:
             candidates.append(Path(image_path))
         candidates.extend([
-            Path("ultron_avatar.png"),
-            Path(__file__).resolve().parent.parent / "ultron_avatar.png",
-            Path(__file__).resolve().parent.parent / "docs" / "assets" / "ultron_kawaii_character.png",
-            Path(__file__).resolve().parent.parent / "assets" / "kawaii" / "cache" / "ultron_profile_icon.png",
+            Path("nimo_avatar.png"),
+            Path(__file__).resolve().parent.parent / "nimo_avatar.png",
+            Path(__file__).resolve().parent.parent / "docs" / "assets" / "nimo_kawaii_character.png",
+            Path(__file__).resolve().parent.parent / "assets" / "kawaii" / "cache" / "nimo_profile_icon.png",
         ])
 
         for c in candidates:
@@ -115,7 +115,7 @@ class UltronAvatar:
         self._base_h = h
 
         # ── 1. Precision Chin / Mandible Contour ──────────────────────────────
-        # Traced exactly along Ultron Prime's anatomical grooves
+        # Traced exactly along NIMO Prime's anatomical grooves
         path_chin = QPainterPath()
         path_chin.moveTo(236.0 / 474.0 * w, 273.0 / 530.0 * h)
         path_chin.cubicTo(
@@ -230,7 +230,7 @@ class UltronAvatar:
             self._cursor_active = False
 
     def glance(self, dx: float, dy: float, duration: float = 0.8, hold: float | None = None) -> None:
-        """Deliberately orient Ultron's ocular sensors towards coordinate offsets."""
+        """Deliberately orient NIMO's ocular sensors towards coordinate offsets."""
         self._tgt_gaze_x = _clamp(dx, -0.35, 0.35)
         self._tgt_gaze_y = _clamp(dy, -0.30, 0.30)
         self._gaze_timer = max(0.4, float(hold if hold is not None else duration))
@@ -385,7 +385,7 @@ class UltronAvatar:
 
     def paint(self, p: QPainter, cx: float, cy: float, r: float,
               primary: QColor, accent: QColor, bg: QColor | None = None) -> None:
-        """Render the complete authentic Ultron Prime avatar at (cx, cy) with radius r."""
+        """Render the complete authentic NIMO Prime avatar at (cx, cy) with radius r."""
         if r <= 10:
             return
 
@@ -393,8 +393,8 @@ class UltronAvatar:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Ultron Crimson & Tactical Palette
-        red_core = QColor(255, 31, 67)       # Vibrant Ultron crimson
+        # NIMO Crimson & Tactical Palette
+        red_core = QColor(255, 31, 67)       # Vibrant NIMO crimson
         red_bright = QColor(255, 80, 100)    # Hot neon scarlet
         red_dim = QColor(140, 16, 36)        # Deep shadow red
         gold_proc = QColor(255, 170, 34)     # Processing amber
@@ -549,7 +549,7 @@ class UltronAvatar:
         p.restore()
 
     def _paint_eyes(self, p: QPainter, head_rect: QRectF, red: QColor, amp: float) -> None:
-        """Render high-intensity concentric ocular glints aligned with authentic Ultron eyes."""
+        """Render high-intensity concentric ocular glints aligned with authentic NIMO eyes."""
         shutter = self._shutter
         if self._state in ("THINKING", "PROCESSING"):
             base_int = 1.15 + 0.35 * math.sin(self._energy_phase * 4.0)

@@ -1,6 +1,6 @@
 """
 NIMO (நிமோ) — Your Intelligent AI Companion | One-Time Setup.
-Developed and maintained by Nithish (https://github.com/Nithish598/astra).
+Developed and maintained by Nithish (https://github.com/Nithish598/NIMO-AI).
 
 Installs the Python dependencies for THIS operating system only: the OS-specific
 packages in requirements.txt carry `sys_platform` markers, so a macOS or Linux

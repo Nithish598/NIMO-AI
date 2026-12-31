@@ -1,5 +1,5 @@
 """
-core/voice_manager.py — Centralized Single Voice Identity & Speech Queue for ULTRON.
+core/voice_manager.py — Centralized Single Voice Identity & Speech Queue for NIMO.
 
 Architecture:
     User Voice Selection (config/api_keys.json + ELEVENLABS_API_KEY env var)
@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 @dataclass(frozen=True)
 class VoiceProfile:
-    voice_name: str          # Configured profile key (e.g. "Leda (Kawaii)", "Ultron")
+    voice_name: str          # Configured profile key (e.g. "Leda (Kawaii)", "NIMO")
     label: str               # Human label from VOICE_OPTIONS
     gender: str              # "male" | "female"
     live_voice: str          # Gemini Live prebuilt voice name (unused when ElevenLabs is primary)
@@ -105,7 +105,7 @@ def get_active_voice_profile(
         get_live_voice,
         get_voice_rate,
         get_voice_pitch,
-        get_ultron_voice_warp,
+        get_nimo_voice_warp,
         get_voice_warp_intensity,
         get_response_language,
         normalize_response_language,
@@ -131,8 +131,8 @@ def get_active_voice_profile(
     female = is_female_voice(vname) or is_female_voice(entry.get("edge_voice", ""))
     gender = "female" if female else "male"
 
-    # Never apply Ultron's legacy metallic male warp to Gemini Voice Design, ElevenLabs, or Female/Kawaii voices!
-    warp_on = (backend not in ("gemini_tts", "elevenlabs")) and bool(get_ultron_voice_warp()) and (not female)
+    # Never apply NIMO's legacy metallic male warp to Gemini Voice Design, ElevenLabs, or Female/Kawaii voices!
+    warp_on = (backend not in ("gemini_tts", "elevenlabs")) and bool(get_nimo_voice_warp()) and (not female)
     warp_int = float(get_voice_warp_intensity()) if warp_on else 0.0
 
     base_pitch = get_voice_pitch(vname) if not voice_override else entry.get("pitch", "+0Hz")
@@ -166,7 +166,7 @@ def get_active_voice_profile(
 
 
 class UnifiedVoiceManager:
-    """Singleton centralized TTS & speech queue manager for ALL Ultron audio output."""
+    """Singleton centralized TTS & speech queue manager for ALL NIMO audio output."""
 
     def __init__(self) -> None:
         self._queue: queue.Queue[_SpeechJob] = queue.Queue()
@@ -213,7 +213,7 @@ class UnifiedVoiceManager:
             if not self._worker_started:
                 t = threading.Thread(
                     target=self._worker_loop,
-                    name="UltronVoiceManager",
+                    name="NimoVoiceManager",
                     daemon=True,
                 )
                 t.start()

@@ -1,5 +1,5 @@
 """
-actions/bounty_hunter.py — Autonomous Web Bounty Hunter ("Phantom Scraping Drone") for Ultron AI.
+actions/bounty_hunter.py — Autonomous Web Bounty Hunter ("Phantom Scraping Drone") for NIMO AI.
 
 Deploys autonomous background web drones to hunt for price drops, product discounts,
 and compile multi-source web intelligence dossiers on any given topic.
@@ -15,7 +15,7 @@ import re
 import time
 from typing import Any, Optional
 
-# Lazy-loaded when scraping runs (saves ~300 ms at ULTRON startup)
+# Lazy-loaded when scraping runs (saves ~300 ms at NIMO startup)
 _REQUESTS = True
 _BS4 = True
 
@@ -92,7 +92,7 @@ def hunt_price(product: str, target_price: float = 0.0, url: str = "") -> str:
     _save_bounties(bounties)
 
     lines.append("─" * 55)
-    lines.append(f"Drone deployed. Ultron is actively monitoring '{clean_prod}' for price drops.")
+    lines.append(f"Drone deployed. NIMO is actively monitoring '{clean_prod}' for price drops.")
     return "\n".join(lines)
 
 
@@ -115,7 +115,7 @@ def intel_sweep(topic: str = "AI Agents", max_sources: int = 4) -> str:
         lines.append(f"Intel sweep error: {e}")
 
     lines.append("─" * 60)
-    lines.append("Dossier compiled and integrated into Ultron Knowledge Base.")
+    lines.append("Dossier compiled and integrated into NIMO Knowledge Base.")
     return "\n".join(lines)
 
 
@@ -169,7 +169,7 @@ def bounty_hunter(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "bounty_hunter",
     "description": (
-        "Autonomous Web Bounty Hunter ('Phantom Scraping Drone') for Ultron. "
+        "Autonomous Web Bounty Hunter ('Phantom Scraping Drone') for NIMO. "
         "Tracks product prices across web stores and detects discount thresholds (price_track), "
         "conducts multi-source web intelligence sweeps on any topic (intel_sweep), "
         "and lists active background tracking bounties (list). "

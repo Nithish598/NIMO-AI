@@ -1,7 +1,7 @@
-# ULTRON — Feature Catalogue (F-001 to F-150)
+# NIMO — Feature Catalogue (F-001 to F-150)
 
-> **Project:** ULTRON — Intelligent AI Desktop Assistant  
-> **Developer:** Nithish ([github.com/Nithish598/astra](https://github.com/Nithish598/astra))  
+> **Project:** NIMO — Intelligent AI Desktop Assistant  
+> **Developer:** Nithish ([github.com/Nithish598/NIMO-AI](https://github.com/Nithish598/NIMO-AI))  
 > **Catalogue Structure:** 150 source-verified entries organized across 15 engineering categories (10 entries per category).
 
 ---
@@ -94,7 +94,7 @@
 
 | ID | Feature Name | Description | Source Module(s) | Status |
 | :---: | :--- | :--- | :--- | :---: |
-| **F-031** | Original 3D Kawaii Character | Loads ULTRON's original 3D Kawaii character mesh and textures directly from the repository `.blend` asset. | `assets/kawaii/White_Emoji_Expressive_Character_Colored.blend`, `core/blend_loader.py` | `Live Verified` |
+| **F-031** | Original 3D Kawaii Character | Loads NIMO's original 3D Kawaii character mesh and textures directly from the repository `.blend` asset. | `assets/kawaii/White_Emoji_Expressive_Character_Colored.blend`, `core/blend_loader.py` | `Live Verified` |
 | **F-032** | OpenGL Character Rendering | Renders the 3D character in real time inside a hardware-accelerated PyQt6 `QOpenGLWidget`. | `core/kawaii_gl_renderer.py`, `core/kawaii_avatar.py` | `Live Verified` |
 | **F-033** | Animated Character Expressions | Blends 3D shape-key facial expressions (happy, curious, surprised, sleepy, sad, singing) dynamically. | `core/kawaii_expressions.py`, `actions/kawaii_expression.py` | `Live Verified` |
 | **F-034** | Eye Blinking Animation | Performs natural randomized blinking transitions with smooth eyelid closure curves. | `core/kawaii_expressions.py`, `core/kawaii_gl_renderer.py` | `Live Verified` |
@@ -213,7 +213,7 @@
 
 | ID | Feature Name | Description | Source Module(s) | Status |
 | :---: | :--- | :--- | :--- | :---: |
-| **F-101** | Windows Application Control | Operates native Windows 11 desktop software and system utilities through structured automation bridges. | `core/windows_system_control.py`, `core/mcp_servers/ultron_windows_mcp.py` | `Live Verified` |
+| **F-101** | Windows Application Control | Operates native Windows 11 desktop software and system utilities through structured automation bridges. | `core/windows_system_control.py`, `core/mcp_servers/nimo_windows_mcp.py` | `Live Verified` |
 | **F-102** | Application Launching | Launches desktop and UWP apps via alias mapping, installed registry lookup, and Start Menu discovery. | `actions/open_app.py`, `core/app_registry.py`, `core/universal_app_catalogue.py` | `Live Verified` |
 | **F-103** | Window Management | Lists, focuses, maximizes, minimizes, snaps, and safely closes active desktop windows. | `core/window_manager_agent.py`, `actions/process_manager.py` | `Live Verified` |
 | **F-104** | File Explorer Automation | Opens directories, searches files, performs file operations, and uses recoverable recycle-bin deletion. | `core/file_explorer_agent.py`, `actions/file_controller.py` | `Live Verified` |
@@ -265,9 +265,9 @@
 | ID | Feature Name | Description | Source Module(s) | Status |
 | :---: | :--- | :--- | :--- | :---: |
 | **F-131** | Model Context Protocol Integration | Manages stdio MCP server lifecycles, startup health probes, and standardized tool invocation. | `core/mcp_manager.py`, `core/mcp_client.py` | `Live Verified` |
-| **F-132** | Built-In MCP Servers | Runs 5 built-in MCP servers (`ultron_workspace`, `ultron_desktop`, `ultron_windows_system`, `ultron_dev_apps`, `ultron_comms_research`) exposing 64 tools. | `config/mcp_servers.json`, `core/mcp_servers/ultron_workspace_mcp.py`, `core/mcp_servers/ultron_desktop_mcp.py` | `Live Verified` |
+| **F-132** | Built-In MCP Servers | Runs 5 built-in MCP servers (`nimo_workspace`, `nimo_desktop`, `nimo_windows_system`, `nimo_dev_apps`, `nimo_comms_research`) exposing 64 tools. | `config/mcp_servers.json`, `core/mcp_servers/nimo_workspace_mcp.py`, `core/mcp_servers/nimo_desktop_mcp.py` | `Live Verified` |
 | **F-133** | MCP Tool Discovery | Auto-discovers 73 active action modules and 64 MCP server tools into one unified tool registry. | `core/mcp_manager.py`, `core/action_loader.py` | `Live Verified` |
-| **F-134** | Workspace Automation | Filesystem operations, Git inspection, shell utilities, and multi-app workspace presets. | `core/mcp_servers/ultron_workspace_mcp.py`, `actions/workspace_matrix.py`, `actions/git_sentinel.py` | `Live Verified` |
+| **F-134** | Workspace Automation | Filesystem operations, Git inspection, shell utilities, and multi-app workspace presets. | `core/mcp_servers/nimo_workspace_mcp.py`, `actions/workspace_matrix.py`, `actions/git_sentinel.py` | `Live Verified` |
 | **F-135** | Gmail Automation | Composes, edits recipients/subjects/bodies, drafts, searches, and manages Gmail via browser or optional OAuth API. | `core/gmail_browser_agent.py`, `core/gmail_compose_editor.py`, `core/gmail_agent.py` | `Live Verified` |
 | **F-136** | YouTube Automation | Searches/plays videos, adjusts playback speed/resolution, and skips ads using UIA bounds and WinRT OCR. | `core/youtube_agent.py`, `core/youtube_video_clicker.py`, `actions/youtube_video.py` | `Live Verified` |
 | **F-137** | WhatsApp Desktop Integration | Reads unread messages via UIA + OpenCV + OCR, guards ambiguous send intents, and navigates chats/calls. | `core/whatsapp_inspector.py`, `core/whatsapp_intent_guard.py`, `actions/_whatsapp_driver.py` | `Live Verified` |
@@ -287,7 +287,7 @@
 | **F-144** | Single-Owner Browser Control | Enforces one active workflow owner over the browser at a time so concurrent model calls never collide mid-task. | `core/autonomous_browser_engine.py`, `actions/autonomous_browser.py` | `Live Verified` |
 | **F-145** | Login Checkpoint Management | Pauses automation for login, OTP, or CAPTCHA directly in the visible browser without reading credentials, then resumes from checkpoint. | `core/autonomous_browser_engine.py`, `core/browser_workflows.py` | `Live Verified` |
 | **F-146** | User Authorization Gates | Requires explicit user confirmation before sensitive actions and halts strictly before payments, final orders, or real bookings. | `core/safety_gate.py`, `core/confirm.py`, `core/browser_workflows.py` | `Live Verified` |
-| **F-147** | Emergency Stop | Supports hardware-level double-tap `Esc×2` keyboard hook and spoken `"ULTRON STOP"` to cancel automation immediately. | `core/safety_gate.py`, `main.py`, `core/autonomous_computer_use.py` | `Live Verified` |
+| **F-147** | Emergency Stop | Supports hardware-level double-tap `Esc×2` keyboard hook and spoken `"NIMO STOP"` to cancel automation immediately. | `core/safety_gate.py`, `main.py`, `core/autonomous_computer_use.py` | `Live Verified` |
 | **F-148** | Resource and Memory Monitoring | Tracks live RAM, CPU, Chrome process counts, and token vs. deterministic CLI usage for low-memory laptops. | `core/perf_monitor.py`, `core/agent_browser_client.py`, `actions/system_monitor.py` | `Live Verified` |
 | **F-149** | Browser Session Cleanup | Closes idle research sessions, prunes temporary screenshots, and terminates orphaned CLI subprocesses cleanly. | `core/agent_browser_client.py`, `actions/autonomous_browser.py` | `Live Verified` |
 | **F-150** | Error Recovery and Safe Execution | Recovers from stale DOM refs, promo modals, timeouts, and shell obfuscation risks without silently faking completion. | `core/autonomous_browser_engine.py`, `core/browser_interaction_engine.py`, `core/safety_gate.py` | `Live Verified` |

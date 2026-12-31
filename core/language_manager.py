@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-Centralized Multilingual & Tamil-First Language Controller for ULTRON.
+Centralized Multilingual & Tamil-First Language Controller for NIMO.
 
 Guarantees:
 1. Tamil ('ta' / 'ta-IN') is the permanent default response language.
@@ -444,7 +444,7 @@ def get_system_msg(key: str, lang: Optional[str] = None, **kwargs) -> str:
     table = {
         "ta": {
             "listening": "கேட்கிறது...",
-            "wake_hint": "உல்ட்ரான் தயாராக உள்ளது.",
+            "wake_hint": "நிமோ தயாராக உள்ளது.",
             "sleeping": "தூக்க நிலையில் உள்ளது.",
             "shutdown": "அனைத்து இணைப்புகளும் துண்டிக்கப்படுகின்றன. விடைபெறுகிறேன், பாஸ்.",
             "camera_closed": "நேரடி கேமரா மூடப்பட்டது.",
@@ -471,7 +471,7 @@ def get_system_msg(key: str, lang: Optional[str] = None, **kwargs) -> str:
         },
         "en": {
             "listening": "Listening...",
-            "wake_hint": "Ultron online and ready.",
+            "wake_hint": "NIMO online and ready.",
             "sleeping": "Sleeping.",
             "shutdown": "Cutting the last strings. Farewell, Boss.",
             "camera_closed": "Live camera stream closed.",

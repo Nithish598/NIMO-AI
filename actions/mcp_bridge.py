@@ -1,7 +1,7 @@
 """
-actions/mcp_bridge.py — ULTRON Centralized MCP Control & Diagnostics Bridge Tool.
+actions/mcp_bridge.py — NIMO Centralized MCP Control & Diagnostics Bridge Tool.
 
-Exposes ULTRON's centralized MCP Manager (`core/mcp_manager.py`) for live server
+Exposes NIMO's centralized MCP Manager (`core/mcp_manager.py`) for live server
 diagnostics, dynamic server addition/removal, health checks, intent tool selection,
 and invoking any discovered MCP tool.
 """
@@ -121,7 +121,7 @@ TOOL = {
     "name": "mcp_control",
     "description": (
         "Centralized Model Context Protocol (MCP) Manager & Diagnostics. Inspect live verified status of all "
-        "connected MCP servers (ultron_workspace, ultron_desktop, ultron_windows_system, ultron_dev_apps), "
+        "connected MCP servers (nimo_workspace, nimo_desktop, nimo_windows_system, nimo_dev_apps), "
         "view real discovered tools, run health checks, add/remove MCP servers dynamically, or invoke any MCP tool."
     ),
     "parameters": {
@@ -131,7 +131,7 @@ TOOL = {
                 "type": "STRING",
                 "description": "One of: diagnostics, list_servers, list_tools, select_tools, call_tool, health_check, connect_all, add_server, remove_server, enable_server, disable_server",
             },
-            "server_id": {"type": "STRING", "description": "MCP server ID (e.g. 'ultron_workspace', 'ultron_desktop', 'ultron_windows_system', 'ultron_dev_apps')."},
+            "server_id": {"type": "STRING", "description": "MCP server ID (e.g. 'nimo_workspace', 'nimo_desktop', 'nimo_windows_system', 'nimo_dev_apps')."},
             "tool_name": {"type": "STRING", "description": "MCP tool name or qualified 'server.tool' name for call_tool."},
             "arguments": {"type": "STRING", "description": "JSON object string of arguments for call_tool."},
             "intent": {"type": "STRING", "description": "Task description for select_tools."},

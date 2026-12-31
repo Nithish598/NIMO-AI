@@ -1,8 +1,8 @@
-# ULTRON — Intelligent AI Desktop Assistant
-# Author: Nithish (https://github.com/Nithish598/astra)
-# Copyright (c) 2026 Nithish. Original ULTRON module.
+# NIMO — Intelligent AI Desktop Assistant
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
+# Copyright (c) 2026 Nithish. Original NIMO module.
 """
-core/browser_workflows.py — Specialized Website Workflow Modules for ULTRON.
+core/browser_workflows.py — Specialized Website Workflow Modules for NIMO.
 
 All workflows sit cleanly atop `AutonomousBrowserEngine`, `BrowserFormEngine`,
 `BrowserInteractionEngine`, `LoginCheckpointManager`, and `AgentBrowserClient`
@@ -387,7 +387,7 @@ def _clean_shopping_query_text(source_text: str) -> str:
     cq = re.sub(r"(?i)\b([a-z0-9]{3,})-(?:ai|a|la|le|ku|kku|oda|kulla)\b", r"\1", cq)
     # Clean natural-language wrappers (English & Tanglish) so search receives crisp product keywords
     cq = re.sub(
-        r"(?i)\b(?:ultron|please|search(?:\s+for)?|find(?:\s+me)?|show(?:\s+me)?|give(?:\s+me)?|list|suggest|buy|order|shop(?:\s+for)?|"
+        r"(?i)\b(?:nimo|please|search(?:\s+for)?|find(?:\s+me)?|show(?:\s+me)?|give(?:\s+me)?|list|suggest|buy|order|shop(?:\s+for)?|"
         r"compare|comparison|best|top|latest|today|india|reviews?|specs?|specifications?|offers?|analysis|current|"
         r"prepare\s+checkout|checkout|cart|add|into|check\s+price|price|amount|budget|"
         r"under\s*[\d,]+k?|below\s*[\d,]+k?|within\s*[\d,]+k?|around\s*[\d,]+k?|"
@@ -582,7 +582,7 @@ def parse_food_grocery_request(
         ("பர்கர்", "burger"),
     )
     q_work = search_src
-    if len(re.findall(r"[A-Za-z]{3,}", re.sub(r"(?i)\b(?:swiggy|zomato|blinkit|zepto|ultron)\b", "", q_work))) == 0:
+    if len(re.findall(r"[A-Za-z]{3,}", re.sub(r"(?i)\b(?:swiggy|zomato|blinkit|zepto|nimo)\b", "", q_work))) == 0:
         for ta_k, en_v in _ta_food_map:
             if ta_k in txt:
                 q_work = en_v
@@ -595,7 +595,7 @@ def parse_food_grocery_request(
     clean_q = re.sub(r"\([^)]*(?:₹|rs\.?|inr|\d+\s*(?:g|kg|ml|l))[^)]*\)", " ", q_work, flags=re.I)
     clean_q = re.sub(r"\[[^\]]+\]", " ", clean_q)
     clean_q = re.sub(
-        r"(?i)\b(?:ultron|please|order|buy|add|get\s+me|want\s+to|find|search\s+for|compare|best|top|some|any|good|"
+        r"(?i)\b(?:nimo|please|order|buy|add|get\s+me|want\s+to|find|search\s+for|compare|best|top|some|any|good|"
         r"random(?:a|-a|\s+ma)?|edhavadhu|yedhavadhu|edhaachum|whichever|"
         r"restaurants?|groceries|grocery|to\s+(?:my\s+)?cart|into\s+(?:my\s+)?cart|and\s+proceed(?:\s+to\s+(?:checkout|payment|review))?|"
         r"proceed\s+to\s+(?:checkout|payment|review)|and\s+change\s+quantity\s+to\s+\d+|change\s+quantity\s+to\s+\d+|"
@@ -633,7 +633,7 @@ def parse_food_grocery_request(
 # ── Compact Read-Only DOM Extractors (0 LLM Tokens) ─────────────────────────
 
 _EXTRACT_PRODUCTS_JS = r"""(() => {
-  window.__ultronCardSeq = window.__ultronCardSeq || 1;
+  window.__nimoCardSeq = window.__nimoCardSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -872,8 +872,8 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
       seen.add(dedupKey);
 
       const clickTarget = imgEl || best;
-      const cid = clickTarget.getAttribute('data-ultron-card-click') || ('u_card_' + (window.__ultronCardSeq++));
-      clickTarget.setAttribute('data-ultron-card-click', cid);
+      const cid = clickTarget.getAttribute('data-nimo-card-click') || ('u_card_' + (window.__nimoCardSeq++));
+      clickTarget.setAttribute('data-nimo-card-click', cid);
       const isSponsored = lines.some(l => /^(?:ad|sponsored)$/i.test(l));
       const oos = /\b(out\s+of\s+stock|currently\s+unavailable|sold\s+out)\b/i.test(lines.join(' '));
 
@@ -893,7 +893,7 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
         in_stock: !oos,
         sponsored: isSponsored,
         href: href.slice(0, 450),
-        card_selector: `[data-ultron-card-click="${cid}"]`,
+        card_selector: `[data-nimo-card-click="${cid}"]`,
       });
       if (out.length >= 24) break;
     }
@@ -902,7 +902,7 @@ _EXTRACT_PRODUCTS_JS = r"""(() => {
 })()"""
 
 _EXTRACT_TRAINS_JS = r"""(() => {
-  window.__ultronTrainSeq = window.__ultronTrainSeq || 1;
+  window.__nimoTrainSeq = window.__nimoTrainSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -977,8 +977,8 @@ _EXTRACT_TRAINS_JS = r"""(() => {
       }
     }
 
-    const tid = el.getAttribute('data-ultron-train-id') || ('u_trn_' + (window.__ultronTrainSeq++));
-    el.setAttribute('data-ultron-train-id', tid);
+    const tid = el.getAttribute('data-nimo-train-id') || ('u_trn_' + (window.__nimoTrainSeq++));
+    el.setAttribute('data-nimo-train-id', tid);
     const missing = [];
     if (!fareM && !Object.values(classDetails).some(v => v.fare)) missing.push('fare');
     if (!availM && !Object.values(classDetails).some(v => v.availability)) missing.push('availability');
@@ -996,7 +996,7 @@ _EXTRACT_TRAINS_JS = r"""(() => {
       fare: fareM ? fareM[0] : '',
       fare_num: fareM ? parseFare(fareM[0]) : null,
       missing_fields: missing,
-      card_selector: `[data-ultron-train-id="${tid}"]`,
+      card_selector: `[data-nimo-train-id="${tid}"]`,
       snippet: txt.slice(0, 220),
     });
     if (out.length >= 16) break;
@@ -1042,7 +1042,7 @@ def _build_click_train_class_js(card_selector: str, travel_class: str) -> str:
 
 
 _EXTRACT_FLIGHTS_JS = r"""(() => {
-  window.__ultronFlightSeq = window.__ultronFlightSeq || 1;
+  window.__nimoFlightSeq = window.__nimoFlightSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -1094,8 +1094,8 @@ _EXTRACT_FLIGHTS_JS = r"""(() => {
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const fid = el.getAttribute('data-ultron-flight-id') || ('u_flt_' + (window.__ultronFlightSeq++));
-    el.setAttribute('data-ultron-flight-id', fid);
+    const fid = el.getAttribute('data-nimo-flight-id') || ('u_flt_' + (window.__nimoFlightSeq++));
+    el.setAttribute('data-nimo-flight-id', fid);
     const hasDetailsBtn = Boolean(Array.from(el.querySelectorAll('button, [role="button"], summary')).find(b =>
       isVis(b) && /\b(details|baggage|fare\s+rules|more\s+info|view\s+details)\b/i.test(clean(b.innerText || b.getAttribute('aria-label') || ''))
     ));
@@ -1121,7 +1121,7 @@ _EXTRACT_FLIGHTS_JS = r"""(() => {
       refund_policy: refM ? refM[0] : '',
       missing_fields: missing,
       has_details_toggle: hasDetailsBtn,
-      card_selector: `[data-ultron-flight-id="${fid}"]`,
+      card_selector: `[data-nimo-flight-id="${fid}"]`,
       snippet: txt.slice(0, 220),
     });
     if (out.length >= 16) break;
@@ -1152,7 +1152,7 @@ def _build_expand_flight_details_js(card_selector: str) -> str:
 }})()"""
 
 _EXTRACT_FOOD_JS = r"""(() => {
-  window.__ultronFgSeq = window.__ultronFgSeq || 1;
+  window.__nimoFgSeq = window.__nimoFgSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -1420,8 +1420,8 @@ _EXTRACT_FOOD_JS = r"""(() => {
       )
     );
 
-    const fgid = el.getAttribute('data-ultron-fg-id') || ('u_fg_' + (window.__ultronFgSeq++));
-    el.setAttribute('data-ultron-fg-id', fgid);
+    const fgid = el.getAttribute('data-nimo-fg-id') || ('u_fg_' + (window.__nimoFgSeq++));
+    el.setAttribute('data-nimo-fg-id', fgid);
 
     out.push({
       name: name.slice(0, 95),
@@ -1440,7 +1440,7 @@ _EXTRACT_FOOD_JS = r"""(() => {
       in_stock: !oos,
       has_add_button: Boolean(addBtn || hasActiveStepper),
       url: itemUrl.slice(0, 260),
-      card_selector: `[data-ultron-fg-id="${fgid}"]`,
+      card_selector: `[data-nimo-fg-id="${fgid}"]`,
       snippet: txt.slice(0, 190),
     });
     if (out.length >= 16) break;
@@ -1546,7 +1546,7 @@ def _clean_search_query(raw: str) -> str:
 
 
 def discover_urls_for_query(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """Reuse ULTRON's built-in search discovery (`_fetch_ddg_text` + `execute_google_search` fallback)
+    """Reuse NIMO's built-in search discovery (`_fetch_ddg_text` + `execute_google_search` fallback)
     to get clean direct target URLs without hitting Google /sorry or DuckDuckGo HTML CAPTCHA walls."""
     q = _clean_search_query(query)
     if not q:
@@ -1631,8 +1631,8 @@ def parse_budget_inr(text: str) -> Optional[float]:
 
 
 _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
-  window.__ultronAtcSeq = window.__ultronAtcSeq || 1;
-  window.__ultronVarSeq = window.__ultronVarSeq || 1;
+  window.__nimoAtcSeq = window.__nimoAtcSeq || 1;
+  window.__nimoVarSeq = window.__nimoVarSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -1911,9 +1911,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
         el.checked ||
         /\b(selected|active|is-selected|swatchSelect|selected-swatch)\b/i.test(clsStr)
       );
-      const vid = el.getAttribute('data-ultron-vid') || ('u_var_' + (window.__ultronVarSeq++));
-      el.setAttribute('data-ultron-vid', vid);
-      variants.push({ label: lbl, selected, available: !disabled, selector: `[data-ultron-vid="${vid}"]` });
+      const vid = el.getAttribute('data-nimo-vid') || ('u_var_' + (window.__nimoVarSeq++));
+      el.setAttribute('data-nimo-vid', vid);
+      variants.push({ label: lbl, selected, available: !disabled, selector: `[data-nimo-vid="${vid}"]` });
       if (variants.length >= 20) break;
     }
     if (variants.length >= 20) break;
@@ -1937,9 +1937,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
           const lbl = clean(el.innerText || '');
           if (!lbl || lbl.length < 2 || lbl.length > 30 || /^(?:color\s*:|add\s+to\s+cart|buy\s+now|more|₹|\d+%)/i.test(lbl) || varSeen.has(lbl.toLowerCase())) continue;
           varSeen.add(lbl.toLowerCase());
-          const vid = el.getAttribute('data-ultron-vid') || ('u_var_' + (window.__ultronVarSeq++));
-          el.setAttribute('data-ultron-vid', vid);
-          variants.push({ label: lbl, selected: Boolean(selColLow && lbl.toLowerCase() === selColLow), available: true, selector: `[data-ultron-vid="${vid}"]` });
+          const vid = el.getAttribute('data-nimo-vid') || ('u_var_' + (window.__nimoVarSeq++));
+          el.setAttribute('data-nimo-vid', vid);
+          variants.push({ label: lbl, selected: Boolean(selColLow && lbl.toLowerCase() === selColLow), available: true, selector: `[data-nimo-vid="${vid}"]` });
           if (variants.length >= 16) break;
         }
       }
@@ -1975,9 +1975,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
   // Pass 0: Explicit visible Amazon #add-to-cart-button (avoids hidden duplicate #add-to-cart-button inside collapsed buybox!)
   const amzAtcVis = Array.from(document.querySelectorAll('#add-to-cart-button, input[name="submit.add-to-cart"]')).find(isVis);
   if (amzAtcVis) {
-    const aid = amzAtcVis.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-    amzAtcVis.setAttribute('data-ultron-atc-id', aid);
-    atcSelector = `[data-ultron-atc-id="${aid}"]`;
+    const aid = amzAtcVis.getAttribute('data-nimo-atc-id') || ('u_atc_' + (window.__nimoAtcSeq++));
+    amzAtcVis.setAttribute('data-nimo-atc-id', aid);
+    atcSelector = `[data-nimo-atc-id="${aid}"]`;
     atcLabel = clean(amzAtcVis.value || amzAtcVis.innerText || 'Add to Cart').slice(0, 60);
     atcKind = 'text_button';
   }
@@ -1988,9 +1988,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
       const txt = clean(el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '');
       if (isDangerOrNav(el, txt)) continue;
       if (/\badd\s+to\s+(?:cart|bag|basket)\b/i.test(txt)) {
-        const aid = el.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-        el.setAttribute('data-ultron-atc-id', aid);
-        atcSelector = `[data-ultron-atc-id="${aid}"]`;
+        const aid = el.getAttribute('data-nimo-atc-id') || ('u_atc_' + (window.__nimoAtcSeq++));
+        el.setAttribute('data-nimo-atc-id', aid);
+        atcSelector = `[data-nimo-atc-id="${aid}"]`;
         atcLabel = txt.slice(0, 60) || 'Add to Cart';
         atcKind = 'text_button';
         break;
@@ -2019,9 +2019,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
         return (rb.width * rb.height) - (ra.width * ra.height);
       });
       const hit = divCands[0];
-      const aid = hit.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-      hit.setAttribute('data-ultron-atc-id', aid);
-      atcSelector = `[data-ultron-atc-id="${aid}"]`;
+      const aid = hit.getAttribute('data-nimo-atc-id') || ('u_atc_' + (window.__nimoAtcSeq++));
+      hit.setAttribute('data-nimo-atc-id', aid);
+      atcSelector = `[data-nimo-atc-id="${aid}"]`;
       atcLabel = clean(hit.innerText || 'Add to cart').slice(0, 60);
       atcKind = 'text_button';
     }
@@ -2037,9 +2037,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
       const parentTxt = clean((el.parentElement && el.parentElement.innerText) || '').toLowerCase();
       const nearBuyNow = hasSvgOrIcon && /\bbuy\s+now\b/i.test(parentTxt) && txt.length <= 16;
       if ((hasSvgOrIcon && iconCue) || nearBuyNow) {
-        const aid = el.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-        el.setAttribute('data-ultron-atc-id', aid);
-        atcSelector = `[data-ultron-atc-id="${aid}"]`;
+        const aid = el.getAttribute('data-nimo-atc-id') || ('u_atc_' + (window.__nimoAtcSeq++));
+        el.setAttribute('data-nimo-atc-id', aid);
+        atcSelector = `[data-nimo-atc-id="${aid}"]`;
         atcLabel = clean(el.getAttribute('aria-label') || el.getAttribute('title') || txt || 'Icon Add to Cart').slice(0, 60);
         atcKind = 'icon_button';
         break;
@@ -2083,9 +2083,9 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
       });
       const hit = cands[0] || null;
       if (hit) {
-        const aid = hit.getAttribute('data-ultron-atc-id') || ('u_atc_' + (window.__ultronAtcSeq++));
-        hit.setAttribute('data-ultron-atc-id', aid);
-        atcSelector = `[data-ultron-atc-id="${aid}"]`;
+        const aid = hit.getAttribute('data-nimo-atc-id') || ('u_atc_' + (window.__nimoAtcSeq++));
+        hit.setAttribute('data-nimo-atc-id', aid);
+        atcSelector = `[data-nimo-atc-id="${aid}"]`;
         atcLabel = 'Icon Add to Cart (action bar)';
         atcKind = 'icon_button';
         const hr = hit.getBoundingClientRect();
@@ -2125,10 +2125,10 @@ _EXTRACT_PRODUCT_DETAIL_JS = r"""(() => {
         if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { target = cur; break; }
         cur = cur.parentElement;
       }
-      const gid = target.getAttribute('data-ultron-gtc-id') || ('u_gtc_' + (window.__ultronAtcSeq++));
-      target.setAttribute('data-ultron-gtc-id', gid);
+      const gid = target.getAttribute('data-nimo-gtc-id') || ('u_gtc_' + (window.__nimoAtcSeq++));
+      target.setAttribute('data-nimo-gtc-id', gid);
       alreadyInCart = true;
-      goToCartSelector = `[data-ultron-gtc-id="${gid}"]`;
+      goToCartSelector = `[data-nimo-gtc-id="${gid}"]`;
     }
   }
 
@@ -2304,7 +2304,7 @@ def _build_set_quantity_js(target_qty: int) -> str:
 
 
 _VERIFY_CART_JS = r"""(() => {
-  window.__ultronCartSeq = window.__ultronCartSeq || 1;
+  window.__nimoCartSeq = window.__nimoCartSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -2368,8 +2368,8 @@ _VERIFY_CART_JS = r"""(() => {
     const key = `${pid ? pid.toLowerCase() : title.toLowerCase()}|${variant.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const rid = row.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
-    row.setAttribute('data-ultron-cart-row', rid);
+    const rid = row.getAttribute('data-nimo-cart-row') || ('u_crow_' + (window.__nimoCartSeq++));
+    row.setAttribute('data-nimo-cart-row', rid);
     items.push({
       pid,
       href: href.slice(0, 320),
@@ -2378,7 +2378,7 @@ _VERIFY_CART_JS = r"""(() => {
       quantity: qty,
       price_text: priceM ? priceM[0] : '',
       price_num: parsePrice(txt),
-      row_selector: `[data-ultron-cart-row="${rid}"]`,
+      row_selector: `[data-nimo-cart-row="${rid}"]`,
     });
   }
 
@@ -2446,8 +2446,8 @@ _VERIFY_CART_JS = r"""(() => {
       const tIdx = lines.findIndex(l => l.toLowerCase().includes(title.toLowerCase().slice(0, 20)));
       const varCand = (tIdx >= 0 && lines[tIdx + 1] && !/^(seller|₹|\d+%|out of stock|delivery)/i.test(lines[tIdx + 1])) ? lines[tIdx + 1] : '';
 
-      const rid = box.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
-      box.setAttribute('data-ultron-cart-row', rid);
+      const rid = box.getAttribute('data-nimo-cart-row') || ('u_crow_' + (window.__nimoCartSeq++));
+      box.setAttribute('data-nimo-cart-row', rid);
       items.push({
         pid,
         href: href.slice(0, 320),
@@ -2456,7 +2456,7 @@ _VERIFY_CART_JS = r"""(() => {
         quantity: qty,
         price_text: priceText,
         price_num: priceNum,
-        row_selector: `[data-ultron-cart-row="${rid}"]`,
+        row_selector: `[data-nimo-cart-row="${rid}"]`,
       });
     }
   }
@@ -2536,8 +2536,8 @@ _VERIFY_CART_JS = r"""(() => {
       const pid = pidM ? pidM[1] : '';
       const oos = /\bout\s+of\s+stock\b/i.test(bt);
 
-      const rid = bestBox.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
-      bestBox.setAttribute('data-ultron-cart-row', rid);
+      const rid = bestBox.getAttribute('data-nimo-cart-row') || ('u_crow_' + (window.__nimoCartSeq++));
+      bestBox.setAttribute('data-nimo-cart-row', rid);
       items.push({
         pid,
         href: '',
@@ -2548,7 +2548,7 @@ _VERIFY_CART_JS = r"""(() => {
         price_num: priceNum,
         in_stock: !oos,
         image_url: imgSrc,
-        row_selector: `[data-ultron-cart-row="${rid}"]`,
+        row_selector: `[data-nimo-cart-row="${rid}"]`,
       });
     }
   }
@@ -2638,8 +2638,8 @@ _VERIFY_CART_JS = r"""(() => {
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const rid = bestRow.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
-      bestRow.setAttribute('data-ultron-cart-row', rid);
+      const rid = bestRow.getAttribute('data-nimo-cart-row') || ('u_crow_' + (window.__nimoCartSeq++));
+      bestRow.setAttribute('data-nimo-cart-row', rid);
       items.push({
         pid: '',
         href: '',
@@ -2648,7 +2648,7 @@ _VERIFY_CART_JS = r"""(() => {
         quantity: qty,
         price_text: pTxt,
         price_num: parsePrice(pTxt),
-        row_selector: `[data-ultron-cart-row="${rid}"]`,
+        row_selector: `[data-nimo-cart-row="${rid}"]`,
       });
     }
     // 1e. Direct stepper-button row fallback inside cartDialog (Zepto logged-in drawer with [data-testid*="minus-btn"] / aria-label="Remove")
@@ -2676,8 +2676,8 @@ _VERIFY_CART_JS = r"""(() => {
         const qtyLine = lines.find(l => /^\d{1,2}$/.test(l)) || '1';
         const varLine = lines.find(l => /^(?:\d+\s*x\s*)?\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack)/i.test(l)) || '';
         const pLine = lines.find(l => /^₹\s*[\d,]+(?:\.\d{1,2})?$/.test(l)) || (clean(bestRow.innerText || '').match(/₹\s*[\d,]+(?:\.\d{1,2})?/) || [''])[0];
-        const rid = bestRow.getAttribute('data-ultron-cart-row') || ('u_crow_' + (window.__ultronCartSeq++));
-        bestRow.setAttribute('data-ultron-cart-row', rid);
+        const rid = bestRow.getAttribute('data-nimo-cart-row') || ('u_crow_' + (window.__nimoCartSeq++));
+        bestRow.setAttribute('data-nimo-cart-row', rid);
         items.push({
           pid: '',
           href: '',
@@ -2686,7 +2686,7 @@ _VERIFY_CART_JS = r"""(() => {
           quantity: parseInt(qtyLine, 10) || 1,
           price_text: pLine,
           price_num: parsePrice(pLine),
-          row_selector: `[data-ultron-cart-row="${rid}"]`,
+          row_selector: `[data-nimo-cart-row="${rid}"]`,
         });
       }
     }
@@ -2722,9 +2722,9 @@ _VERIFY_CART_JS = r"""(() => {
     const chev = zomatoBottomBar.querySelector('i');
     const chevTarget = (chev && chev.parentElement) || chev;
     if (chevTarget && isVis(chevTarget)) {
-      const cid = chevTarget.getAttribute('data-ultron-cart-link') || ('u_clink_' + (window.__ultronCartSeq++));
-      chevTarget.setAttribute('data-ultron-cart-link', cid);
-      cartLinkSel = `[data-ultron-cart-link="${cid}"]`;
+      const cid = chevTarget.getAttribute('data-nimo-cart-link') || ('u_clink_' + (window.__nimoCartSeq++));
+      chevTarget.setAttribute('data-nimo-cart-link', cid);
+      cartLinkSel = `[data-nimo-cart-link="${cid}"]`;
     }
   }
   if (!cartLinkSel) {
@@ -2734,9 +2734,9 @@ _VERIFY_CART_JS = r"""(() => {
       if (t.length > 50) continue;
       if (/\b(checkout|place\s+order|proceed\s+to\s+(?:buy|pay|checkout)|pay\s+now|buy\s+now|login\s+to\s+proceed)\b/i.test(t)) continue;
       if (/^(?:view\s+cart|go\s+to\s+cart|open\s+cart|cart(?:\s*[\(\[]?\d+[\)\]]?)?|view\s+bag|my\s+cart|\d+\s*items?\s*₹[\d,]+|your\s+order\s*\(\d+\))$/i.test(t) || el.getAttribute('data-testid') === 'cart-btn' || (el.tagName === 'A' && /\/(?:cart|viewcart|bag|checkout)\b/i.test(el.getAttribute('href') || ''))) {
-        const cid = el.getAttribute('data-ultron-cart-link') || ('u_clink_' + (window.__ultronCartSeq++));
-        el.setAttribute('data-ultron-cart-link', cid);
-        cartLinkSel = `[data-ultron-cart-link="${cid}"]`;
+        const cid = el.getAttribute('data-nimo-cart-link') || ('u_clink_' + (window.__nimoCartSeq++));
+        el.setAttribute('data-nimo-cart-link', cid);
+        cartLinkSel = `[data-nimo-cart-link="${cid}"]`;
         break;
       }
     }
@@ -2746,9 +2746,9 @@ _VERIFY_CART_JS = r"""(() => {
   let clearCartSel = '';
   const clearBtn = Array.from(document.querySelectorAll('button, [role="button"]')).find(b => isVis(b) && /^clear\s+cart$/i.test(clean(b.innerText || '')));
   if (clearBtn) {
-    const clid = clearBtn.getAttribute('data-ultron-clear-cart') || ('u_cclear_' + (window.__ultronCartSeq++));
-    clearBtn.setAttribute('data-ultron-clear-cart', clid);
-    clearCartSel = `[data-ultron-clear-cart="${clid}"]`;
+    const clid = clearBtn.getAttribute('data-nimo-clear-cart') || ('u_cclear_' + (window.__nimoCartSeq++));
+    clearBtn.setAttribute('data-nimo-clear-cart', clid);
+    clearCartSel = `[data-nimo-clear-cart="${clid}"]`;
   }
 
   // 4. Detect checkout/payment buttons (including React-Native-Web <div> Place Order buttons) so we prove we stopped BEFORE them
@@ -3623,7 +3623,7 @@ class ShoppingWorkflow:
                 r"""(() => {
                   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
                   const isVis = e => { if (!e) return false; const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden'; };
-                  let el = document.querySelector('[data-ultron-atc-id]');
+                  let el = document.querySelector('[data-nimo-atc-id]');
                   if (!el || !isVis(el)) {
                     el = Array.from(document.querySelectorAll('#add-to-cart-button, input[name="submit.add-to-cart"], button, [role="button"], a')).find(e =>
                       isVis(e) && !e.closest('header,nav,[role="banner"],footer') &&
@@ -3715,7 +3715,7 @@ class ShoppingWorkflow:
         delivery address, Change button, SuperCoins checkbox & balance, items + Qty pills,
         Total Amount, and Continue button (all with React-Native-Web onClick tagging!)."""
         js = r"""(() => {
-          window.__ultronChkSeq = window.__ultronChkSeq || 1;
+          window.__nimoChkSeq = window.__nimoChkSeq || 1;
           const clean = s => (s || '').replace(/\s+/g, ' ').trim();
           const isVis = el => {
             if (!el) return false;
@@ -3739,9 +3739,9 @@ class ShoppingWorkflow:
               }
               cur = cur.parentElement;
             }
-            const id = best.getAttribute('data-ultron-chk') || (prefix + '_' + (window.__ultronChkSeq++));
-            best.setAttribute('data-ultron-chk', id);
-            return `[data-ultron-chk="${id}"]`;
+            const id = best.getAttribute('data-nimo-chk') || (prefix + '_' + (window.__nimoChkSeq++));
+            best.setAttribute('data-nimo-chk', id);
+            return `[data-nimo-chk="${id}"]`;
           };
 
           const rawBody = (document.body && document.body.innerText) || '';
@@ -3800,9 +3800,9 @@ class ShoppingWorkflow:
             const natCb = scBox ? scBox.querySelector('input[type="checkbox"]') : null;
             if (natCb) {
               supercoins.checked = Boolean(natCb.checked);
-              const cid = natCb.getAttribute('data-ultron-chk') || ('sc_cb_' + (window.__ultronChkSeq++));
-              natCb.setAttribute('data-ultron-chk', cid);
-              supercoins.checkbox_selector = `[data-ultron-chk="${cid}"]`;
+              const cid = natCb.getAttribute('data-nimo-chk') || ('sc_cb_' + (window.__nimoChkSeq++));
+              natCb.setAttribute('data-nimo-chk', cid);
+              supercoins.checkbox_selector = `[data-nimo-chk="${cid}"]`;
             } else if (scBox) {
               const sr = scLeaf.getBoundingClientRect();
               const cbBox = Array.from(scBox.querySelectorAll('div, span')).find(el => {
@@ -3895,7 +3895,7 @@ class ShoppingWorkflow:
     ) -> dict[str, Any]:
         """Extract all saved addresses + 'Add New' button from Flipkart's 'Select delivery address' modal."""
         js = r"""(() => {
-          window.__ultronAddrSeq = window.__ultronAddrSeq || 1;
+          window.__nimoAddrSeq = window.__nimoAddrSeq || 1;
           const clean = s => (s || '').replace(/\s+/g, ' ').trim();
           const isVis = el => {
             if (!el) return false;
@@ -3912,9 +3912,9 @@ class ShoppingWorkflow:
               if (cur.tagName === 'BUTTON' || cur.tagName === 'A' || cur.getAttribute('role') === 'button') { best = cur; break; }
               cur = cur.parentElement;
             }
-            const id = best.getAttribute('data-ultron-addr') || (prefix + '_' + (window.__ultronAddrSeq++));
-            best.setAttribute('data-ultron-addr', id);
-            return `[data-ultron-addr="${id}"]`;
+            const id = best.getAttribute('data-nimo-addr') || (prefix + '_' + (window.__nimoAddrSeq++));
+            best.setAttribute('data-nimo-addr', id);
+            return `[data-nimo-addr="${id}"]`;
           };
 
           // Locate the 'Select delivery address' modal root container
@@ -3963,15 +3963,15 @@ class ShoppingWorkflow:
             const cleanLines = lines.filter(l => !/^selected$/i.test(l));
             const name = cleanLines[0] || '';
             const address = cleanLines.slice(1).join(', ');
-            const id = card.getAttribute('data-ultron-addr') || ('addr_' + (window.__ultronAddrSeq++));
-            card.setAttribute('data-ultron-addr', id);
+            const id = card.getAttribute('data-nimo-addr') || ('addr_' + (window.__nimoAddrSeq++));
+            card.setAttribute('data-nimo-addr', id);
             cards.push({
               index: cards.length + 1,
               name,
               address,
               summary: `${name} — ${address}`.slice(0, 180),
               selected,
-              selector: `[data-ultron-addr="${id}"]`,
+              selector: `[data-nimo-addr="${id}"]`,
             });
           }
           return { open: true, addresses: cards, add_new_selector: addSel };
@@ -4223,7 +4223,7 @@ class ShoppingWorkflow:
               const clean = s => (s || '').replace(/\s+/g, ' ').trim();
               const el = Array.from(document.querySelectorAll('div, button, span')).find(e => e.offsetParent !== null && e.children.length <= 2 && /^add\s+a\s+new\s+address$/i.test(clean(e.innerText || '')));
               if (!el) return '';
-              el.setAttribute('data-ultron-add-addr', '1');
+              el.setAttribute('data-nimo-add-addr', '1');
               return 'tagged';
             })()""",
             session=sess,
@@ -4232,7 +4232,7 @@ class ShoppingWorkflow:
         task.cli_commands += 1
         st_fm = str((r_open_fm.data or {}).get("result") or "") if r_open_fm.ok else ""
         if st_fm == "tagged":
-            self.client.click('[data-ultron-add-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            self.client.click('[data-nimo-add-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             time.sleep(1.2)
 
@@ -4334,7 +4334,7 @@ class ShoppingWorkflow:
                 e.offsetParent && e.children.length <= 1 && /^(?:save|save\s+address|save\s+and\s+deliver\s+here)$/i.test(clean(e.innerText || e.value || ''))
               );
               if (!btn) return false;
-              btn.setAttribute('data-ultron-save-addr', '1');
+              btn.setAttribute('data-nimo-save-addr', '1');
               return true;
             })()""",
             session=sess,
@@ -4344,7 +4344,7 @@ class ShoppingWorkflow:
         if not (r_sv_tag.ok and r_sv_tag.data.get("result") is True):
             return self.engine.finish_task(task, BrowserTaskStatus.PARTIALLY_COMPLETED, error="All address fields filled & verified, but SAVE button was not found.")
 
-        self.client.click('[data-ultron-save-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
+        self.client.click('[data-nimo-save-addr="1"]', session=sess, cancel_event=self.engine._cancel_event)
         task.cli_commands += 1
         time.sleep(2.2)
 
@@ -4464,7 +4464,7 @@ class ShoppingWorkflow:
               const clean = s => (s || '').replace(/\s+/g, ' ').trim();
               const b = Array.from(document.querySelectorAll('div, button, span')).find(e => e.offsetParent && e.children.length <= 1 && /^deliver\s+here$/i.test(clean(e.innerText || '')));
               if (!b) return false;
-              b.setAttribute('data-ultron-dh', '1');
+              b.setAttribute('data-nimo-dh', '1');
               return true;
             })()""",
             session=sess,
@@ -4472,7 +4472,7 @@ class ShoppingWorkflow:
         )
         task.cli_commands += 1
         if r_dh.ok and r_dh.data.get("result") is True:
-            self.client.click('[data-ultron-dh="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            self.client.click('[data-nimo-dh="1"]', session=sess, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             time.sleep(2.0)
 
@@ -4802,8 +4802,8 @@ class ShoppingWorkflow:
                     if (pk && cur[pk] && typeof cur[pk].onClick === 'function') {{ best = cur; break; }}
                     cur = cur.parentElement;
                   }}
-                  best.setAttribute('data-ultron-rm-btn', '1');
-                  return '[data-ultron-rm-btn="1"]';
+                  best.setAttribute('data-nimo-rm-btn', '1');
+                  return '[data-nimo-rm-btn="1"]';
                 }})()""",
                 session=sess,
                 cancel_event=self.engine._cancel_event,
@@ -4835,7 +4835,7 @@ class ShoppingWorkflow:
                         if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { best = cur; break; }
                         cur = cur.parentElement;
                       }
-                      best.setAttribute('data-ultron-rm-conf', '1');
+                      best.setAttribute('data-nimo-rm-conf', '1');
                       return true;
                     }
                   }
@@ -4846,7 +4846,7 @@ class ShoppingWorkflow:
             )
             task.cli_commands += 1
             if r_conf.ok and r_conf.data.get("result") is True:
-                self.client.click('[data-ultron-rm-conf="1"]', session=sess, cancel_event=self.engine._cancel_event)
+                self.client.click('[data-nimo-rm-conf="1"]', session=sess, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
                 time.sleep(0.8)
 
@@ -4999,8 +4999,8 @@ class ShoppingWorkflow:
           const qm = clean(chosen.innerText).match(/(\\d+)/);
           const curQty = qm ? parseInt(qm[1], 10) : 1;
           const r = chosen.getBoundingClientRect();
-          chosen.setAttribute('data-ultron-qty-pill', '1');
-          return {{ found: true, cur_qty: curQty, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], selector: '[data-ultron-qty-pill="1"]' }};
+          chosen.setAttribute('data-nimo-qty-pill', '1');
+          return {{ found: true, cur_qty: curQty, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], selector: '[data-nimo-qty-pill="1"]' }};
         }})()"""
         qf = _eval_js_dict(self.client, js_find_qty, task=task, engine=self.engine)
         if not qf.get("found"):
@@ -5040,8 +5040,8 @@ class ShoppingWorkflow:
             if (pk && cur[pk] && typeof cur[pk].onClick === 'function') {{ best = cur; break; }}
             cur = cur.parentElement;
           }}
-          best.setAttribute('data-ultron-qty-opt', '1');
-          return '[data-ultron-qty-opt="1"]';
+          best.setAttribute('data-nimo-qty-opt', '1');
+          return '[data-nimo-qty-opt="1"]';
         }})()"""
         r_opt = self.client.eval_js(js_pick_opt, session=sess, cancel_event=self.engine._cancel_event)
         task.cli_commands += 1
@@ -5065,7 +5065,7 @@ class ShoppingWorkflow:
                   inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
                   const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
                   const btn = Array.from(document.querySelectorAll('button, div, span')).find(e => e.offsetParent && e.children.length <= 1 && /^(?:apply|save|ok|confirm)$/i.test(clean(e.innerText || '')));
-                  if (btn) {{ btn.setAttribute('data-ultron-qty-apply', '1'); return true; }}
+                  if (btn) {{ btn.setAttribute('data-nimo-qty-apply', '1'); return true; }}
                   return false;
                 }})()""",
                 session=sess,
@@ -5073,7 +5073,7 @@ class ShoppingWorkflow:
             )
             task.cli_commands += 1
             if r_m.ok and r_m.data.get("result") is True:
-                self.client.click('[data-ultron-qty-apply="1"]', session=sess, cancel_event=self.engine._cancel_event)
+                self.client.click('[data-nimo-qty-apply="1"]', session=sess, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
 
         # Poll up to 3.0s and objectively VERIFY Qty updated in DOM + read new Total Amount!
@@ -5123,7 +5123,7 @@ class ShoppingWorkflow:
         and STOP STRICTLY BEFORE ANY PAYMENT / FINAL ORDER CONFIRMATION!
         NEVER clicks Pay / Pay Now / Pay ₹... / Confirm Order / COD / UPI / Card / OTP."""
         probe_step_js = r"""(() => {
-          window.__ultronCoSeq = window.__ultronCoSeq || 1;
+          window.__nimoCoSeq = window.__nimoCoSeq || 1;
           const clean = s => (s || '').replace(/\s+/g, ' ').trim();
           const isVis = el => {
             if (!el) return false;
@@ -5183,9 +5183,9 @@ class ShoppingWorkflow:
             if (!cands.length) return null;
             cands.sort((a, b) => (b.el.tagName === 'BUTTON' ? 1 : 0) - (a.el.tagName === 'BUTTON' ? 1 : 0) || b.area - a.area);
             const hit = cands[0];
-            const id = hit.el.getAttribute('data-ultron-co-btn') || ('u_co_' + (window.__ultronCoSeq++));
-            hit.el.setAttribute('data-ultron-co-btn', id);
-            return { selector: `[data-ultron-co-btn="${id}"]`, text: hit.text };
+            const id = hit.el.getAttribute('data-nimo-co-btn') || ('u_co_' + (window.__nimoCoSeq++));
+            hit.el.setAttribute('data-nimo-co-btn', id);
+            return { selector: `[data-nimo-co-btn="${id}"]`, text: hit.text };
           };
 
           const placeOrderBtn = /\/(?:viewcart|cart|bag)\b/i.test(url)
@@ -5595,7 +5595,7 @@ class ShoppingWorkflow:
                 r_open = self.client.open(url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
                 if r_open.cancelled:
-                    return self.engine.stop_current_task("ULTRON STOP")
+                    return self.engine.stop_current_task("NIMO STOP")
                 if not r_open.ok:
                     return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
                 obs = self.engine.observe_page(task)
@@ -5629,7 +5629,7 @@ class ShoppingWorkflow:
                 r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
                 task.cli_commands += 1
                 if r_open.cancelled:
-                    return self.engine.stop_current_task("ULTRON STOP")
+                    return self.engine.stop_current_task("NIMO STOP")
                 if not r_open.ok:
                     return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
                 obs = self.engine.observe_page(task)
@@ -5692,7 +5692,7 @@ class ShoppingWorkflow:
                     "const is404 = /url\\s+not\\s+found|something\\s+went\\s+wrong/i.test(t); "
                     "if (!is404) return ''; "
                     "const b = Array.from(document.querySelectorAll('button, div, a')).find(e => e.offsetParent && e.children.length <= 1 && /^retry$/i.test((e.innerText||'').trim())); "
-                    "if (b) { b.setAttribute('data-ultron-retry', '1'); return '[data-ultron-retry=\"1\"]'; } "
+                    "if (b) { b.setAttribute('data-nimo-retry', '1'); return '[data-nimo-retry=\"1\"]'; } "
                     "return 'reload'; })()",
                     session=sess,
                     cancel_event=self.engine._cancel_event,
@@ -5716,7 +5716,7 @@ class ShoppingWorkflow:
                         self.engine.interactions.wait_for_page_ready(session=sess, timeout_s=5.0, cancel_event=self.engine._cancel_event)
                         time.sleep(1.0)
                         r_sb = self.client.eval_js(
-                            "(() => { const i = document.querySelector('input[placeholder*=\"Search\" i], input[type=\"text\"]'); if (i) { i.setAttribute('data-ultron-shp-q','1'); return '[data-ultron-shp-q=\"1\"]'; } return ''; })()",
+                            "(() => { const i = document.querySelector('input[placeholder*=\"Search\" i], input[type=\"text\"]'); if (i) { i.setAttribute('data-nimo-shp-q','1'); return '[data-nimo-shp-q=\"1\"]'; } return ''; })()",
                             session=sess,
                             cancel_event=self.engine._cancel_event,
                         )
@@ -5856,7 +5856,7 @@ class ShoppingWorkflow:
                     if len(verified_distinct) >= req_count:
                         break
                     if self.engine.is_cancelled():
-                        return self.engine.stop_current_task("ULTRON STOP")
+                        return self.engine.stop_current_task("NIMO STOP")
                     model_key = _base_product_model_key(str(p_cand.get("title") or ""))
                     if model_key and model_key in used_models:
                         continue
@@ -6046,7 +6046,7 @@ class ShoppingWorkflow:
                 if isinstance(nr_info, dict) and nr_info.get("waf"):
                     task.extracted_data["website_restricted"] = True
                     task.extracted_data["gate_type"] = "waf_blocked"
-                    err_msg = f"{plat_name} blocked automated browser access (WAF / Access Denied). ULTRON does not bypass website security controls."
+                    err_msg = f"{plat_name} blocked automated browser access (WAF / Access Denied). NIMO does not bypass website security controls."
                 elif isinstance(nr_info, dict) and nr_info.get("empty_msg"):
                     task.extracted_data["empty_search_results"] = True
                     if plat == "meesho":
@@ -6054,7 +6054,7 @@ class ShoppingWorkflow:
                         err_msg = (
                             f"{plat_name} returned 'Oops! No results found' for '{clean_q}' "
                             "(Meesho restricts automated browser search traffic via Akamai EdgeSuite WAF). "
-                            "ULTRON does not bypass website security controls — please browse Meesho directly in Chrome or try Flipkart/Amazon/Shopsy."
+                            "NIMO does not bypass website security controls — please browse Meesho directly in Chrome or try Flipkart/Amazon/Shopsy."
                         )
                     else:
                         err_msg = f"{plat_name} returned 'No results found' for '{clean_q}'. Try broader search keywords or another store."
@@ -6355,9 +6355,9 @@ class ShoppingWorkflow:
             "Add-to-Cart Control": atc_kind or "visual_fallback_ready",
             "URL": obs.url,
             "Safety Boundary": (
-                "ULTRON will add to cart, verify cart, click Place Order to open the Payment Options window, and STOP strictly before payment — NEVER paying or finalizing an order."
+                "NIMO will add to cart, verify cart, click Place Order to open the Payment Options window, and STOP strictly before payment — NEVER paying or finalizing an order."
                 if want_payment_handoff
-                else "ULTRON will ONLY add to cart & verify cart contents (leaving cart open) — NEVER checkout, place order, or pay."
+                else "NIMO will ONLY add to cart & verify cart contents (leaving cart open) — NEVER checkout, place order, or pay."
             ),
         }
 
@@ -6427,8 +6427,8 @@ class ShoppingWorkflow:
                         if (pk && cur[pk] && typeof cur[pk].onClick === 'function') { best = cur; break; }
                         cur = cur.parentElement;
                       }
-                      best.setAttribute('data-ultron-shp-login', '1');
-                      return '[data-ultron-shp-login="1"]';
+                      best.setAttribute('data-nimo-shp-login', '1');
+                      return '[data-nimo-shp-login="1"]';
                     })()""",
                     session=sess,
                     cancel_event=self.engine._cancel_event,
@@ -6541,7 +6541,7 @@ class ShoppingWorkflow:
                 return self.engine.request_user_input(
                     task,
                     "payment",
-                    "Reached a payment/checkout screen — ULTRON stopped immediately. Please complete payment directly in Chrome.",
+                    "Reached a payment/checkout screen — NIMO stopped immediately. Please complete payment directly in Chrome.",
                 )
 
             # Detect Flipkart/Shopsy guest NativeBridge/login toast before cart check
@@ -6883,7 +6883,7 @@ class TrainWorkflow:
             r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             if r_open.cancelled:
-                return self.engine.stop_current_task("ULTRON STOP")
+                return self.engine.stop_current_task("NIMO STOP")
             if not r_open.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
             obs = self.engine.observe_page(task)
@@ -7014,7 +7014,7 @@ class TrainWorkflow:
         if cls_u and trains:
             for tr in trains[:4]:
                 if self.engine.is_cancelled():
-                    return self.engine.stop_current_task("ULTRON STOP")
+                    return self.engine.stop_current_task("NIMO STOP")
                 cd = (tr.get("class_details") or {}).get(cls_u)
                 if cd and cd.get("availability") and cd.get("fare"):
                     class_inspected_count += 1
@@ -7129,7 +7129,7 @@ class TrainWorkflow:
             "Fare": eff_fare,
             "Passenger": str(passengers.get("Passenger Name") or passengers.get("name") or "Provided"),
             "URL": obs.url,
-            "Safety Boundary": "ULTRON stops strictly BEFORE final booking & payment. You complete IRCTC login, CAPTCHA, and payment directly in Chrome.",
+            "Safety Boundary": "NIMO stops strictly BEFORE final booking & payment. You complete IRCTC login, CAPTCHA, and payment directly in Chrome.",
         }
 
         def _handoff_train_booking() -> dict[str, Any]:
@@ -7271,7 +7271,7 @@ class FlightWorkflow:
             r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             if r_open.cancelled:
-                return self.engine.stop_current_task("ULTRON STOP")
+                return self.engine.stop_current_task("NIMO STOP")
             if not r_open.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
             obs = self.engine.observe_page(task)
@@ -7418,7 +7418,7 @@ class FlightWorkflow:
             "Refund Policy": pick.get("refund_policy") or "Not shown on page",
             "Passenger": str(passengers.get("Passenger Full Name") or passengers.get("name") or "Provided"),
             "URL": obs.url,
-            "Safety Boundary": "ULTRON stops strictly BEFORE booking submission & payment. Complete passenger checkout & payment directly in Chrome.",
+            "Safety Boundary": "NIMO stops strictly BEFORE booking submission & payment. Complete passenger checkout & payment directly in Chrome.",
         }
 
         def _handoff_flight_booking() -> dict[str, Any]:
@@ -7444,7 +7444,7 @@ class FlightWorkflow:
             return self.engine.request_user_input(
                 task,
                 "flight_booking_handoff",
-                f"{clicked_msg}Stopped safely before booking commitment & payment. Please complete passenger checkout & payment directly in Chrome — ULTRON never submits flight bookings or payments.",
+                f"{clicked_msg}Stopped safely before booking commitment & payment. Please complete passenger checkout & payment directly in Chrome — NIMO never submits flight bookings or payments.",
             )
 
         task.remaining_steps = ["User authorizes flight selection", "User completes airline checkout & payment directly in Chrome"]
@@ -7872,7 +7872,7 @@ class FoodGroceryWorkflow:
         dishes = _extract_js_list(
             self.client,
             r"""(() => {
-              window.__ultronFgSeq = window.__ultronFgSeq || 1;
+              window.__nimoFgSeq = window.__nimoFgSeq || 1;
               const clean = s => (s || '').replace(/\s+/g, ' ').trim();
               const isVis = el => {
                 if (!el) return false;
@@ -7912,8 +7912,8 @@ class FoodGroceryWorkflow:
                 const key = nm.toLowerCase();
                 if (seen.has(key)) continue;
                 seen.add(key);
-                const fgid = foundBox.getAttribute('data-ultron-fg-id') || ('u_fg_' + (window.__ultronFgSeq++));
-                foundBox.setAttribute('data-ultron-fg-id', fgid);
+                const fgid = foundBox.getAttribute('data-nimo-fg-id') || ('u_fg_' + (window.__nimoFgSeq++));
+                foundBox.setAttribute('data-nimo-fg-id', fgid);
                 out.push({
                   name: nm,
                   restaurant: restTitle,
@@ -7931,7 +7931,7 @@ class FoodGroceryWorkflow:
                   in_stock: !/out\s+of\s+stock|unavailable/i.test(bt),
                   has_add_button: true,
                   url: location.href,
-                  card_selector: `[data-ultron-fg-id="${fgid}"]`,
+                  card_selector: `[data-nimo-fg-id="${fgid}"]`,
                   snippet: bt.slice(0, 180),
                 });
                 if (out.length >= 40) break;
@@ -8342,7 +8342,7 @@ class FoodGroceryWorkflow:
                   const btn = cands.find(b => b.tagName === 'BUTTON') || cands[0];
                   if (!btn) return { found: false, already_on_payment: false };
                   btn.scrollIntoView({ block: 'center', behavior: 'instant' });
-                  btn.setAttribute('data-ultron-pay-nav', '1');
+                  btn.setAttribute('data-nimo-pay-nav', '1');
                   return { found: true, tag: btn.tagName, label: clean(btn.innerText || '') };
                 })()""",
                 task=task,
@@ -8365,13 +8365,13 @@ class FoodGroceryWorkflow:
                     "url_after": url_before,
                 }
             # Real Playwright click first (fires React/router handlers reliably), JS fallback if Playwright click fails
-            r_click = self.client.click('[data-ultron-pay-nav="1"]', session=sess, cancel_event=self.engine._cancel_event)
+            r_click = self.client.click('[data-nimo-pay-nav="1"]', session=sess, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             clicked_via = "playwright"
             if not r_click.ok:
                 r_js_cl = _eval_js_dict(
                     self.client,
-                    """(() => { const b = document.querySelector('[data-ultron-pay-nav="1"]'); if (!b) return {ok:false}; b.click(); return {ok:true}; })()""",
+                    """(() => { const b = document.querySelector('[data-nimo-pay-nav="1"]'); if (!b) return {ok:false}; b.click(); return {ok:true}; })()""",
                     task=task,
                     engine=self.engine,
                 )
@@ -8798,7 +8798,7 @@ class FoodGroceryWorkflow:
             r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             if r_open.cancelled:
-                return self.engine.stop_current_task("ULTRON STOP")
+                return self.engine.stop_current_task("NIMO STOP")
             if not r_open.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
             obs = self.engine.observe_page(task)
@@ -9453,7 +9453,7 @@ class FoodGroceryWorkflow:
             "Offers": pick.get("offer") or "Check cart coupons",
             "Delivery Address": parsed["location"] or "Verify saved address in Chrome before confirming",
             "URL": obs.url,
-            "Safety Boundary": "ULTRON will ONLY add to cart & verify cart contents — NEVER place order or pay.",
+            "Safety Boundary": "NIMO will ONLY add to cart & verify cart contents — NEVER place order or pay.",
         }
 
         def _do_add_food_to_cart_verified() -> dict[str, Any]:
@@ -9637,7 +9637,7 @@ MOVIE_PLATFORMS: dict[str, dict[str, str]] = {
 
 
 _EXTRACT_SHOWTIMES_JS = r"""(() => {
-  window.__ultronShowSeq = window.__ultronShowSeq || 1;
+  window.__nimoShowSeq = window.__nimoShowSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -9649,13 +9649,13 @@ _EXTRACT_SHOWTIMES_JS = r"""(() => {
   for (const dEl of Array.from(document.querySelectorAll('[data-date], .date-tab, .show-date, [role="tab"][data-date]')).filter(isVis)) {
     const lbl = clean(dEl.innerText || dEl.getAttribute('data-date') || '');
     if (!lbl || lbl.length > 35) continue;
-    const did = dEl.getAttribute('data-ultron-date-id') || ('u_dt_' + (window.__ultronShowSeq++));
-    dEl.setAttribute('data-ultron-date-id', did);
+    const did = dEl.getAttribute('data-nimo-date-id') || ('u_dt_' + (window.__nimoShowSeq++));
+    dEl.setAttribute('data-nimo-date-id', did);
     dates.push({
       label: lbl,
       date_value: dEl.getAttribute('data-date') || lbl,
       selected: Boolean(dEl.getAttribute('aria-selected') === 'true' || /\b(active|selected)\b/i.test(dEl.className || '')),
-      selector: `[data-ultron-date-id="${did}"]`,
+      selector: `[data-nimo-date-id="${did}"]`,
     });
   }
 
@@ -9685,15 +9685,15 @@ _EXTRACT_SHOWTIMES_JS = r"""(() => {
         /\b(sold\s*out|housefull|unavailable|disabled)\b/i.test(`${sTxt} ${sEl.className || ''} ${sEl.getAttribute('data-status') || ''}`)
       );
       const filling = /\b(filling\s*fast|almost\s*full)\b/i.test(`${sTxt} ${sEl.className || ''}`);
-      const sid = sEl.getAttribute('data-ultron-show-id') || ('u_shw_' + (window.__ultronShowSeq++));
-      sEl.setAttribute('data-ultron-show-id', sid);
+      const sid = sEl.getAttribute('data-nimo-show-id') || ('u_shw_' + (window.__nimoShowSeq++));
+      sEl.setAttribute('data-nimo-show-id', sid);
       showtimes.push({
         time: tmM[1].toUpperCase(),
         format: fmtM ? fmtM[1] : (sEl.getAttribute('data-format') || ''),
         price_hint: prM ? prM[0] : '',
         status: soldOut ? 'sold_out' : (filling ? 'filling_fast' : 'available'),
         available: !soldOut,
-        selector: `[data-ultron-show-id="${sid}"]`,
+        selector: `[data-nimo-show-id="${sid}"]`,
       });
     }
     if (showtimes.length) {
@@ -9705,7 +9705,7 @@ _EXTRACT_SHOWTIMES_JS = r"""(() => {
 
 
 _INSPECT_SEAT_MAP_JS = r"""(() => {
-  window.__ultronSeatSeq = window.__ultronSeatSeq || 1;
+  window.__nimoSeatSeq = window.__nimoSeatSeq || 1;
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const isVis = el => {
     if (!el) return false;
@@ -9769,8 +9769,8 @@ _INSPECT_SEAT_MAP_JS = r"""(() => {
     );
     const status = isUnavail ? 'unavailable' : (isSelected ? 'selected' : 'available');
 
-    const uid = el.getAttribute('data-ultron-seat-id') || ('u_st_' + (window.__ultronSeatSeq++));
-    el.setAttribute('data-ultron-seat-id', uid);
+    const uid = el.getAttribute('data-nimo-seat-id') || ('u_st_' + (window.__nimoSeatSeq++));
+    el.setAttribute('data-nimo-seat-id', uid);
     const rect = el.getBoundingClientRect();
     seats.push({
       seat_id: seatId,
@@ -9780,7 +9780,7 @@ _INSPECT_SEAT_MAP_JS = r"""(() => {
       price_text: priceText,
       price_num: priceNum,
       status,
-      selector: `[data-ultron-seat-id="${uid}"]`,
+      selector: `[data-nimo-seat-id="${uid}"]`,
       x: Math.round(rect.left),
       y: Math.round(rect.top),
     });
@@ -9964,7 +9964,7 @@ class MovieWorkflow:
             r_open = self.client.open(target_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
             task.cli_commands += 1
             if r_open.cancelled:
-                return self.engine.stop_current_task("ULTRON STOP")
+                return self.engine.stop_current_task("NIMO STOP")
             if not r_open.ok:
                 return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=r_open.error)
             obs = self.engine.observe_page(task)
@@ -10137,7 +10137,7 @@ class MovieWorkflow:
             return self.engine.request_user_input(
                 task,
                 "canvas_seat_map",
-                f"The seat map for '{movie}' ({selected_cinema_name or 'selected cinema'}) is rendered as an opaque canvas without DOM seat data. Please pick your seats directly in Chrome and say 'continue' — ULTRON will never guess seat availability.",
+                f"The seat map for '{movie}' ({selected_cinema_name or 'selected cinema'}) is rendered as an opaque canvas without DOM seat data. Please pick your seats directly in Chrome and say 'continue' — NIMO will never guess seat availability.",
             )
 
         if not seat_map.get("has_seat_map"):
@@ -10258,7 +10258,7 @@ class MovieWorkflow:
             "Tier(s)": ", ".join(tiers_used),
             "Estimated Ticket Total": f"₹{int(total_price):,}" if total_price > 0 else "See booking summary",
             "URL": obs.url,
-            "Safety Boundary": "ULTRON will ONLY select & verify your approved seats on the seat map — NEVER reserve, book, or pay automatically.",
+            "Safety Boundary": "NIMO will ONLY select & verify your approved seats on the seat map — NEVER reserve, book, or pay automatically.",
         }
 
         def _do_select_approved_seats_verified() -> dict[str, Any]:
@@ -10614,7 +10614,7 @@ class ResearchWorkflow:
                     r_s = self.client.open(search_url, session=sess, headed=headed, cancel_event=self.engine._cancel_event)
                     task.cli_commands += 1
                     if r_s.cancelled:
-                        return self.engine.stop_current_task("ULTRON STOP")
+                        return self.engine.stop_current_task("NIMO STOP")
                     if r_s.ok:
                         obs_s = self.engine.observe_page(task)
                         if obs_s.gate_type in ("captcha", "login"):
@@ -10635,7 +10635,7 @@ class ResearchWorkflow:
             first_opened = False
             for idx, u in enumerate(target_urls, start=1):
                 if self.engine.is_cancelled():
-                    return self.engine.stop_current_task("ULTRON STOP")
+                    return self.engine.stop_current_task("NIMO STOP")
                 if sources and time.monotonic() >= wall_deadline:
                     break
                 # REAL MULTI-TAB RESEARCH bounded strictly to <=3 tabs (reuses active browser session!)
@@ -10675,7 +10675,7 @@ class ResearchWorkflow:
                 scroll_deltas: list[int] = []
                 for _sp in range(scroll_cap):
                     if self.engine.is_cancelled():
-                        return self.engine.stop_current_task("ULTRON STOP")
+                        return self.engine.stop_current_task("NIMO STOP")
                     sc = self.engine.interactions.scroll_verified(direction="down", px=800, session=sess, cancel_event=self.engine._cancel_event)
                     task.cli_commands += sc.cli_commands
                     delta = int((sc.postcondition or {}).get("delta") or 0)

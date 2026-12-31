@@ -1,5 +1,5 @@
 """
-actions/cloud_watchtower.py — Cloud & Server Watchtower ("DevOps Overseer") for Ultron AI.
+actions/cloud_watchtower.py — Cloud & Server Watchtower ("DevOps Overseer") for NIMO AI.
 
 Monitors live cloud infrastructure, homelab servers, web APIs, and GitHub repository health.
 Audits server response latency, uptime status, and GitHub CI/CD workflows.
@@ -77,7 +77,7 @@ def check_endpoint_health(url: str) -> str:
 
     t0 = time.time()
     try:
-        resp = requests.get(clean_url, timeout=8.0, headers={"User-Agent": "Ultron-DevOps-Sentinel/1.0"})
+        resp = requests.get(clean_url, timeout=8.0, headers={"User-Agent": "NIMO-DevOps-Sentinel/1.0"})
         lat_ms = (time.time() - t0) * 1000
 
         status_badge = "🟢 200 OK" if resp.status_code == 200 else f"⚠️ {resp.status_code} {resp.reason}"
@@ -113,7 +113,7 @@ def probe_fleet() -> str:
         url = item.get("url", "")
         t0 = time.time()
         try:
-            r = requests.get(url, timeout=5.0, headers={"User-Agent": "Ultron-DevOps-Sentinel/1.0"})
+            r = requests.get(url, timeout=5.0, headers={"User-Agent": "NIMO-DevOps-Sentinel/1.0"})
             lat = (time.time() - t0) * 1000
             results.append({"name": name, "url": url, "status": r.status_code, "lat": lat, "ok": r.status_code < 400})
         except Exception:
@@ -150,7 +150,7 @@ def check_github_repo(repo: str) -> str:
     ]
 
     token = _get_github_token()
-    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "Ultron-DevOps-Sentinel/1.0"}
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "NIMO-DevOps-Sentinel/1.0"}
     if token:
         headers["Authorization"] = f"token {token}"
 
@@ -193,7 +193,7 @@ def add_fleet_target(url: str, name: str = "") -> str:
     fleet_name = name or clean_url.split("//")[-1].split("/")[0]
     fleet.append({"name": fleet_name, "url": clean_url})
     _save_fleet(fleet)
-    return f"Target '{fleet_name}' ({clean_url}) registered into Ultron Server Fleet."
+    return f"Target '{fleet_name}' ({clean_url}) registered into NIMO Server Fleet."
 
 
 def cloud_watchtower(parameters: dict, player=None, **kwargs) -> str:
@@ -231,7 +231,7 @@ def cloud_watchtower(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "cloud_watchtower",
     "description": (
-        "Cloud & Server Watchtower ('DevOps Overseer') for Ultron. "
+        "Cloud & Server Watchtower ('DevOps Overseer') for NIMO. "
         "Audits server uptime and response latency across your monitored server fleet (fleet), "
         "checks single website or API endpoint health (health), "
         "monitors GitHub repository commits and open issues (github), "

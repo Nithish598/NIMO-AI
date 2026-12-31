@@ -1,5 +1,5 @@
 """
-actions/event_timeline.py — Real-Time Event Timeline Verification Action for ULTRON.
+actions/event_timeline.py — Real-Time Event Timeline Verification Action for NIMO.
 
 Auto-discovered by core/action_loader.py.
 Determines whether an event is COMPLETED, ONGOING, UPCOMING, POSTPONED, CANCELLED,

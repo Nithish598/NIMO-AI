@@ -558,13 +558,13 @@ class ChromeBrowserAgent:
         try:
             import pyperclip
             prev_clip = pyperclip.paste()
-            pyperclip.copy("__ULTRON_CHROME_CHECK__")
+            pyperclip.copy("__NIMO_CHROME_CHECK__")
             self.inp.select_all()
             time.sleep(0.05)
             self.inp.copy()
             time.sleep(0.07)
             got = pyperclip.paste()
-            observed = "" if got == "__ULTRON_CHROME_CHECK__" else got.strip()
+            observed = "" if got == "__NIMO_CHROME_CHECK__" else got.strip()
             if isinstance(prev_clip, str):
                 pyperclip.copy(prev_clip)
         except Exception:
@@ -773,7 +773,7 @@ class ChromeBrowserAgent:
         try:
             import pyperclip
             prev_clip = pyperclip.paste()
-            sentinel = "__ULTRON_CHROME_READ__"
+            sentinel = "__NIMO_CHROME_READ__"
             pyperclip.copy(sentinel)
             time.sleep(0.03)
             self.inp.hotkey(["ctrl", "l"])

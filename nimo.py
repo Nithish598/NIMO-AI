@@ -1,5 +1,5 @@
 # NIMO — Your Intelligent AI Companion
-# Author: Nithish (https://github.com/Nithish598/astra)
+# Author: Nithish (https://github.com/Nithish598/NIMO-AI)
 # Copyright (c) 2026 Nithish. Original NIMO module.
 """
 nimo.py — Official NIMO (நிமோ) Desktop Application Launcher.
@@ -98,7 +98,7 @@ def launch(argv: list[str] | None = None) -> int:
         APP_DISPLAY_NAME,
         APP_SHORT_TAGLINE,
         APP_VERSION,
-        migrate_legacy_ultron_data,
+        migrate_legacy_assistant_data,
         set_windows_app_user_model_id,
     )
 
@@ -109,7 +109,7 @@ def launch(argv: list[str] | None = None) -> int:
         return _run_self_check(out_path=out_path)
 
     set_windows_app_user_model_id()
-    mig = migrate_legacy_ultron_data()
+    mig = migrate_legacy_assistant_data()
     print(f"[NIMO] Starting {APP_DISPLAY_NAME} — {APP_SHORT_TAGLINE} v{APP_VERSION}")
     if mig.get("assistant_name_migrated"):
         print("[NIMO] Migrated assistant branding cleanly from legacy configuration (all keys preserved).")

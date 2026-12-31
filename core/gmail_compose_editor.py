@@ -2,7 +2,7 @@
 core/gmail_compose_editor.py — Deterministic Email State Machine, Exact Character/Word Editor,
 Rich Gmail HTML Formatting Engine, Windows CF_HTML Clipboard Writer, and AI Professional Email Generator.
 
-ADD-ONLY module for ULTRON Mode B (Gmail Browser Control in Chrome).
+ADD-ONLY module for NIMO Mode B (Gmail Browser Control in Chrome).
 Does NOT modify or interfere with Mode A (core/gmail_agent.py Gmail API OAuth workflow).
 """
 from __future__ import annotations
@@ -1649,7 +1649,7 @@ def _format_flex_target_in_html(
         if ok_c:
             return new_html, True, matched
 
-    # 3. Multi-word punctuation-tolerant contiguous match (e.g. "nithish ultron" -> "Nithish & Ultron")
+    # 3. Multi-word punctuation-tolerant contiguous match (e.g. "nithish nimo" -> "Nithish & NIMO")
     words = [w for w in re.findall(r"[A-Za-z0-9'_]+|[\u0B80-\u0BFF]+", tgt) if w.lower() not in ("and", "&")]
     if len(words) >= 2:
         flex_pat = r"(?:\s*(?:&|,|-|/|\band\b)\s*|\s+)".join(re.escape(w) for w in words)
@@ -1665,7 +1665,7 @@ def _format_flex_target_in_html(
             if ok_c:
                 return new_html, True, matched
 
-        # 4. Separate-word match (e.g. "Nithish" in greeting & "Ultron" in signature)
+        # 4. Separate-word match (e.g. "Nithish" in greeting & "NIMO" in signature)
         distinct_present = [
             w for w in dict.fromkeys(words)
             if re.search(rf"\b{re.escape(w)}\b" if re.match(r"^\w+$", w) else re.escape(w), plain, re.I)

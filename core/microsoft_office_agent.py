@@ -171,6 +171,6 @@ def office_control(args: dict[str, Any]) -> dict[str, Any]:
     if action == "status":
         return {"ok": True, "app": entry.to_dict()}
     if action == "open":
-        from core.mcp_servers.ultron_windows_mcp import tool_win_open_app
+        from core.mcp_servers.nimo_windows_mcp import tool_win_open_app
         return tool_win_open_app({"app": entry.name, "wait_ready": True})
     return {"ok": False, "error": f"Unsupported office_control action '{action}'."}

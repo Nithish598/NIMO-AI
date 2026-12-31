@@ -1,12 +1,12 @@
 """
 core/task_orchestrator.py — Closed-Loop Autonomous Multi-Step Task Orchestrator.
 
-Implements ULTRON's full autonomous execution pipeline:
+Implements NIMO's full autonomous execution pipeline:
     USER REQUEST
-      -> INTENT & TASK DECOMPOSITION (dynamic tool discovery across MCP + Computer-Use + ULTRON)
+      -> INTENT & TASK DECOMPOSITION (dynamic tool discovery across MCP + Computer-Use + NIMO)
       -> STEP-BY-STEP PLANNING
       -> SAFETY GATE CHECK (core/safety_gate.py + EmergencyStopController)
-      -> EXECUTION (MCP tools / Computer-Use / ULTRON actions)
+      -> EXECUTION (MCP tools / Computer-Use / NIMO actions)
       -> OBSERVATION & VERIFICATION (stdout/exit_code, file checks, UIA/ChangeGate)
       -> ERROR RECOVERY / SELF-HEAL / ALTERNATIVE TOOL SELECTION
       -> VERIFIED FINAL RESPONSE + REAL LATENCY TELEMETRY
@@ -29,8 +29,8 @@ from core.autonomous_computer_use import get_computer_use_engine
 from core.mcp_manager import MCPManager, get_mcp_manager
 from core.safety_gate import get_emergency_stop, get_safety_gate
 
-_ULTRON_ROOT = Path(__file__).resolve().parent.parent
-_DEFAULT_PROJECTS_ROOT = _ULTRON_ROOT.parent / "ultron_projects"
+_NIMO_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_PROJECTS_ROOT = _NIMO_ROOT.parent / "nimo_projects"
 
 
 @dataclass
@@ -139,7 +139,7 @@ class AutonomousTaskOrchestrator:
         return None
 
     def _call_llm_json(self, prompt: str, timeout_ms: int = 25000) -> Optional[dict[str, Any]]:
-        """Invoke ULTRON's centralized Gemini ladder (`core/gemini.py`) for dynamic planning/fixing.
+        """Invoke NIMO's centralized Gemini ladder (`core/gemini.py`) for dynamic planning/fixing.
         Returns None cleanly when offline or quota-exhausted so local fallback handles it."""
         try:
             from core import gemini
@@ -200,7 +200,7 @@ class AutonomousTaskOrchestrator:
         return "general_autonomous"
 
     def _execute_tool_step(self, tool_ref: str, args: dict[str, Any]) -> tuple[bool, Any, str]:
-        """Dispatch a single planned step to MCP, UnifiedComputerUseEngine, or ULTRON ActionRegistry."""
+        """Dispatch a single planned step to MCP, UnifiedComputerUseEngine, or NIMO ActionRegistry."""
         stop_msg = self._check_stop()
         if stop_msg:
             return False, None, stop_msg
@@ -249,7 +249,7 @@ class AutonomousTaskOrchestrator:
                 return bool(r.get("ok")), r, "" if r.get("ok") else r.get("message", "focus_window failed")
             return False, None, f"Unsupported computer op: {op}"
 
-        if tool_ref.startswith("ultron:") and self.action_runner is not None:
+        if tool_ref.startswith("nimo:") and self.action_runner is not None:
             action_name = tool_ref.split(":", 1)[1]
             out = self.action_runner(action_name, args)
             ok = not str(out).lower().startswith(("error", "tool '", "failed", "[safety_denied]"))
@@ -278,7 +278,7 @@ class AutonomousTaskOrchestrator:
 
         # 1. Plan files (LLM dynamic plan first; clean local Python template fallback if offline)
         t_plan = time.perf_counter()
-        slug = re.sub(r"[^a-z0-9]+", "_", goal.lower()).strip("_")[:36] or "ultron_app"
+        slug = re.sub(r"[^a-z0-9]+", "_", goal.lower()).strip("_")[:36] or "nimo_app"
         proj_path = (project_dir or (self.projects_root / slug)).resolve()
 
         plan: Optional[dict[str, Any]] = None
@@ -337,7 +337,7 @@ class AutonomousTaskOrchestrator:
             report.steps.append(sr)
             return sr
 
-        s_dir = _record_step("Create project directory", "mcp:ultron_workspace.fs_mkdir", {"path": str(proj_path)})
+        s_dir = _record_step("Create project directory", "mcp:nimo_workspace.fs_mkdir", {"path": str(proj_path)})
         if not s_dir.ok:
             report.summary = f"Failed to create project folder {proj_path}: {s_dir.error}"
             report.metrics["total_ms"] = round((time.perf_counter() - t_start) * 1000.0, 2)
@@ -352,7 +352,7 @@ class AutonomousTaskOrchestrator:
             fpath = (proj_path / rel_name).resolve()
             sr = _record_step(
                 f"Write {rel_name}",
-                "mcp:ultron_workspace.fs_write_file",
+                "mcp:nimo_workspace.fs_write_file",
                 {"path": str(fpath), "content": str(source_code)},
                 verify_fn=lambda _o, p=fpath: (p.is_file() and p.stat().st_size > 0, f"{p} was not written"),
             )
@@ -374,7 +374,7 @@ class AutonomousTaskOrchestrator:
 
             sr_test = _record_step(
                 f"Run test suite (attempt {attempt})",
-                "mcp:ultron_workspace.run_shell",
+                "mcp:nimo_workspace.run_shell",
                 {"command": test_cmd, "cwd": str(proj_path), "timeout_s": 30},
             )
             data = sr_test.output if isinstance(sr_test.output, dict) else {}
@@ -408,7 +408,7 @@ class AutonomousTaskOrchestrator:
         if tests_passed and run_cmd:
             sr_run = _record_step(
                 "Run application smoke check",
-                "mcp:ultron_workspace.run_shell",
+                "mcp:nimo_workspace.run_shell",
                 {"command": run_cmd, "cwd": str(proj_path), "timeout_s": 20},
             )
             rdata = sr_run.output if isinstance(sr_run.output, dict) else {}
@@ -501,7 +501,7 @@ class AutonomousTaskOrchestrator:
         for fname, new_src in patched_files.items():
             fpath = written_files[fname]
             ok, _out, err = self._execute_tool_step(
-                "mcp:ultron_workspace.fs_write_file",
+                "mcp:nimo_workspace.fs_write_file",
                 {"path": str(fpath), "content": new_src},
             )
             report.repairs.append({
@@ -518,7 +518,7 @@ class AutonomousTaskOrchestrator:
         py = f'& "{sys.executable}"'
         low = goal.lower()
         if "calculator" in low or "calc" in low:
-            app_py = '''"""Clean, safe calculator module + CLI generated by ULTRON Autonomous Orchestrator."""
+            app_py = '''"""Clean, safe calculator module + CLI generated by NIMO Autonomous Orchestrator."""
 from __future__ import annotations
 
 import ast
@@ -697,8 +697,8 @@ if __name__ == "__main__":
         # Run MCP web_research
         step_idx += 1
         t0 = time.perf_counter()
-        ok_web, web_data, web_err = self._execute_tool_step("mcp:ultron_workspace.web_research", {"query": query, "max_results": 5})
-        report.steps.append(StepResult(step_idx, f"Research '{query}' via MCP", "mcp:ultron_workspace.web_research", {"query": query}, ok_web, round((time.perf_counter() - t0) * 1000.0, 2), web_data, web_err, verified=ok_web))
+        ok_web, web_data, web_err = self._execute_tool_step("mcp:nimo_workspace.web_research", {"query": query, "max_results": 5})
+        report.steps.append(StepResult(step_idx, f"Research '{query}' via MCP", "mcp:nimo_workspace.web_research", {"query": query}, ok_web, round((time.perf_counter() - t0) * 1000.0, 2), web_data, web_err, verified=ok_web))
 
         sources = (web_data.get("results") or []) if isinstance(web_data, dict) else []
 
@@ -749,11 +749,11 @@ if __name__ == "__main__":
         step_idx += 1
         t0 = time.perf_counter()
         ok_w, w_out, w_err = self._execute_tool_step(
-            "mcp:ultron_workspace.fs_write_file",
+            "mcp:nimo_workspace.fs_write_file",
             {"path": str(out_file), "content": content_md},
         )
         verified_file = bool(ok_w and out_file.is_file() and out_file.stat().st_size > 0)
-        report.steps.append(StepResult(step_idx, f"Save plan to {out_file.name}", "mcp:ultron_workspace.fs_write_file", {"path": str(out_file)}, verified_file, round((time.perf_counter() - t0) * 1000.0, 2), w_out, w_err, verified=verified_file))
+        report.steps.append(StepResult(step_idx, f"Save plan to {out_file.name}", "mcp:nimo_workspace.fs_write_file", {"path": str(out_file)}, verified_file, round((time.perf_counter() - t0) * 1000.0, 2), w_out, w_err, verified=verified_file))
 
         if verified_file:
             report.artifacts.append(str(out_file))

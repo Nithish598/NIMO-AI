@@ -1,6 +1,6 @@
 """
 core/audio_preprocess.py — Non-Destructive Audio Preprocessing, Bounded PCM Ring Buffer &
-Torch-Free Silero VAD ONNX Engine for ULTRON.
+Torch-Free Silero VAD ONNX Engine for NIMO.
 
 Designed strictly for CPU-only Windows 11 (Python 3.14, Intel UHD 620, 8.46 GB RAM):
   - Gentle Adaptive Soft-AGC + tanh soft-knee limiter (preserves consonant clarity for

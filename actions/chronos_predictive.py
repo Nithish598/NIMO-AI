@@ -1,5 +1,5 @@
 """
-actions/chronos_predictive.py — Project Chronos: Predictive Proactive Engine for Ultron AI.
+actions/chronos_predictive.py — Project Chronos: Predictive Proactive Engine for NIMO AI.
 
 Anticipates user intent, provides situational context briefings, monitors active workflows,
 detects developer fatigue/ergonomic strain, and engages Tactical Gaming/Render Overdrive Mode.
@@ -95,7 +95,7 @@ def _get_active_window_info() -> tuple[str, str]:
 
 def set_overdrive_mode(enable: bool = True) -> str:
     """
-    Engages or disengages Ultron Overdrive Mode:
+    Engages or disengages NIMO Overdrive Mode:
     1. Sets Windows power scheme to High / Ultimate Performance.
     2. Trims memory working sets of idle background processes.
     3. Optimizes CPU process priority for active workloads.
@@ -192,13 +192,13 @@ def get_predictive_briefing() -> str:
 
     # Predictive Intent Guidance
     if focus_duration_mins >= 90:
-        lines.append("[REC] Ultron Recommendation: Continuous focus threshold exceeded. Recommend a 5-minute cognitive reset.")
+        lines.append("[REC] NIMO Recommendation: Continuous focus threshold exceeded. Recommend a 5-minute cognitive reset.")
     elif proc_cat == "Gaming" and not _OVERDRIVE_ACTIVE:
-        lines.append("[REC] Ultron Recommendation: Gaming workload detected. Say 'Ultron engage Overdrive' to optimize performance.")
+        lines.append("[REC] NIMO Recommendation: Gaming workload detected. Say 'NIMO engage Overdrive' to optimize performance.")
     elif proc_cat == "Development":
-        lines.append("[REC] Ultron Recommendation: Development matrix active. Background sentry protocols standing by.")
+        lines.append("[REC] NIMO Recommendation: Development matrix active. Background sentry protocols standing by.")
     else:
-        lines.append("[REC] Ultron Status: Workstation nominal. All predictive telemetry synchronized.")
+        lines.append("[REC] NIMO Status: Workstation nominal. All predictive telemetry synchronized.")
 
     return "\n".join(lines)
 
@@ -298,7 +298,7 @@ def chronos_predictive(parameters: dict, player=None, **kwargs) -> str:
 TOOL = {
     "name": "chronos_predictive",
     "description": (
-        "Project Chronos: Predictive Proactive Engine & Overdrive Watchdog for Ultron. "
+        "Project Chronos: Predictive Proactive Engine & Overdrive Watchdog for NIMO. "
         "Delivers comprehensive situational intelligence briefings (briefing), "
         "engages high-performance gaming/render overdrive mode (overdrive), "
         "predicts user intent based on active foreground workstation activity (predict), "

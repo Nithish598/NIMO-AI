@@ -125,7 +125,7 @@ class StdioMCPClient:
                 {
                     "protocolVersion": MCP_PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
-                    "clientInfo": {"name": "ultron-mcp-client", "version": "1.0.0"},
+                    "clientInfo": {"name": "nimo-mcp-client", "version": "1.0.0"},
                 },
                 timeout_s=min(self.timeout_s, 15.0),
             )
@@ -334,7 +334,7 @@ class HttpMCPClient:
             {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "clientInfo": {"name": "ultron-mcp-client", "version": "1.0.0"},
+                "clientInfo": {"name": "nimo-mcp-client", "version": "1.0.0"},
             },
         )
         self.server_info = dict((res or {}).get("serverInfo") or {})

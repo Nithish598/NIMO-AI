@@ -1,19 +1,19 @@
 # Third-Party Open-Source Notices & Attribution
 
 Copyright (c) 2026 Nithish.  
-Original ULTRON contributions, architectural enhancements, autonomous browser intelligence, UI/character integrations, MCP servers, and workflow modules.  
+Original NIMO contributions, architectural enhancements, autonomous browser intelligence, UI/character integrations, MCP servers, and workflow modules.  
 Third-party components, upstream code, and external dependencies remain subject to their respective licenses and copyright notices below.
 
 ---
 
 ## 1. Upstream Base Repository
 
-### Ultron (Upstream Foundation)
+### NIMO (Upstream Foundation)
 - **Upstream Repository:** https://github.com/AbuZar-Ansarii/Ultron
 - **Upstream Author:** Mohd Abuzar (`AbuZar-Ansarii`)
 - **Upstream Baseline Commit:** `1f16aa1` (October 2026, `101` baseline files)
 - **Upstream License Claim:** The upstream `README.md` stated *"This project is licensed under the MIT License"*, though no standalone `LICENSE` file was committed in the upstream repository. (See `LICENSE_REVIEW.md` for details.)
-- **Upstream Lineage Note:** Inherited setup boilerplate originally carried `"MARK LIV"` strings from an earlier assistant template (rebranded to ULTRON in this repository while preserving upstream attribution).
+- **Upstream Lineage Note:** Inherited setup boilerplate originally carried `"MARK LIV"` strings from an earlier assistant template (rebranded to NIMO in this repository while preserving upstream attribution).
 - **Modifications & Extensions by Nithish:** Expanded from `101` upstream files to `438+` files (`337` newly authored modules/assets and extensive modifications across `374` files), adding the Vercel Agent Browser autonomous engine, Universal Google Forms engine, 4-store E-Commerce & 4-app Food/Grocery workflows, Travel/Movie/Deep Research engines, 5 built-in MCP servers (64 tools), MediaPipe Hand/Face/Eye tracking + One Euro filtering, Tamil-first Gemini Live language controller, 3D Kawaii OpenGL avatar & glassmorphism UI, Gmail browser/API agents, YouTube 4K/ad-skip agent, Paint vector drawing agent, Chess engine, and independent verification/safety layers.
 
 ---
@@ -59,7 +59,7 @@ SOFTWARE.
 - **Used / Adapted Components:**
   - 4-layer Windows Safety Gate rules (cmd/PowerShell obfuscation normalization, cross-command typed-line assembly, destructive/credential/payment confirmation floors, `msvcrt.locking` single-active-agent lock) adapted into `core/safety_gate.py`.
   - Low-level Win32 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` Esc×2 emergency stop and `OUR_TAG = 0x05C7D1FE` self-input tagging adapted into `core/safety_gate.py` and `core/autonomous_computer_use.py`.
-  - 3-stage Screen `ChangeGate` (luma diff + 4×4 cell diff with caret-blink filtering), 6-clock telemetry, and MCP desktop-tool schema conventions adapted into `core/autonomous_computer_use.py`, `core/mcp_servers/ultron_desktop_mcp.py`, and `core/task_orchestrator.py`.
+  - 3-stage Screen `ChangeGate` (luma diff + 4×4 cell diff with caret-blink filtering), 6-clock telemetry, and MCP desktop-tool schema conventions adapted into `core/autonomous_computer_use.py`, `core/mcp_servers/nimo_desktop_mcp.py`, and `core/task_orchestrator.py`.
 
 ```text
 MIT License
@@ -107,9 +107,9 @@ SOFTWARE.
 
 ## 3. Key Third-Party Python Libraries (Installed via `requirements.txt`)
 
-ULTRON depends on external open-source Python packages installed separately via `pip` (not vendored in this repository), including:
+NIMO depends on external open-source Python packages installed separately via `pip` (not vendored in this repository), including:
 
-| Library | License | Role in ULTRON |
+| Library | License | Role in NIMO |
 | :--- | :--- | :--- |
 | **PyQt6** (Riverbank Computing / Qt) | GPLv3 / Commercial | Desktop GUI windowing, widgets, multimedia, and OpenGL rendering (`ui.py`, `core/kawaii_gl_renderer.py`). |
 | **google-genai** | Apache-2.0 | Gemini Live bidirectional streaming and REST reasoning. |

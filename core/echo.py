@@ -296,7 +296,7 @@ class SpeechActivityGate:
       - Adapts smoothly to steady ambient background noise (fans, AC, room hum).
       - Rejects sharp impulse transients (keyboard clicks, mouse clicks, desk taps) via
         sub-frame peak-to-median envelope ratio and high-frequency click energy ratio.
-      - Rejects assistant TTS playback & echo tail blocks so ULTRON never wakes itself up.
+      - Rejects assistant TTS playback & echo tail blocks so NIMO never wakes itself up.
       - Requires sustained human voice-band energy (180..3400 Hz) across `required_blocks`
         consecutive blocks (~256 ms) before declaring valid user speech.
     """
