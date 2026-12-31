@@ -7995,6 +7995,17 @@ class FoodGroceryWorkflow:
         cart_info = self._ensure_food_cart_open(task=task, sess=sess, plat=plat)
         items = cart_info.get("items") or []
         if not items:
+            if item_name and delta >= 0:
+                return self.run(
+                    query=item_name,
+                    platform=plat,
+                    item=item_name,
+                    quantity=max(1, int(quantity or 1)),
+                    prepare_order=True,
+                    headed=headed,
+                    user_request=user_request or f"Add {item_name} to cart on {plat_name}",
+                    _existing_task=task,
+                )
             return self.engine.finish_task(task, BrowserTaskStatus.FAILED, error=f"Your {plat_name} cart appears to be empty.")
 
         target_item = items[0]
@@ -8006,6 +8017,17 @@ class FoodGroceryWorkflow:
             )
             if hit:
                 target_item = hit
+            elif delta >= 0 and not any(k in (user_request or "").lower() for k in ("increase", "decrease", "reduce", "maathu")):
+                return self.run(
+                    query=item_name,
+                    platform=plat,
+                    item=item_name,
+                    quantity=max(1, int(quantity or 1)),
+                    prepare_order=True,
+                    headed=headed,
+                    user_request=user_request or f"Add {item_name} to cart on {plat_name}",
+                    _existing_task=task,
+                )
 
         before_qty = int(target_item.get("quantity") or 1)
         desired_qty = max(0, (before_qty + int(delta)) if delta else int(quantity or 1))
@@ -9202,6 +9224,7 @@ class FoodGroceryWorkflow:
 
             if pick is None:
                 it_low = _norm_food_str(item)
+                # Tier 1: Exact normalized title / title+restaurant match
                 exact = _narrow_by_unit_or_price([
                     o for o in filtered
                     if _norm_food_str(o["name"]) == it_low
@@ -9213,37 +9236,62 @@ class FoodGroceryWorkflow:
                 elif len(exact) > 1 and (want_unit or want_price_hint is not None):
                     pick = exact[0]
                 else:
-                    matches = _narrow_by_unit_or_price([
+                    # Tier 2: Strict verbatim substring match BEFORE fuzzy token overlap!
+                    # Prevents 'ACT II Ready To Eat Popcorn | Butter Flavour' from colliding with 'Cheese Burst' or 'Sour Cream'
+                    substr_hits = _narrow_by_unit_or_price([
                         o for o in filtered
-                        if (it_low and (
+                        if it_low and (
                             it_low in _norm_food_str(o["name"])
                             or _norm_food_str(o["name"]) in it_low
-                            or it_low in _norm_food_str(o.get("restaurant", ""))
                             or it_low in _norm_food_str(f"{o['name']} {o.get('restaurant', '')}")
                             or it_low in _norm_food_str(f"{o.get('restaurant', '')} {o['name']}")
-                            or _token_overlap_score(it_low, _norm_food_str(o["name"])) >= 0.72
-                            or _token_overlap_score(it_low, _norm_food_str(f"{o['name']} {o.get('restaurant', '')}")) >= 0.72
-                            or (o.get("restaurant") and _token_overlap_score(it_low, _norm_food_str(o.get("restaurant", ""))) >= 0.75)
-                        ))
+                        )
                     ])
-                    if len(matches) == 1:
-                        pick = matches[0]
-                    elif len(matches) > 1:
-                        # If all matches belong to the SAME chosen restaurant (e.g. user said "SS Hyderabad Biryani"),
-                        # pick the dish best matching clean_q rather than looping ambiguity forever!
-                        uniq_rests = {_norm_food_str(m.get("restaurant", "")) for m in matches if m.get("restaurant")}
-                        if len(uniq_rests) == 1 and clean_q:
+                    if len(substr_hits) == 1:
+                        pick = substr_hits[0]
+                    elif len(substr_hits) > 1:
+                        uniq_rests_s = {_norm_food_str(m.get("restaurant", "")) for m in substr_hits if m.get("restaurant")}
+                        if len(uniq_rests_s) == 1 and clean_q:
                             q_norm = _norm_food_str(clean_q)
-                            q_hits = [m for m in matches if q_norm in _norm_food_str(m["name"])]
-                            pick = sorted(q_hits or matches, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
-                        elif want_unit and all(_unit_matches(want_unit, m) for m in matches):
-                            pick = matches[0]
+                            q_hits = [m for m in substr_hits if q_norm in _norm_food_str(m["name"])]
+                            pick = sorted(q_hits or substr_hits, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
+                        elif want_unit and all(_unit_matches(want_unit, m) for m in substr_hits):
+                            pick = substr_hits[0]
+                        elif re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+                            pick = sorted(substr_hits, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
                         else:
-                            ambiguous_opts = matches[:6]
+                            ambiguous_opts = substr_hits[:6]
                     else:
-                        ambiguous_opts = filtered[:6]
+                        # Tier 3: Fuzzy token-overlap / restaurant-only fallback
+                        matches = _narrow_by_unit_or_price([
+                            o for o in filtered
+                            if (it_low and (
+                                it_low in _norm_food_str(o.get("restaurant", ""))
+                                or _token_overlap_score(it_low, _norm_food_str(o["name"])) >= 0.72
+                                or _token_overlap_score(it_low, _norm_food_str(f"{o['name']} {o.get('restaurant', '')}")) >= 0.72
+                                or (o.get("restaurant") and _token_overlap_score(it_low, _norm_food_str(o.get("restaurant", ""))) >= 0.75)
+                            ))
+                        ])
+                        if len(matches) == 1:
+                            pick = matches[0]
+                        elif len(matches) > 1:
+                            uniq_rests = {_norm_food_str(m.get("restaurant", "")) for m in matches if m.get("restaurant")}
+                            if len(uniq_rests) == 1 and clean_q:
+                                q_norm = _norm_food_str(clean_q)
+                                q_hits = [m for m in matches if q_norm in _norm_food_str(m["name"])]
+                                pick = sorted(q_hits or matches, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
+                            elif want_unit and all(_unit_matches(want_unit, m) for m in matches):
+                                pick = matches[0]
+                            elif re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+                                pick = sorted(matches, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
+                            else:
+                                ambiguous_opts = matches[:6]
+                        else:
+                            ambiguous_opts = filtered[:6]
         elif len(filtered) == 1:
             pick = filtered[0]
+        elif filtered and re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+            pick = sorted(filtered, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
         else:
             ambiguous_opts = filtered[:6]
 
@@ -9260,7 +9308,7 @@ class FoodGroceryWorkflow:
             return self.engine.request_user_input(
                 task,
                 "food_grocery_selection",
-                f"Multiple {category} options match on {plat_name}:\n" + "\n".join(opts_text) + "\nWhich exact item should I add to your cart?",
+                f"[NOT ADDED TO CART YET — DO NOT SAY IT WAS ADDED; ASK BOSS TO PICK ONE] Multiple {category} options match on {plat_name}:\n" + "\n".join(opts_text) + "\nWhich exact item should I add to your cart?",
                 missing_fields=["selected_product"],
                 resume_cb=lambda u: self.run(
                     query=clean_q, platform=plat,

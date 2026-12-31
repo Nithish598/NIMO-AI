@@ -609,6 +609,26 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                     delta_val = -1
                 else:
                     qty_val = 1
+            # If Gemini Live called cart_quantity with select_product + "add ... to cart" (NOT qty inc/dec),
+            # route straight to FoodGroceryWorkflow/ShoppingWorkflow so adding a new item to an empty cart works!
+            _sel_p = str(params.get("select_product") or "").strip()
+            _is_new_add_misroute = bool(
+                _sel_p
+                and not delta_val
+                and any(k in gl for k in ("add ", "order ", "to cart", "into cart"))
+                and not any(k in gl for k in ("increase", "decrease", "reduce", "change quantity", "update quantity", "change qty", "update qty", "maathu"))
+            )
+            if _is_new_add_misroute and _food_plat_resolved:
+                res = mgr.food.run(
+                    query=str(params.get("query") or _sel_p),
+                    platform=_food_plat_resolved,
+                    item=_sel_p,
+                    quantity=max(1, qty_val),
+                    prepare_order=True,
+                    headed=bool(params.get("headed", True)),
+                    user_request=str(params.get("goal") or _sel_p),
+                )
+                return json.dumps(res, ensure_ascii=False)
             if _food_plat_resolved:
                 res = mgr.food.update_food_cart_quantity(
                     platform=_food_plat_resolved,
