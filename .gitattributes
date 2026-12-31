@@ -1,0 +1,2 @@
+# Ensure ULTRON's C# Windows UIA helper is recognized by GitHub Linguist
+vendor/windows-helper.cs linguist-vendored=false

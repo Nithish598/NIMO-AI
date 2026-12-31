@@ -717,6 +717,23 @@ class DashboardServer:
             from fastapi.responses import RedirectResponse
             return RedirectResponse(_CRYPTOJS_CDN)
 
+        # serve ULTRON dashboard stylesheets & client scripts
+        @app.get("/static/{asset_name}")
+        async def serve_dashboard_asset(asset_name: str):
+            allowed = {
+                "app.css": "text/css",
+                "app.js": "application/javascript",
+                "login.css": "text/css",
+                "login.js": "application/javascript",
+            }
+            media = allowed.get(asset_name)
+            if not media:
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            fp = STATIC_DIR / asset_name
+            if fp.is_file():
+                return FileResponse(str(fp), media_type=media)
+            return JSONResponse({"error": "Asset missing"}, status_code=404)
+
         @app.get("/login", response_class=HTMLResponse)
         async def login_page():
             return HTMLResponse(self._login_html)

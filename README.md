@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/ultron_github_hero.png" alt="ULTRON — Intelligent AI Desktop Assistant Hero Banner" width="100%" />
+<img src="docs/assets/ultron_ui_dark.png" alt="ULTRON — Intelligent AI Desktop Assistant Running on Windows 11" width="100%" />
 
 # ULTRON
 
@@ -33,10 +33,6 @@
 **ULTRON** is a multimodal AI desktop assistant engineered for Windows 11 by **Nithish**. It connects real-time conversational AI with deterministic web automation, native Windows desktop control, real-time computer vision, persistent local memory, and a live 3D OpenGL interface inside a single cohesive system.
 
 Designed for practical everyday workflows rather than isolated demos, ULTRON interprets natural-language voice and text commands, plans multi-step operations across browsers and desktop applications, verifies execution outcomes through live DOM, UI Automation, and visual checks, and enforces explicit human-in-the-loop safety gates before sensitive actions.
-
-<div align="center">
-<img src="docs/assets/ultron_feature_banner.png" alt="ULTRON Core Capability Pillars" width="100%" />
-</div>
 
 ---
 
@@ -91,17 +87,21 @@ Every consequential operation passes through independent postcondition verificat
 
 ## 3D Kawaii Assistant Interface
 
-<div align="center">
-<img src="docs/assets/ultron_character_showcase.png" alt="ULTRON Original 3D Kawaii Character Showcase" width="100%" />
-</div>
-
-### Live Desktop Application
+### Workspace View — Settings, `About ULTRON` & Live Activity Log
 
 <div align="center">
-<img src="docs/assets/ultron_ui_dark.png" alt="ULTRON Running Desktop Interface on Windows 11" width="95%" />
+<img src="docs/assets/ultron_ui_workspace.png" alt="ULTRON Desktop Workspace with Settings Drawer, About ULTRON, and Activity Log" width="100%" />
 </div>
 
-*Live capture of ULTRON running on Windows 11: centered real-time 3D OpenGL Kawaii character, status indicator, animated multi-color voice waveform, translucent glassmorphism chat input bar, and collapsible Settings & Activity Log drawers.*
+*Live capture of ULTRON's interactive workspace on Windows 11: centered real-time 3D OpenGL Kawaii character with luminous reflection and audio waveform, left Settings drawer (`Voice Synthesis`, `Appearance`, `Memory`, `Gmail`, and `About ULTRON`), and right real-time Activity Log.*
+
+### Frosted Light Theme Mode
+
+<div align="center">
+<img src="docs/assets/ultron_ui_light.png" alt="ULTRON Desktop Interface in Light Theme Mode" width="100%" />
+</div>
+
+*ULTRON running in Light Theme mode with frosted glassmorphism controls, live `Online` indicator, multi-color audio waveform, and radiant 3D Kawaii presence.*
 
 ---
 
@@ -176,6 +176,27 @@ ULTRON's capabilities are documented across **150 ordered, source-verified featu
 ---
 
 ## Technology Stack
+
+<div align="center">
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![C#](https://img.shields.io/badge/C%23-239120?style=flat-square&logo=csharp&logoColor=white)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite%20%2B%20FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Gemini Live](https://img.shields.io/badge/Gemini%20Live-4285F4?style=flat-square&logo=googlegemini&logoColor=white)
+![PyQt6](https://img.shields.io/badge/PyQt6-41CD52?style=flat-square&logo=qt&logoColor=white)
+![OpenGL](https://img.shields.io/badge/OpenGL-5586A4?style=flat-square&logo=opengl&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white)
+![MediaPipe](https://img.shields.io/badge/MediaPipe-0097A7?style=flat-square&logo=google&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-2EAD33?style=flat-square&logo=playwright&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-005CED?style=flat-square&logo=onnx&logoColor=white)
+![NumPy](https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white)
+![MCP](https://img.shields.io/badge/Model%20Context%20Protocol-6D28D9?style=flat-square)
+
+</div>
 
 Every technology below is verified directly against the repository's source files, imports, and configuration manifests:
 
