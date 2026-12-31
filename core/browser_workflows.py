@@ -593,6 +593,7 @@ def parse_food_grocery_request(
     clean_q = re.sub(r"\[[^\]]+\]", " ", clean_q)
     clean_q = re.sub(
         r"(?i)\b(?:ultron|please|order|buy|add|get\s+me|want\s+to|find|search\s+for|compare|best|top|some|any|good|"
+        r"random(?:a|-a|\s+ma)?|edhavadhu|yedhavadhu|edhaachum|whichever|"
         r"restaurants?|groceries|grocery|to\s+(?:my\s+)?cart|into\s+(?:my\s+)?cart|and\s+proceed(?:\s+to\s+(?:checkout|payment|review))?|"
         r"proceed\s+to\s+(?:checkout|payment|review)|and\s+change\s+quantity\s+to\s+\d+|change\s+quantity\s+to\s+\d+|"
         r"and\s+show\s+me\s+checkout|show\s+me\s+checkout|"
@@ -9091,7 +9092,11 @@ class FoodGroceryWorkflow:
         if not prepare_order:
             task.remaining_steps = []
             out = self.engine.finish_task(task, BrowserTaskStatus.COMPLETED_AND_VERIFIED)
-            out["message"] = summary
+            out["message"] = (
+                "[SEARCH RESULTS ONLY — NOTHING HAS BEEN ADDED TO CART YET; DO NOT CLAIM AN ITEM WAS ADDED TO CART. "
+                "Briefly read the top options and ask Boss which exact item to add.]\n"
+                + summary
+            )
             return out
 
         # Ambiguity-safe item/restaurant selection: NEVER blindly pick items[0] when multiple options match!
@@ -9257,7 +9262,7 @@ class FoodGroceryWorkflow:
                             pick = sorted(q_hits or substr_hits, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
                         elif want_unit and all(_unit_matches(want_unit, m) for m in substr_hits):
                             pick = substr_hits[0]
-                        elif re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+                        elif re.search(r"\b(?:random(?:a|-a|\s+ma)?|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
                             pick = sorted(substr_hits, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
                         else:
                             ambiguous_opts = substr_hits[:6]
@@ -9282,7 +9287,7 @@ class FoodGroceryWorkflow:
                                 pick = sorted(q_hits or matches, key=lambda o: (len(_norm_food_str(o["name"])), o.get("price_num") or 9999))[0]
                             elif want_unit and all(_unit_matches(want_unit, m) for m in matches):
                                 pick = matches[0]
-                            elif re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+                            elif re.search(r"\b(?:random(?:a|-a|\s+ma)?|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
                                 pick = sorted(matches, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
                             else:
                                 ambiguous_opts = matches[:6]
@@ -9290,7 +9295,7 @@ class FoodGroceryWorkflow:
                             ambiguous_opts = filtered[:6]
         elif len(filtered) == 1:
             pick = filtered[0]
-        elif filtered and re.search(r"\b(?:random|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
+        elif filtered and re.search(r"\b(?:random(?:a|-a|\s+ma)?|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I):
             pick = sorted(filtered, key=lambda o: (-(o.get("rating_num") or 0.0), o.get("price_num") or 9999))[0]
         else:
             ambiguous_opts = filtered[:6]
@@ -9595,7 +9600,10 @@ class FoodGroceryWorkflow:
 
         # Streamlined live cart-add (matches Flipkart UX when user already logged in & explicitly asked to order);
         # local mock fixtures keep the explicit WAITING_FOR_USER_AUTHORIZATION gate unchanged!
-        if not is_local_mock and item:
+        _explicit_random = bool(
+            re.search(r"\b(?:random(?:a|-a|\s+ma)?|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", user_request or "", re.I)
+        )
+        if not is_local_mock and (item or _explicit_random):
             return _do_add_food_to_cart_verified()
 
         task.remaining_steps = [

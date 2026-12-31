@@ -892,6 +892,10 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
             min_r = float(min_r_raw) if isinstance(min_r_raw, (int, float)) and 1.0 <= float(min_r_raw) <= 5.0 else None
             p2p_raw = params.get("proceed_to_payment")
             p2p = bool(p2p_raw) if isinstance(p2p_raw, bool) else None
+            _is_random_order = bool(
+                _re_fg.search(r"\b(?:random(?:a|-a|\s+ma)?|any\s+one|pick\s+any|choose\s+any|whichever|edhavadhu\s+onnu)\b", goal_low, _re_fg.I)
+                and _re_fg.search(r"\b(?:order|add|cart|podu|potru|podunga|pannu)\b", goal_low, _re_fg.I)
+            )
             res = mgr.food.run(
                 query=query,
                 platform=food_site,
@@ -905,6 +909,7 @@ def autonomous_browser(parameters: dict[str, Any], player=None, **kwargs) -> str
                 prepare_order=(
                     bool(params.get("prepare_checkout", False))
                     or (bool(params.get("select_product")) and _has_explicit_cart_intent(goal_low))
+                    or _is_random_order
                 ),
                 proceed_to_payment=p2p,
                 url=str(params.get("url") or ""),
