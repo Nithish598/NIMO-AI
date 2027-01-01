@@ -37,7 +37,7 @@ class VoiceProfile:
     warp_enabled: bool       # Legacy DSP warp (ALWAYS False for ElevenLabs & female/Kawaii voices)
     warp_intensity: float    # 0.0 – 1.0
     language: str            # Active response language key: ta | en | hi | te
-    tts_backend: str = "gemini_tts"
+    tts_backend: str = "gemini_live"
     gemini_tts_voice_id: str = "voice_mznpkpibx47j"
     gemini_tts_model_id: str = "models/gemini-3.8-flash-tts"
     elevenlabs_voice_id: str = "NVKYqXqaAutNSnFBtuk6"

@@ -182,6 +182,7 @@ _LADDERS = {
 LIVE_MODELS = (
     "models/gemini-3.1-flash-live-preview",
     "models/gemini-2.5-flash-native-audio-latest",
+    "models/gemini-2.5-flash-native-audio-preview-12-2025",
 )
 
 # The Live model to use for one-shot calls. main.py owns the real one; this is
@@ -274,6 +275,8 @@ def is_gone_error(err: str) -> bool:
     """The model is not there, or not ours to use — a different thing from busy."""
     low = err.lower()
     return ("404" in err or "not found" in low or "is not supported" in low
+            or "not supported for" in low or "is not enabled" in low
+            or "unsupported model" in low or "1008" in err
             or "permission" in low or "403" in err)
 
 
@@ -348,6 +351,12 @@ def api_key(refresh: bool = False) -> str:
                     resolved = str(data.get("gemini_api_key") or "").strip()
             except Exception:
                 resolved = ""
+        try:
+            from core.secure_credentials import is_placeholder_api_key
+            if is_placeholder_api_key(resolved):
+                resolved = ""
+        except Exception:
+            pass
         _cached_key = resolved
         return _cached_key
 

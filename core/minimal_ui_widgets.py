@@ -2921,6 +2921,11 @@ class GlassSettingsDrawer(QWidget):
             self.update_connection_status("ERROR", "Enter a Gemini API key first.")
             return
         try:
+            from core.secure_credentials import validate_gemini_api_key_format
+            ok_fmt, msg_fmt = validate_gemini_api_key_format(k)
+            if not ok_fmt:
+                self.update_connection_status("ERROR", msg_fmt)
+                return
             from memory.config_manager import save_api_keys, is_existing_configured_user
             # Preserve existing activation for configured users; unactivated users still click ACTIVATE NIMO
             mark = None if is_existing_configured_user() else False

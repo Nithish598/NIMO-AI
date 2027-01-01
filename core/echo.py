@@ -237,9 +237,14 @@ class EchoGuard:
                     best_res, best_level = ratio, ref_level
             self._last_sim = 1.0 - best_res
 
-            # Nothing in the window explained it at all — that is not our sound.
+            # Nothing in the window explained it cleanly — only treat as user speech
+            # if output really wasn't active recently, or after sustained loudness.
             if best_level <= 0.0:
-                return True
+                recent_out = max((h[2] for h in self._hist if t - h[0] <= _HISTORY_S), default=0.0)
+                if recent_out <= 0.05:
+                    return True
+                self._run += 1
+                return self._run >= 2
 
             # Learning happens in two stages, and the order matters both times.
             #

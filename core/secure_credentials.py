@@ -117,10 +117,48 @@ def mask_secret(secret: str) -> str:
     return f"{s[:4]}…{s[-4:]}"
 
 
+_PLACEHOLDER_PATTERNS = (
+    "your_gemini_api_key",
+    "your-gemini-api-key",
+    "your_api_key",
+    "your-api-key",
+    "paste_your",
+    "paste-your",
+    "enter_your",
+    "enter_gemini",
+    "insert_your",
+    "replace_with",
+    "api_key_here",
+    "gemini_api_key_here",
+    "placeholder",
+    "example_key",
+    "dummy_key",
+    "changeme",
+    "xxxx",
+)
+
+
+def is_placeholder_api_key(key: str) -> bool:
+    """Return True if *key* looks like an unfilled template placeholder rather than a real key."""
+    k = (key or "").strip()
+    if not k:
+        return True
+    low = k.lower()
+    if any(pat in low for pat in _PLACEHOLDER_PATTERNS):
+        return True
+    if low.startswith("your_") or low.startswith("<") or low.endswith(">"):
+        return True
+    if len(set(k)) <= 4:
+        return True
+    return False
+
+
 def validate_gemini_api_key_format(key: str) -> tuple[bool, str]:
     k = (key or "").strip()
     if not k:
         return False, "API key is empty."
+    if is_placeholder_api_key(k):
+        return False, "Please replace the placeholder text with your real Gemini API key."
     if len(k) < 20:
         return False, "API key appears too short."
     if re.search(r"\s", k):
@@ -188,13 +226,24 @@ def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0, *, target_m
                 "error": "Rate limit reached (HTTP 429). Wait a moment and retry.",
                 "message": "Gemini API rate limit reached (HTTP 429).",
             }
+        api_detail = ""
+        try:
+            err_json = resp.json() if resp.content else {}
+            if isinstance(err_json, dict):
+                api_detail = str((err_json.get("error") or {}).get("message") or "").strip()
+        except Exception:
+            api_detail = ""
+        # Never risk echoing secrets back into diagnostics
+        if api_key.strip() and api_key.strip() in api_detail:
+            api_detail = api_detail.replace(api_key.strip(), mask_secret(api_key))
+        detail_suffix = f" ({api_detail})" if api_detail else ""
         return {
             "ok": False,
             "status_code": code,
             "rate_limited": False,
             "models_count": 0,
             "model_supported": False,
-            "error": f"Gemini API rejected key (HTTP {code}). Check your API key in Google AI Studio.",
+            "error": f"Gemini API rejected key (HTTP {code}){detail_suffix}. Check your API key in Google AI Studio.",
             "message": f"Connection failed (HTTP {code}).",
         }
     except Exception as exc:

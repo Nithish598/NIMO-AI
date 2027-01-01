@@ -686,9 +686,16 @@ def call_unified(
         if sys_msg:
             payload["systemInstruction"] = {"parts": [{"text": sys_msg}]}
 
-        models_to_try = [m] if m else ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]
+        norm_m = (m or "").strip()
+        if norm_m.startswith("models/"):
+            norm_m = norm_m[len("models/"):]
+        is_live_only = ("live" in norm_m.lower()) or ("native-audio" in norm_m.lower())
+        if norm_m and not is_live_only:
+            models_to_try = [norm_m, "gemini-2.5-flash", "gemini-2.0-flash"]
+        else:
+            models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash"]
         last_err = None
-        for mod in models_to_try:
+        for mod in dict.fromkeys(models_to_try):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={gemini_key}"
             try:
                 resp = requests.post(url, json=payload, timeout=min(timeout, 20))

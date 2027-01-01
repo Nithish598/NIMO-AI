@@ -261,7 +261,7 @@ NIMO/
 ### 1. Clone the Repository
 ```powershell
 git clone https://github.com/Nithish598/NIMO-AI.git
-cd astra
+cd NIMO-AI
 ```
 
 ### 2. Create & Activate a Virtual Environment
@@ -271,19 +271,26 @@ python -m venv .venv
 python -m pip install --upgrade pip
 ```
 
-### 3. Install Python Dependencies
+### 3. Install Python & Browser Dependencies
+Run the guided setup script (installs `requirements.txt` + Playwright Chromium/Firefox):
 ```powershell
-pip install -r requirements.txt
+python setup.py
 ```
-
-### 4. Set Up Browser Automation
+And install the Node-based browser automation CLI:
 ```powershell
 npm install -g agent-browser
 agent-browser --version
-python -m playwright install chromium
 ```
+*(Or manually: `pip install -r requirements.txt` followed by `python -m playwright install chromium`.)*
 
-### 5. Configure Environment & API Key
+### 4. Configure & Activate Your Gemini API Key
+
+**Option A — Recommended (In-App Activation, Encrypted Windows DPAPI):**
+1. Launch NIMO directly (`python main.py` or `python nimo.py`). NIMO stays calmly offline until activated.
+2. Open **⚙ Settings → Gemini API Key**.
+3. Paste your key from [Google AI Studio](https://aistudio.google.com/app/apikey) and click **`ACTIVATE NIMO`**.
+
+**Option B — Config File or `.env` Setup:**
 Copy the safe configuration templates (target files are git-ignored—never commit real API keys or tokens):
 
 ```powershell
@@ -291,31 +298,36 @@ Copy-Item config\api_keys.json.example config\api_keys.json
 Copy-Item .env.example .env
 ```
 
-Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) and set `"gemini_api_key"` inside `config/api_keys.json` (or `GEMINI_API_KEY` inside `.env`):
+Set `GEMINI_API_KEY` inside `.env` (or `"gemini_api_key"` inside `config/api_keys.json`):
 
 ```json
 {
     "assistant_name": "NIMO",
     "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
     "os_system": "windows",
-    "provider": "gemini",
-    "model": "models/gemini-3.1-flash-live-preview",
-    "voice_profile": "Leda",
-    "language": "en-US",
+    "ai_provider": "gemini",
+    "ai_model": "models/gemini-3.1-flash-live-preview",
+    "tts_backend": "gemini_live",
+    "voice_name": "Leda",
+    "response_language": "en",
+    "proactive_audio": false,
     "nimo_voice_warp": false,
-    "user_name": "User",
+    "wake_word_enabled": false,
+    "user_name": "Boss",
     "camera_index": 0
 }
 ```
+> If you launch cleanly first and paste the key in **Settings → Gemini API Key → `ACTIVATE NIMO`**, NIMO automatically encrypts it using Windows DPAPI and configures Gemini Live (`models/gemini-3.1-flash-live-preview`, `Leda` voice) for you.
 
-### 6. Enable Windows Permissions
+### 5. Enable Windows Permissions
 - **Microphone:** *Settings → Privacy & security → Microphone* → Allow desktop apps to access your microphone.
 - **Camera (optional):** *Settings → Privacy & security → Camera* → Allow desktop apps to access your camera.
 
-### 7. Run NIMO
+### 6. Run NIMO
 ```powershell
-python nimo.py
+python main.py
 ```
+*(Or `python nimo.py` — both launch NIMO with the exact same configuration and runtime.)*
 
 Press **`Esc` twice (`Esc×2`)** or say **`"Goodbye NIMO"`** to stop automation or exit cleanly.
 
@@ -323,9 +335,10 @@ Press **`Esc` twice (`Esc×2`)** or say **`"Goodbye NIMO"`** to stop automation 
 
 | Issue | Resolution |
 | :--- | :--- |
+| **NIMO starts Offline / asks to activate** | Open **⚙ Settings → Gemini API Key**, paste your Gemini API key, and click **`ACTIVATE NIMO`**. Wait until the indicator transitions from Connecting to online. |
 | **`agent-browser` not recognized** | Run `npm install -g agent-browser`, restart PowerShell so global npm binaries are on `PATH`, and confirm with `agent-browser --version`. |
-| **Microphone not capturing audio** | Verify Windows Privacy → Microphone permissions and ensure your input device is not exclusively locked by another app. |
-| **Gemini connection error** | Check that `gemini_api_key` in `config/api_keys.json` (or **Settings → Gemini API Key**) has no extra whitespace and that outbound HTTPS/WebSocket access is available. |
+| **Microphone not capturing or noisy room pickup** | Verify Windows Privacy → Microphone permissions and ensure your input device is not exclusively locked by another app. NIMO uses Silero VAD + adaptive noise gating; mute via the mic button whenever needed. |
+| **Gemini connection error on activation** | Ensure your key is valid in Google AI Studio with no extra whitespace, and confirm `"ai_provider": "gemini"` and `"ai_model": "models/gemini-3.1-flash-live-preview"` (default) with outbound HTTPS/WebSocket access enabled. |
 | **Camera tracking does not open** | Close other apps using the webcam and adjust `"camera_index"` (`0`, `1`, …) in `config/api_keys.json`. |
 | **Website prompts for login or CAPTCHA** | Complete verification directly in the visible Chrome window; **NIMO** pauses safely and resumes from its checkpoint once authenticated. |
 

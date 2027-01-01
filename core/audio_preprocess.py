@@ -75,10 +75,19 @@ class AdaptiveSoftAGC:
             peak_cap = 26500.0 / peak
             desired = max(self.min_gain, min(self.max_gain, desired, peak_cap))
             desired = min(self.max_gain, max(self.min_gain, 0.72 * desired + 0.28 * min(self.max_gain, b_gain)))
+        elif rms < self.noise_gate_rms * 0.8:
+            # Attenuate pure room/fan noise below noise gate instead of boosting it by base_gain
+            desired = self.min_gain
         else:
-            desired = min(b_gain, max(1.0, self._env_gain * 0.95))
+            desired = 1.0
 
-        coeff = self.attack if desired < self._env_gain else self.release
+        if desired < self._env_gain:
+            coeff = self.attack
+        elif self._env_gain < 1.0 and desired >= 1.0:
+            # Snap quickly back to unity on speech onset after idle noise attenuation
+            coeff = min(0.24, self.attack)
+        else:
+            coeff = self.release
         self._env_gain = self._env_gain + coeff * (desired - self._env_gain)
         y = x * self._env_gain
 

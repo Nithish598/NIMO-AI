@@ -2242,7 +2242,7 @@ def create_tts_player(config: Optional[dict] = None) -> TTSPlayer:
     if config:
         cfg.update(config)
 
-    engine_name = (cfg.get("tts_engine") or get_tts_backend() or "gemini_tts").lower()
+    engine_name = (cfg.get("tts_engine") or get_tts_backend() or "gemini_live").lower()
     voice = cfg.get("tts_voice", None)
     rate  = cfg.get("tts_rate", None)
     pitch = cfg.get("tts_pitch", None)

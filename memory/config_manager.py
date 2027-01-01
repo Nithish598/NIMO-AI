@@ -17,8 +17,27 @@ def _load_env_once() -> None:
         for env_path in (BASE_DIR / ".env", BASE_DIR.parent / ".env"):
             if env_path.exists():
                 load_dotenv(env_path, override=False)
+        return
     except Exception:
         pass
+    # Lightweight fallback parser if python-dotenv is not installed yet
+    for env_path in (BASE_DIR / ".env", BASE_DIR.parent / ".env"):
+        if not env_path.exists():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'").strip()
+                if k and k not in os.environ:
+                    os.environ[k] = v
+        except Exception:
+            pass
 
 
 def get_base_dir() -> Path:
@@ -74,20 +93,33 @@ def save_api_keys(gemini_api_key: str, *, mark_activated: bool | None = None) ->
     clean_key = (gemini_api_key or "").strip()
     if clean_key:
         try:
+            from core.secure_credentials import validate_gemini_api_key_format
+            ok_fmt, msg_fmt = validate_gemini_api_key_format(clean_key)
+            if not ok_fmt:
+                raise ValueError(msg_fmt)
+        except ImportError:
+            pass
+        try:
             from core.secure_credentials import protect_secret
             data["gemini_api_key_dpapi"] = protect_secret(clean_key)
             data.pop("gemini_api_key", None)
         except Exception:
             data["gemini_api_key"] = clean_key
-        if not str(data.get("ai_provider") or "").strip():
+        data.pop("api_key", None)
+        data.pop("gemini_user_removed", None)
+        cur_provider = str(data.get("ai_provider") or data.get("provider") or "").strip().lower()
+        if not cur_provider or cur_provider == "gemini":
             data["ai_provider"] = "gemini"
-        if not str(data.get("ai_model") or "").strip():
+        cur_model = str(data.get("ai_model") or data.get("model") or "").strip()
+        if not cur_model or (data.get("ai_provider") == "gemini" and "live" not in cur_model.lower() and "native-audio" not in cur_model.lower()):
             data["ai_model"] = "models/gemini-3.1-flash-live-preview"
         if mark_activated is not None:
             data["gemini_activated"] = bool(mark_activated)
     else:
         data.pop("gemini_api_key_dpapi", None)
         data.pop("gemini_api_key", None)
+        data.pop("api_key", None)
+        data["gemini_user_removed"] = True
         data["gemini_activated"] = False
         data["gemini_activation_greeted"] = False
 
@@ -110,6 +142,8 @@ def remove_gemini_key() -> None:
     data, _ = load_api_keys_safe()
     data.pop("gemini_api_key_dpapi", None)
     data.pop("gemini_api_key", None)
+    data.pop("api_key", None)
+    data["gemini_user_removed"] = True
     data["gemini_activated"] = False
     data["gemini_activation_greeted"] = False
     CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -143,7 +177,7 @@ def is_gemini_activated() -> bool:
       - Missing key or corrupted api_keys.json           -> False
     """
     cfg, is_corrupt = load_api_keys_safe()
-    if is_corrupt or not has_valid_saved_gemini_key():
+    if is_corrupt or cfg.get("gemini_user_removed") or not has_valid_saved_gemini_key():
         return False
     if "gemini_activated" not in cfg or cfg.get("gemini_activated") is None:
         return True
@@ -155,13 +189,15 @@ def is_existing_configured_user() -> bool:
     cfg, is_corrupt = load_api_keys_safe()
     if is_corrupt:
         return False
-    provider = str(cfg.get("ai_provider") or "").strip().lower()
+    provider = get_ai_provider()
     if not provider or provider == "gemini":
         return is_gemini_activated()
-    if cfg.get("gemini_activated") is False:
+    if cfg.get("gemini_activated") is False or cfg.get("gemini_user_removed"):
         return False
     if provider == "ollama":
-        return True
+        return bool(
+            str(cfg.get("llm_url") or cfg.get("ollama_configured") or cfg.get("ai_model") or cfg.get("model") or "").strip()
+        )
     return bool(get_provider_key(provider))
 
 
@@ -187,19 +223,47 @@ def load_api_keys() -> dict:
     data, _is_corrupt = load_api_keys_safe()
     return data
 
+def _clean_non_placeholder_key(raw: str | None) -> str | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    try:
+        from core.secure_credentials import is_placeholder_api_key
+        if is_placeholder_api_key(s):
+            return None
+    except Exception:
+        pass
+    return s
+
+
 def get_gemini_key() -> str | None:
     cfg = load_api_keys()
+    if cfg.get("gemini_user_removed"):
+        return None
     enc = cfg.get("gemini_api_key_dpapi")
     if isinstance(enc, str) and enc.strip():
         try:
             from core.secure_credentials import unprotect_secret
-            dec = unprotect_secret(enc)
+            dec = _clean_non_placeholder_key(unprotect_secret(enc))
             if dec:
                 return dec
         except Exception:
             pass
-    legacy = cfg.get("gemini_api_key")
-    return str(legacy).strip() if legacy else None
+    legacy = _clean_non_placeholder_key(cfg.get("gemini_api_key"))
+    if legacy:
+        return legacy
+    provider = str(cfg.get("ai_provider") or cfg.get("provider") or "").strip().lower()
+    if provider in ("", "gemini"):
+        alt_legacy = _clean_non_placeholder_key(cfg.get("api_key"))
+        if alt_legacy:
+            return alt_legacy
+    if cfg.get("gemini_activated") is False:
+        return None
+    _load_env_once()
+    env_key = _clean_non_placeholder_key(
+        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    )
+    return env_key
 
 def get_serper_api_key() -> str:
     """Return configured Serper.dev Google SERP API key (config/api_keys.json or SERPER_API_KEY env)."""
@@ -221,17 +285,19 @@ def save_serper_api_key(serper_api_key: str) -> None:
 
 def get_ai_provider() -> str:
     """Return configured AI provider ('gemini', 'ollama', 'gpt', 'nvidia_nim', 'opencode_zen', 'claude', 'deepseek', etc.)"""
-    return load_api_keys().get("ai_provider", "").strip().lower()
+    cfg = load_api_keys()
+    return str(cfg.get("ai_provider") or cfg.get("provider") or "").strip().lower()
 
 def get_ai_model() -> str:
     """Return configured AI model name for the current provider."""
     cfg = load_api_keys()
     provider = get_ai_provider()
-    if "ai_model" in cfg and cfg["ai_model"]:
-        return str(cfg["ai_model"]).strip()
-    # Provider-specific fallbacks
+    raw_model = str(cfg.get("ai_model") or cfg.get("model") or "").strip()
+    if raw_model:
+        return raw_model
+    # Provider-specific fallbacks (Gemini defaults to Gemini Live!)
     defaults = {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "models/gemini-3.1-flash-live-preview",
         "ollama": "llama3.2",
         "gpt": "gpt-4o",
         "nvidia_nim": "meta/llama-3.3-70b-instruct",
@@ -241,17 +307,18 @@ def get_ai_model() -> str:
         "groq": "llama-3.3-70b-versatile",
         "openrouter": "meta-llama/llama-3.3-70b-instruct",
     }
-    return defaults.get(provider, "gemini-2.5-flash")
+    return defaults.get(provider, "models/gemini-3.1-flash-live-preview")
 
 def get_provider_key(provider: str = "") -> str:
     """Retrieve the API key for the specified provider (or the active provider if empty)."""
     cfg = load_api_keys()
     p = (provider or get_ai_provider() or "gemini").lower()
+    if p == "gemini":
+        return (get_gemini_key() or "").strip()
     return (
         cfg.get(f"{p}_api_key") or
         cfg.get(f"{p}_key") or
         cfg.get("api_key") or
-        (cfg.get("gemini_api_key") if p == "gemini" else "") or
         (cfg.get("openai_api_key") if p == "gpt" else "") or
         ""
     ).strip()
@@ -456,7 +523,8 @@ def get_voice_gender(voice_name: str | None = None) -> str:
 
 
 def get_voice() -> str:
-    raw = (load_api_keys().get("voice_name") or DEFAULT_VOICE).strip()
+    cfg = load_api_keys()
+    raw = (cfg.get("voice_name") or cfg.get("voice_profile") or DEFAULT_VOICE).strip()
     return normalize_voice_name(raw)
 
 
@@ -530,7 +598,7 @@ def save_voice_warp_intensity(intensity: float) -> None:
 
 
 # ── Primary Voice Configuration (Gemini Voice Design 2 + ElevenLabs Fallback) ─
-DEFAULT_TTS_BACKEND = "gemini_tts"
+DEFAULT_TTS_BACKEND = "gemini_live"
 DEFAULT_GEMINI_TTS_VOICE_ID = "voice_mznpkpibx47j"
 DEFAULT_GEMINI_TTS_MODEL_ID = "models/gemini-3.8-flash-tts"
 DEFAULT_GEMINI_TTS_FALLBACK_MODEL_ID = "models/gemini-3.8-flash-lite-tts"
@@ -1284,7 +1352,7 @@ def normalize_response_language(lang: str | None) -> str | None:
 def get_response_language() -> str:
     """Return the persisted active response language code (defaults permanently to 'ta')."""
     cfg = load_api_keys()
-    raw = cfg.get("response_language")
+    raw = cfg.get("response_language") or cfg.get("language")
     norm = normalize_response_language(raw)
     if norm:
         return norm

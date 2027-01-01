@@ -10633,24 +10633,9 @@ class MainWindow(QMainWindow):
             pass
 
     def _check_config(self) -> bool:
-        if not API_FILE.exists(): return False
         try:
-            d = json.loads(API_FILE.read_text(encoding="utf-8"))
-            if not d.get("os_system"):
-                return False
-            provider = d.get("ai_provider", "").strip().lower()
-            if not provider:
-                return False
-            if provider == "ollama":
-                return True
-            key = (
-                d.get(f"{provider}_api_key") or
-                d.get(f"{provider}_key") or
-                d.get("api_key") or
-                (d.get("gemini_api_key") if provider == "gemini" else "") or
-                (d.get("openai_api_key") if provider == "gpt" else "")
-            )
-            return bool(key and len(str(key).strip()) > 3)
+            from memory.config_manager import is_existing_configured_user
+            return bool(is_existing_configured_user())
         except Exception:
             return False
 

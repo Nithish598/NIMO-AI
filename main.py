@@ -234,7 +234,7 @@ def _prepare_mic_block(samples, gain: float) -> np.ndarray:
 # F2 is high for spread vowels (/i/, /e/) and low for rounded ones (/u/, /o/).
 # Extra time beyond the device's reported output latency before the microphone
 # is trusted again: covers room decay and the speaker's own settling.
-_TAIL_MARGIN = 0.25
+_TAIL_MARGIN = 0.35
 
 _VIS_WIN = 1024        # ~43 ms analysis window at 24 kHz: enough for formants
 _VIS_HOP = 480         # 20 ms between frames, i.e. 50 shapes a second
@@ -415,12 +415,7 @@ def _render_prompt(template: str, values: dict) -> str:
 
 def _get_api_key() -> str:
     try:
-        k = get_gemini_key() or ""
-        if k:
-            return k
-        with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-            d = json.load(f)
-            return str(d.get("gemini_api_key") or d.get("api_key") or "").strip()
+        return (get_gemini_key() or "").strip()
     except Exception:
         return ""
 
@@ -882,9 +877,16 @@ class JarvisLive:
         self._activation_lock  = threading.Lock()
         self._activation_want_online = self._existing_user_boot
         self._activation_event: asyncio.Event | None = None
+        self._wakeup_event: asyncio.Event | None = None
         self._activation_done_ev: threading.Event | None = None
         self._activation_result: dict = {}
         self._deactivate_requested: bool = False
+        self._in_unified_mode: bool = False
+        self._last_low_conf_prompt_at: float = 0.0
+        self._last_speech_ended_at: float = 0.0
+        self._live_noise_gate_hangover: int = 0
+        self._live_noise_preroll: list[bytes] = []
+        self._tail_voice_streak: int = 0
         self._play_greeting_on_next_online: bool = False
         self._greeting_played_this_process: bool = self._existing_user_boot
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
@@ -1211,8 +1213,8 @@ class JarvisLive:
         """Execute command received from Telegram phone client and return reply text."""
         from core import llm_client
         from memory.config_manager import get_ai_provider, get_ai_model
-        provider = get_ai_provider() or "ollama"
-        model = get_ai_model() or "gemma4:31b-cloud"
+        provider = get_ai_provider() or "gemini"
+        model = get_ai_model() or ("models/gemini-3.1-flash-live-preview" if provider == "gemini" else "gemma4:31b-cloud")
 
         print(f"[Telegram] Remote command from Boss: '{text}'")
         self.ui.write_log(f"Telegram (Boss): {text}")
@@ -1572,17 +1574,29 @@ class JarvisLive:
             entered = (raw_api_key or "").strip()
             key_to_use = entered or (get_gemini_key() or "").strip()
 
-            # Step 1: Validate non-empty key
+            # Step 1: Validate non-empty, non-placeholder key
             if not key_to_use:
                 msg = "Gemini API key is required."
                 self._set_app_state("ERROR", msg)
                 self._app_state = "OFFLINE"
                 return {"ok": False, "state": "OFFLINE", "error": msg}
 
-            # Step 2: Save via Windows DPAPI without touching Gmail accounts
+            from core.secure_credentials import validate_gemini_api_key_format
+            ok_fmt, msg_fmt = validate_gemini_api_key_format(key_to_use)
+            if not ok_fmt:
+                self._set_app_state("ERROR", msg_fmt)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": msg_fmt}
+
+            # Step 2: Save via Windows DPAPI without touching Gmail accounts; ensure Gemini Live mode
             if entered:
                 save_api_keys(entered, mark_activated=True)
+            else:
+                save_api_keys(key_to_use, mark_activated=True)
             _gemini.reset_cached_key()
+            self._enhanced_live = True
+            self._tuned_live = True
+            self._conn_backoff = 3
 
             # Step 3: Load back saved key into integration
             loaded_key = (get_gemini_key() or "").strip()
@@ -1629,13 +1643,15 @@ class JarvisLive:
                 def _wake_connect():
                     if self._activation_event is not None:
                         self._activation_event.set()
-                    if self.session is not None and self._reconnect_event is not None:
+                    if self._wakeup_event is not None:
+                        self._wakeup_event.set()
+                    if self._reconnect_event is not None and (self.session is not None or self._in_unified_mode):
                         self._reconnect_keep = False
                         self._reconnect_reason = "ACTIVATE NIMO"
                         self._reconnect_event.set()
                 loop.call_soon_threadsafe(_wake_connect)
 
-            finished = done_ev.wait(timeout=28.0)
+            finished = done_ev.wait(timeout=35.0)
             self._activation_done_ev = None
             if not finished:
                 self._activation_want_online = False
@@ -1675,6 +1691,8 @@ class JarvisLive:
             def _wake_disc():
                 if self._activation_event is not None:
                     self._activation_event.set()
+                if self._wakeup_event is not None:
+                    self._wakeup_event.set()
                 if self._reconnect_event is not None:
                     self._reconnect_keep = False
                     self._reconnect_reason = "Deactivate"
@@ -1691,6 +1709,11 @@ class JarvisLive:
             self._greeting_played_this_process = False
         else:
             save_gemini_activated(False)
+
+        # Wait briefly so active Live / Unified audio loops unwind cleanly before reporting OFFLINE
+        wait_deadline = time.monotonic() + 3.0
+        while (self.session is not None or self._in_unified_mode) and time.monotonic() < wait_deadline:
+            time.sleep(0.05)
 
         self._resume_handle = None
         self._set_app_state("OFFLINE")
@@ -2235,8 +2258,8 @@ class JarvisLive:
             return
         from core import llm_client
         from memory.config_manager import get_ai_provider, get_ai_model
-        provider = get_ai_provider() or "ollama"
-        model = get_ai_model() or "gemma4:31b-cloud"
+        provider = get_ai_provider() or "gemini"
+        model = get_ai_model() or ("models/gemini-3.1-flash-live-preview" if provider == "gemini" else "gemma4:31b-cloud")
 
         self.ui.set_state("THINKING")
         self.ui.set_active_task("neural_cognition", label="NEURAL COGNITION // ANALYZING DIRECTIVE")
@@ -2631,21 +2654,23 @@ class JarvisLive:
 
 
     async def _unified_audio_stt_worker(self):
-        """Processes microphone audio in Unified mode using SpeechRecognition and adaptive VAD."""
+        """Processes microphone audio in Unified mode using SpeechRecognition + human-speech VAD."""
         import speech_recognition as sr
         recognizer = sr.Recognizer()
-        recognizer.energy_threshold = 200
+        recognizer.energy_threshold = 240
         recognizer.dynamic_energy_threshold = False
 
         speech_buffer: list[bytes] = []
         pre_roll: list[bytes] = []
         silence_count = 0
+        vad_human_chunks = 0
         is_user_talking = False
-        ambient_rms = 4.0
+        ambient_rms = 85.0
+        stt_gate = SpeechActivityGate(required_blocks=3, min_rms=0.018, snr_start=2.8, snr_hold=2.0)
 
         # 1024 samples @ 16kHz = 64 ms per chunk
         MAX_SILENCE_CHUNKS = 11   # ~0.70s silence = end of utterance
-        MIN_SPEECH_CHUNKS = 5     # at least ~0.32s speech
+        MIN_SPEECH_CHUNKS = 6     # at least ~0.38s speech
         MAX_BUFFER_CHUNKS = 250   # ~16s max sentence
 
         while True:
@@ -2653,16 +2678,32 @@ class JarvisLive:
                 await asyncio.sleep(0.1)
                 continue
             msg = await self.out_queue.get()
-            if self.session is not None:
-                continue
-
-            with self._speaking_lock:
-                speaking = self._is_speaking
-            if speaking or (self._wake_enabled and not self._awake) or self.ui.muted:
+            if (
+                self.session is not None
+                or (not self._in_unified_mode)
+                or (not self._activation_want_online)
+                or self._app_state in ("OFFLINE", "DISCONNECTING")
+            ):
                 speech_buffer.clear()
                 pre_roll.clear()
                 is_user_talking = False
                 silence_count = 0
+                vad_human_chunks = 0
+                continue
+
+            with self._speaking_lock:
+                speaking = self._is_speaking
+            try:
+                tts_busy = bool(get_voice_manager().is_speaking)
+            except Exception:
+                tts_busy = False
+            post_tts_cooldown = (time.monotonic() - self._last_speech_ended_at) < 2.2
+            if speaking or tts_busy or self._tail_active() or post_tts_cooldown or (self._wake_enabled and not self._awake) or self.ui.muted:
+                speech_buffer.clear()
+                pre_roll.clear()
+                is_user_talking = False
+                silence_count = 0
+                vad_human_chunks = 0
                 continue
 
             chunk_bytes = msg.get("data", b"")
@@ -2673,24 +2714,35 @@ class JarvisLive:
                 arr = np.frombuffer(chunk_bytes, dtype=np.int16)
                 rms = float(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
             except Exception:
-                rms = 0.0
+                continue
 
-            # Dynamic thresholds adapted to room ambient noise
-            speech_start_thr = max(14.0, ambient_rms * 2.2)
-            speech_end_thr   = max(9.0, ambient_rms * 1.4)
+            # Check genuine human vocal activity (rejects laptop fans, white noise, clicks)
+            is_vocal_frame, _sustained_gate = stt_gate.feed(arr, SEND_SAMPLE_RATE)
+            vad_prob = None
+            ve = self._voice_engine
+            if ve is not None and getattr(ve, "vad", None) is not None and ve.vad.available:
+                try:
+                    vad_prob = float(ve.vad.prob_int16(arr))
+                except Exception:
+                    vad_prob = None
+            human_now = bool(is_vocal_frame or (vad_prob is not None and vad_prob >= 0.48))
+
+            # Realistic int16 noise floor (prevents quiet fan/circuit noise at ~14 RMS triggering loops)
+            speech_start_thr = max(180.0, ambient_rms * 2.8)
+            speech_end_thr   = max(110.0, ambient_rms * 1.8)
 
             if not is_user_talking:
-                # Slowly adapt ambient noise floor during room silence
-                if rms < 20.0:
-                    ambient_rms = 0.95 * ambient_rms + 0.05 * rms
+                if (not human_now) and rms < 260.0:
+                    ambient_rms = 0.94 * ambient_rms + 0.06 * rms
 
                 pre_roll.append(chunk_bytes)
                 if len(pre_roll) > 5:
                     pre_roll.pop(0)
 
-                if rms > speech_start_thr:
+                if human_now and rms >= speech_start_thr:
                     is_user_talking = True
                     silence_count = 0
+                    vad_human_chunks = 1
                     speech_buffer = list(pre_roll)
                     speech_buffer.append(chunk_bytes)
                     self.ui.set_state("LISTENING")
@@ -2698,16 +2750,18 @@ class JarvisLive:
 
             else:
                 speech_buffer.append(chunk_bytes)
-                if rms < speech_end_thr:
-                    silence_count += 1
-                else:
+                if human_now and rms >= speech_end_thr:
                     silence_count = 0
+                    vad_human_chunks += 1
+                elif rms < speech_end_thr or (not human_now):
+                    silence_count += 1
 
-                # Check if sentence has completed
                 if silence_count >= MAX_SILENCE_CHUNKS or len(speech_buffer) >= MAX_BUFFER_CHUNKS:
                     is_user_talking = False
+                    had_verified_voice = vad_human_chunks >= 5
                     silence_count = 0
-                    if len(speech_buffer) >= (MIN_SPEECH_CHUNKS + len(pre_roll)):
+                    vad_human_chunks = 0
+                    if had_verified_voice and len(speech_buffer) >= (MIN_SPEECH_CHUNKS + len(pre_roll)):
                         pcm_payload = b"".join(speech_buffer)
                         speech_buffer.clear()
                         pre_roll.clear()
@@ -2723,6 +2777,8 @@ class JarvisLive:
                                 return None
 
                         stt_res = await asyncio.to_thread(_transcribe, pcm_payload)
+                        if not self._activation_want_online or self._app_state in ("OFFLINE", "DISCONNECTING"):
+                            continue
                         if stt_res and stt_res.accepted and stt_res.text:
                             conf_str = f"{stt_res.confidence:.2f}" if stt_res.confidence is not None else "n/a"
                             print(f"[NIMO STT] Heard ({stt_res.detected_lang}, conf={conf_str}): '{stt_res.text}'")
@@ -2741,19 +2797,27 @@ class JarvisLive:
                                 confidence=stt_res.confidence,
                                 command_id=f"wa-{uuid.uuid4().hex[:10]}",
                             )
-                        elif stt_res and stt_res.incomplete:
-                            print(f"[NIMO STT] Incomplete/ambiguous utterance: '{stt_res.text}' — asking clarification.")
-                            clarify_msg = get_incomplete_utterance_prompt(user_name=get_user_name())
-                            self.ui.write_log(f"{self._asst_name}: {clarify_msg}")
-                            self.speak(clarify_msg)
                         else:
-                            print("[NIMO STT] Low-confidence or unrecognized speech — command ignored.")
-                            # Only ask to repeat in active language when a clear speech-length burst occurred (~>= 0.5s)
-                            if len(pcm_payload) >= 16000:
+                            now_p = time.monotonic()
+                            can_prompt = (
+                                self._activation_want_online
+                                and (now_p - self._last_speech_ended_at) >= 2.8
+                                and (now_p - self._last_low_conf_prompt_at) >= 20.0
+                            )
+                            if stt_res and stt_res.incomplete and can_prompt:
+                                print(f"[NIMO STT] Incomplete/ambiguous utterance: '{stt_res.text}' — asking clarification.")
+                                self._last_low_conf_prompt_at = now_p
+                                clarify_msg = get_incomplete_utterance_prompt(user_name=get_user_name())
+                                self.ui.write_log(f"{self._asst_name}: {clarify_msg}")
+                                self.speak(clarify_msg)
+                            elif stt_res and (stt_res.text or "").strip() and can_prompt and len(pcm_payload) >= 22400:
+                                print("[NIMO STT] Low-confidence partial speech — asking once to repeat.")
+                                self._last_low_conf_prompt_at = now_p
                                 repeat_msg = get_low_confidence_prompt(user_name=get_user_name())
                                 self.ui.write_log(f"{self._asst_name}: {repeat_msg}")
                                 self.speak(repeat_msg)
                             else:
+                                print("[NIMO STT] Ambient/unrecognized audio ignored cleanly (no prompt loop).")
                                 self.ui.set_state("ONLINE")
                     else:
                         speech_buffer.clear()
@@ -2762,6 +2826,8 @@ class JarvisLive:
 
     async def _run_unified_mode(self, provider: str, model: str):
         """Unified mode runner for all third-party AI providers & standard REST models."""
+        if not self._activation_want_online or self._deactivate_requested:
+            raise _DeactivateSignal()
         chosen_model = model or ("gemini-2.5-flash" if provider == "gemini" else "default")
         print(f"[NIMO] Running with AI provider: {provider.upper()} ({chosen_model})...")
         self.session = None
@@ -2769,7 +2835,8 @@ class JarvisLive:
         self.audio_in_queue = asyncio.Queue()
 
         self._app_state = "ONLINE"
-        save_gemini_activated(True)
+        if provider == "gemini":
+            save_gemini_activated(True)
         if self._wake_enabled:
             self._ensure_wake_detector()
             self._awake = False
@@ -2781,7 +2848,7 @@ class JarvisLive:
             self._last_user_activity = time.monotonic()
             self._speech_gate.reset(keep_noise_floor=False)
             self.ui.set_connection_state("ONLINE", f"{provider.upper()} ({chosen_model})")
-            self.ui.write_log(f"STATUS: NIMO is online.")
+            self.ui.write_log("STATUS: NIMO is online.")
 
         self._notify_activation_result({
             "ok": True,
@@ -2794,18 +2861,22 @@ class JarvisLive:
             await self._dashboard.broadcast({"type": "status", "state": "active"})
 
         self._reconnect_event.clear()
-        async with asyncio.TaskGroup() as tg:
-            tg.create_task(self._watch_reconnect())
-            tg.create_task(self._listen_audio())
-            tg.create_task(self._unified_audio_stt_worker())
-            tg.create_task(self._run_sleep_watch())
-            if self._play_greeting_on_next_online and not self._greeting_played_this_process:
-                self._play_greeting_on_next_online = False
-                self._briefing_sent = True
-                tg.create_task(self._send_activation_greeting())
-            elif not self._briefing_sent and (not self._wake_enabled or self._awake):
-                self._briefing_sent = True
-                tg.create_task(self._send_startup_briefing())
+        self._in_unified_mode = True
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(self._watch_reconnect())
+                tg.create_task(self._listen_audio())
+                tg.create_task(self._unified_audio_stt_worker())
+                tg.create_task(self._run_sleep_watch())
+                if self._play_greeting_on_next_online and not self._greeting_played_this_process:
+                    self._play_greeting_on_next_online = False
+                    self._briefing_sent = True
+                    tg.create_task(self._send_activation_greeting())
+                elif not self._briefing_sent and (not self._wake_enabled or self._awake):
+                    self._briefing_sent = True
+                    tg.create_task(self._send_startup_briefing())
+        finally:
+            self._in_unified_mode = False
 
     def _execute_tool_sync(self, name: str, args: dict) -> str:
         if not isinstance(args, dict):
@@ -3049,9 +3120,12 @@ class JarvisLive:
         self._last_user_activity = now
         if value:
             self._tail_until = 0.0
+            self._tail_voice_streak = 0
             if self._companion_asleep:
                 self._companion_asleep = False
         else:
+            self._last_speech_ended_at = now
+            self._tail_voice_streak = 0
             # Hold the guard open across the device's own output latency plus a
             # margin for the room. The microphone is NOT muted during it — the
             # guard still lets a genuine reply through, so answering instantly
@@ -3066,6 +3140,8 @@ class JarvisLive:
             self.ui.set_state("SPEAKING")
             if not keep_task:
                 self.ui.clear_active_task(success=True)
+        elif not self._activation_want_online:
+            self.ui.set_state("OFFLINE")
         elif not self.ui.muted:
             self.ui.set_state("ONLINE" if self.session is None else "LISTENING")
 
@@ -4182,6 +4258,8 @@ class JarvisLive:
         mic_gain = get_mic_gain()
 
         def callback(indata, frames, time_info, status):
+            if (not self._activation_want_online) or (self._app_state in ("OFFLINE", "DISCONNECTING")):
+                return
             ve = self._voice_engine
             if ve is not None:
                 try:
@@ -4233,21 +4311,29 @@ class JarvisLive:
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.
-            # Sending this to the model is how an assistant hears itself, decides
-            # it was addressed, and answers its own last sentence. The microphone
-            # stays OPEN — the guard only drops blocks that are our own voice, so
-            # replying the instant it stops still works.
+            # Require at least 2 consecutive non-echo human blocks before ending tail early.
             if self._tail_active():
                 try:
                     if not self._echo.is_user_speech(
                             proc, SEND_SAMPLE_RATE, _pcm_level(proc)):
+                        self._tail_voice_streak = 0
                         self._speech_gate.feed(proc, SEND_SAMPLE_RATE, echo_blocked=True)
                         return
-                    self._tail_until = 0.0      # a real voice ends the tail early
+                    _tail_vocal, _ = self._speech_gate.feed(
+                        proc, SEND_SAMPLE_RATE, assistant_speaking=False, echo_blocked=False
+                    )
+                    if not _tail_vocal:
+                        self._tail_voice_streak = 0
+                        return
+                    self._tail_voice_streak += 1
+                    if self._tail_voice_streak < 2:
+                        return
+                    self._tail_until = 0.0      # verified real voice ends the tail early
                 except Exception:
                     return
             elif self._echo._hist:
                 self._echo.reset()
+                self._tail_voice_streak = 0
 
             # ── Push-to-talk ─────────────────────────────────────────────────
             # When it is on the microphone is closed by default and the chord
@@ -4300,7 +4386,10 @@ class JarvisLive:
                 pass
 
             if not self.ui.muted and not self._phone_active:
-                # Noise-, keyboard-click-, and echo-resistant human speech gate for 10s auto-sleep & instant wake
+                # Noise-, keyboard-click-, and echo-resistant human speech gate for 10s auto-sleep,
+                # instant wake, AND zero-noise Live gating (stops laptop fan/hiss hallucinations).
+                _is_sp_frame = False
+                _vad_p = None
                 try:
                     _is_sp_frame, _sustained_voice = self._speech_gate.feed(
                         proc, SEND_SAMPLE_RATE, assistant_speaking=False, echo_blocked=False
@@ -4312,21 +4401,58 @@ class JarvisLive:
                         if self._companion_asleep and _now_mic >= self._sleep_wake_guard_until:
                             loop.call_soon_threadsafe(self._wake_companion, "microphone speech")
                 except Exception:
-                    pass
-                data = proc.tobytes()
+                    _is_sp_frame = False
+
+                if ve is not None and getattr(ve, "vad", None) is not None and ve.vad.available:
+                    try:
+                        _vad_p = float(ve.vad.prob_int16(proc))
+                    except Exception:
+                        _vad_p = None
+
+                raw_data = proc.tobytes()
+                if self.session is not None:
+                    _vad_active = _is_sp_frame or (_vad_p is not None and _vad_p >= 0.36)
+                    if _vad_active:
+                        if self._live_noise_gate_hangover <= 0 and self._live_noise_preroll:
+                            for pre_b in self._live_noise_preroll:
+                                if self.out_queue is not None:
+                                    try:
+                                        loop.call_soon_threadsafe(
+                                            self.out_queue.put_nowait,
+                                            {"data": pre_b, "mime_type": "audio/pcm"},
+                                        )
+                                    except Exception:
+                                        pass
+                            self._live_noise_preroll.clear()
+                        self._live_noise_gate_hangover = 18  # ~1.15s post-speech hangover
+                        data_to_send = raw_data
+                    elif self._live_noise_gate_hangover > 0:
+                        self._live_noise_gate_hangover -= 1
+                        data_to_send = raw_data
+                    else:
+                        self._live_noise_preroll.append(raw_data)
+                        if len(self._live_noise_preroll) > 5:
+                            self._live_noise_preroll.pop(0)
+                        # Send quiet zeroed frame during idle fan/room noise so Gemini Live stays
+                        # connected without hallucinating fake transcripts or unprompted replies.
+                        data_to_send = bytes(len(raw_data))
+                else:
+                    data_to_send = raw_data
+
                 if self.out_queue is not None:
                     try:
                         loop.call_soon_threadsafe(
                             self.out_queue.put_nowait,
-                            {"data": data, "mime_type": "audio/pcm"}
+                            {"data": data_to_send, "mime_type": "audio/pcm"}
                         )
                     except Exception:
                         pass
                 # Feed the live mic level to the HUD so the waveform reacts to
-                # the user's actual voice while listening. Purely cosmetic — any
-                # failure here must never disturb the mic.
+                # real voice (not fan hiss) while listening.
                 try:
-                    self.ui.set_audio_level(_pcm_level(proc))
+                    self.ui.set_audio_level(
+                        _pcm_level(proc) if (_is_sp_frame or self._live_noise_gate_hangover > 0 or self.session is None) else 0.0
+                    )
                 except Exception:
                     pass
 
@@ -5685,6 +5811,7 @@ class JarvisLive:
         self._loop = asyncio.get_event_loop()
         self._reconnect_event = asyncio.Event()
         self._activation_event = asyncio.Event()
+        self._wakeup_event = asyncio.Event()
 
         # ── Wire the shared core services to the interface ───────────────────
         # The confirmation gate is useless without a way to ask, and a memory
@@ -6051,20 +6178,16 @@ class JarvisLive:
                         self._set_app_state("ERROR", _to_err)
                         self._app_state = "OFFLINE"
                         continue
-                    print("[NIMO] Gemini Live connection unavailable — falling back to Unified mode.")
-                    self.ui.write_log("SYS: Gemini Live timed out — running in Unified AI mode.")
-                    get_voice_manager().register_live_speaker(None)
-                    try:
-                        chosen_model = "gemini-3.5-flash-lite" if (not model or "live" in model.lower() or "2.5-flash" in model.lower()) else model
-                        await self._run_unified_mode(provider, chosen_model)
-                    except _DeactivateSignal:
-                        self._set_app_state("OFFLINE")
+                    _gemini.note_live_failure(live_model, err_str)
+                    nxt = _gemini.live_model()
+                    if nxt != live_model:
+                        print(f"[NIMO] Gemini Live timed out on {live_model} — trying {nxt}...")
+                        self.ui.write_log(f"SYS: Retrying Gemini Live with {nxt.split('/')[-1]}...")
+                        self._conn_backoff = 0
                         continue
-                    except _ReconnectSignal:
-                        print("[NIMO] Reconnecting on configuration change...")
-                        continue
-                    except Exception as _te:
-                        print(f"[NIMO] Fallback task error: {_te}")
+                    self._conn_backoff = min(getattr(self, "_conn_backoff", 3) * 2, 30)
+                    print(f"[NIMO] Gemini Live timed out — backing off {self._conn_backoff}s (staying in Live mode).")
+                    self.ui.write_log(f"NET: Gemini Live timed out — retrying in {self._conn_backoff}s.")
                     continue
 
                 traceback.print_exc()
@@ -6111,26 +6234,35 @@ class JarvisLive:
                         continue
 
                 # Turn-taking / media / thinking knobs rejected by the server
-                # (preview API drift) — drop them first, because they are the
-                # newest fields and the cheapest to lose. Proactive audio is
-                # tried again on the next pass if the error persists.
+                # (preview API drift) — drop them first BEFORE treating 1007 as auth failure!
+                _err_low = err_str.lower()
+                _has_explicit_auth_err = any(
+                    tok in _err_low
+                    for tok in ("api key not valid", "api_key_invalid", "api key expired", "api_key_expired", "permission_denied", "401", "403")
+                )
+                _looks_invalid_arg = (
+                    "invalid_argument" in _err_low
+                    or "invalid argument" in _err_low
+                    or ("1007" in err_str and not _has_explicit_auth_err)
+                )
+
                 if self._tuned_live and (
-                    "INVALID_ARGUMENT" in err_str
+                    _looks_invalid_arg
                     or "Unknown name" in err_str
                     or "unexpected keyword" in err_str
-                    or "realtime_input" in err_str.lower()
-                    or "media_resolution" in err_str.lower()
-                    or "thinking" in err_str.lower()
+                    or "realtime_input" in _err_low
+                    or "media_resolution" in _err_low
+                    or "thinking" in _err_low
                 ):
                     self._tuned_live = False
                     print("[NIMO] Live tuning rejected — reconnecting without it.")
                     continue
 
                 # Proactive audio rejected by the server (preview API drift) —
-                # drop it and reconnect with the plain config.
+                # drop it and reconnect with the plain v1beta config.
                 if self._enhanced_live and (
-                    "INVALID_ARGUMENT" in err_str
-                    or "proactiv" in err_str.lower()
+                    _looks_invalid_arg
+                    or "proactiv" in _err_low
                     or "Unknown name" in err_str
                     or "unexpected keyword" in err_str
                 ):
@@ -6141,18 +6273,7 @@ class JarvisLive:
                     continue
 
                 # Invalid API key / auth failure — stay OFFLINE cleanly without spawning setup popups
-                _err_low = err_str.lower()
-                if (
-                    "api key not valid" in _err_low
-                    or "api_key_invalid" in _err_low
-                    or "api key expired" in _err_low
-                    or "api_key_expired" in _err_low
-                    or "permission_denied" in _err_low
-                    or "1007" in err_str
-                    or "403" in err_str
-                    or "401" in err_str
-                    or "invalid_argument" in _err_low
-                ):
+                if _has_explicit_auth_err or "1007" in err_str or "invalid_argument" in _err_low:
                     _clean_auth_err = f"Gemini API authentication failed ({err_str[:140]})."
                     record_diagnostic("gemini", _clean_auth_err, level="ERROR")
                     save_gemini_activated(False)
@@ -6214,7 +6335,14 @@ class JarvisLive:
 
             delay = getattr(self, "_conn_backoff", 3)
             print(f"[NIMO] Reconnecting in {delay}s...")
-            await asyncio.sleep(delay)
+            if self._wakeup_event is not None:
+                self._wakeup_event.clear()
+                try:
+                    await asyncio.wait_for(self._wakeup_event.wait(), timeout=delay)
+                except asyncio.TimeoutError:
+                    pass
+            else:
+                await asyncio.sleep(delay)
 
 # NIMO alias
 NimoLive = JarvisLive

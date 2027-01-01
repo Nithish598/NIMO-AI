@@ -22,7 +22,7 @@ OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 HERE = Path(__file__).resolve().parent
 
 MIN_PY = (3, 11)        # hard floor: below this the syntax used here won't parse
-MAX_PY = (3, 13)        # highest version this is actually tested on
+MAX_PY = (3, 14)        # highest version this is actually tested on
 
 
 def _run(label: str, args: list[str]) -> None:
@@ -121,9 +121,9 @@ def main() -> None:
         )
 
     print("\n✅ Setup complete!")
-    print("   1) Launch it:  python main.py")
-    print("   2) Paste your free Gemini API key when the setup screen appears.")
-    print("   3) (Optional) Enable 'Hey Jarvis' from ⚙ → WAKE WORD.")
+    print("   1) Launch NIMO:  python main.py   (or python nimo.py)")
+    print("   2) Open Settings → Gemini API Key, paste your key from Google AI Studio, and click ACTIVATE NIMO.")
+    print("   3) Optionally install browser CLI:  npm install -g agent-browser")
 
 
 if __name__ == "__main__":

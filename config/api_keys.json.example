@@ -2,11 +2,14 @@
     "assistant_name": "NIMO",
     "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
     "os_system": "windows",
-    "provider": "gemini",
-    "model": "models/gemini-3.1-flash-live-preview",
-    "voice_profile": "Leda",
-    "language": "ta-IN",
+    "ai_provider": "gemini",
+    "ai_model": "models/gemini-3.1-flash-live-preview",
+    "tts_backend": "gemini_live",
+    "voice_name": "Leda",
+    "response_language": "en",
+    "proactive_audio": false,
     "nimo_voice_warp": false,
+    "wake_word_enabled": false,
     "user_name": "Boss",
     "camera_index": 0
 }

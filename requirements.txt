@@ -14,6 +14,8 @@ PyQt6>=6.6,<7
 sounddevice>=0.4,<1
 numpy>=1.24,<3
 google-genai>=2.8.0,<3
+python-dotenv>=1.0,<2          # Loads .env GEMINI_API_KEY configuration safely
+onnxruntime>=1.18,<2           # Silero VAD ONNX neural voice-activity detection
 
 # ── NIMO Speech & Voice Synthesis (TTS & STT) ──────────────────────────────
 edge-tts>=6.1.0              # Neural voice engine (NIMO, Titan, Marcus, etc.)
