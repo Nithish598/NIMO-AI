@@ -2,10 +2,14 @@
 config/api_keys.json
 config/certs/
 config/whatsapp_web/
+config/gmail_accounts/
 config/gmail_credentials*.json
 config/gmail_token*.json
+config/oauth_client*.json
 **/token*.json
 **/token*.json.*
+*.token
+*.token.tmp
 **/client_secret*.json
 *credentials*.json
 *credentials*.json.*
@@ -63,5 +67,6 @@ memory/*.signal
 memory/*.bak
 memory/paint_active_task.json
 memory/paint_canvas_layers.json
+memory/drawing_references/online_cache/
 memory/browser_task_checkpoint.json
 memory/story_state.json

@@ -36,16 +36,40 @@ def ensure_config_dir() -> None:
 def config_exists() -> bool:
     return CONFIG_FILE.exists()
 
-def save_api_keys(gemini_api_key: str) -> None:
+def load_api_keys_safe() -> tuple[dict, bool]:
+    """Load api_keys.json safely without deleting corrupted files or unrelated user data.
+    Returns (config_dict, is_corrupted)."""
+    if not CONFIG_FILE.exists():
+        return {}, False
+    try:
+        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data, False
+        return {}, True
+    except Exception as e:
+        print(f"❌ Failed to load api_keys.json: {e}")
+        return {}, True
+
+
+def _backup_corrupt_api_keys_if_needed() -> None:
+    """If api_keys.json exists with invalid JSON, preserve a timestamped copy before rewriting."""
+    if not CONFIG_FILE.exists():
+        return
+    _data, is_corrupt = load_api_keys_safe()
+    if is_corrupt:
+        try:
+            import time as _t
+            bak = CONFIG_FILE.with_name(f"api_keys.json.corrupt.{int(_t.time())}")
+            bak.write_bytes(CONFIG_FILE.read_bytes())
+        except Exception:
+            pass
+
+
+def save_api_keys(gemini_api_key: str, *, mark_activated: bool | None = None) -> None:
     """Store Gemini API key encrypted with Windows DPAPI (never leaves plaintext behind)."""
     ensure_config_dir()
-
-    data: dict = {}
-    if CONFIG_FILE.exists():
-        try:
-            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            data = {}
+    _backup_corrupt_api_keys_if_needed()
+    data, _ = load_api_keys_safe()
 
     clean_key = (gemini_api_key or "").strip()
     if clean_key:
@@ -55,32 +79,113 @@ def save_api_keys(gemini_api_key: str) -> None:
             data.pop("gemini_api_key", None)
         except Exception:
             data["gemini_api_key"] = clean_key
+        if not str(data.get("ai_provider") or "").strip():
+            data["ai_provider"] = "gemini"
+        if not str(data.get("ai_model") or "").strip():
+            data["ai_model"] = "models/gemini-3.1-flash-live-preview"
+        if mark_activated is not None:
+            data["gemini_activated"] = bool(mark_activated)
     else:
         data.pop("gemini_api_key_dpapi", None)
         data.pop("gemini_api_key", None)
+        data["gemini_activated"] = False
+        data["gemini_activation_greeted"] = False
 
     CONFIG_FILE.write_text(
         json.dumps(data, indent=2),
         encoding="utf-8"
     )
+    try:
+        from core import gemini as _gem_mod
+        _gem_mod.reset_cached_key()
+    except Exception:
+        pass
 
 
 def remove_gemini_key() -> None:
-    """Safely remove stored Gemini API key (both DPAPI and legacy plaintext fields)."""
+    """Safely remove stored Gemini API key (both DPAPI and legacy plaintext fields)
+    without affecting Gmail accounts, memory, or unrelated settings."""
     ensure_config_dir()
-    data = load_api_keys()
+    _backup_corrupt_api_keys_if_needed()
+    data, _ = load_api_keys_safe()
     data.pop("gemini_api_key_dpapi", None)
     data.pop("gemini_api_key", None)
+    data["gemini_activated"] = False
+    data["gemini_activation_greeted"] = False
+    CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    try:
+        from core import gemini as _gem_mod
+        _gem_mod.reset_cached_key()
+    except Exception:
+        pass
+
+
+def has_valid_saved_gemini_key() -> bool:
+    """Return True when a structurally valid Gemini API key is persisted locally."""
+    k = str(get_gemini_key() or "").strip()
+    if not k:
+        return False
+    try:
+        from core.secure_credentials import validate_gemini_api_key_format
+        ok, _ = validate_gemini_api_key_format(k)
+        return bool(ok)
+    except Exception:
+        return len(k) >= 20
+
+
+def is_gemini_activated() -> bool:
+    """Detect whether Gemini has been configured/activated for this user.
+
+    Handles all cases without breaking existing configured installations:
+      - Valid saved key AND `gemini_activated is True`  -> True
+      - Valid saved key AND `gemini_activated` absent    -> True (existing pre-flag user!)
+      - Valid saved key AND `gemini_activated is False` -> False (revoked/invalid/unactivated Save Key)
+      - Missing key or corrupted api_keys.json           -> False
+    """
+    cfg, is_corrupt = load_api_keys_safe()
+    if is_corrupt or not has_valid_saved_gemini_key():
+        return False
+    if "gemini_activated" not in cfg or cfg.get("gemini_activated") is None:
+        return True
+    return bool(cfg.get("gemini_activated"))
+
+
+def is_existing_configured_user() -> bool:
+    """True when the user already has valid configured AI credentials (Gemini or configured non-Gemini)."""
+    cfg, is_corrupt = load_api_keys_safe()
+    if is_corrupt:
+        return False
+    provider = str(cfg.get("ai_provider") or "").strip().lower()
+    if not provider or provider == "gemini":
+        return is_gemini_activated()
+    if cfg.get("gemini_activated") is False:
+        return False
+    if provider == "ollama":
+        return True
+    return bool(get_provider_key(provider))
+
+
+def save_gemini_activated(activated: bool, *, greeted: bool | None = None) -> None:
+    """Persist Gemini activation state (and optional one-time welcome greeting flag)."""
+    ensure_config_dir()
+    _backup_corrupt_api_keys_if_needed()
+    data, _ = load_api_keys_safe()
+    data["gemini_activated"] = bool(activated)
+    if greeted is not None:
+        data["gemini_activation_greeted"] = bool(greeted)
     CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
+
+def was_activation_greeting_played() -> bool:
+    cfg, is_corrupt = load_api_keys_safe()
+    if is_corrupt:
+        return False
+    return bool(cfg.get("gemini_activation_greeted", False))
+
+
 def load_api_keys() -> dict:
-    if not CONFIG_FILE.exists():
-        return {}
-    try:
-        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    except Exception as e:
-        print(f"❌ Failed to load api_keys.json: {e}")
-        return {}
+    data, _is_corrupt = load_api_keys_safe()
+    return data
 
 def get_gemini_key() -> str | None:
     cfg = load_api_keys()
@@ -1059,7 +1164,7 @@ def _save_flag(key: str, value) -> None:
 
 
 def get_brief_enabled() -> bool:
-    return load_api_keys().get("morning_brief_enabled", True)
+    return bool(load_api_keys().get("morning_brief_enabled", False))
 
 
 def save_brief_enabled(enabled: bool) -> None:

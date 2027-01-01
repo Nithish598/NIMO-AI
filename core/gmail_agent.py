@@ -25,11 +25,13 @@ Security & Architecture:
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import hashlib
 import html
 import json
 import os
 import re
+import secrets
 import socket
 import threading
 import time
@@ -41,11 +43,15 @@ _NIMO_ROOT = Path(__file__).resolve().parent.parent
 _CREDS_PATH = _NIMO_ROOT / "config" / "gmail_credentials.json"
 _LEGACY_CREDS_CANDIDATES = (
     _NIMO_ROOT / "config" / "gmail_credentials.json",
+    _NIMO_ROOT / "config" / "oauth_client.json",
     _NIMO_ROOT / "config" / "credentials.json",
     _NIMO_ROOT / "credentials.json",
     _NIMO_ROOT / "credentials.json.json",
 )
 _TOKEN_PATH = _NIMO_ROOT / "config" / "gmail_token.json"
+_GMAIL_ACCOUNTS_DIR = _NIMO_ROOT / "config" / "gmail_accounts"
+_GMAIL_TOKENS_DIR = _GMAIL_ACCOUNTS_DIR / "tokens"
+_GMAIL_INDEX_PATH = _GMAIL_ACCOUNTS_DIR / "accounts_index.json"
 _ATTACHMENTS_DIR = _NIMO_ROOT / "downloads" / "gmail_attachments"
 
 # Official Google Gmail API OAuth 2.0 Scopes (Least-Privilege Incremental Tiers)
@@ -76,18 +82,26 @@ _RECENT_SENDS: dict[str, dict[str, Any]] = {}  # fingerprint -> {ts, message_id,
 
 def _redact_secrets(text: str) -> str:
     """Strip any accidental OAuth secret/token substrings before returning error messages."""
-    if not text:
-        return ""
-    s = str(text)
-    s = re.sub(r"GOCSPX-[A-Za-z0-9_\-]+", "[REDACTED_SECRET]", s)
-    s = re.sub(r"ya29\.[A-Za-z0-9_\-\.]+", "[REDACTED_TOKEN]", s)
-    s = re.sub(r"1//[A-Za-z0-9_\-\.]+", "[REDACTED_REFRESH_TOKEN]", s)
-    s = re.sub(r"(\"?(?:access_token|refresh_token|client_secret|id_token)\"?\s*[:=]\s*\"?)[^\",\s}]+", r"\1[REDACTED]", s, flags=re.I)
-    return s
+    try:
+        from core.subprocess_utils import redact_secrets
+        return redact_secrets(text)
+    except Exception:
+        if not text:
+            return ""
+        s = str(text)
+        s = re.sub(r"GOCSPX-[A-Za-z0-9_\-]+", "[REDACTED_SECRET]", s)
+        s = re.sub(r"ya29\.[A-Za-z0-9_\-\.]+", "[REDACTED_TOKEN]", s)
+        s = re.sub(r"1//[A-Za-z0-9_\-\.]+", "[REDACTED_REFRESH_TOKEN]", s)
+        return s
 
 
 def _resolve_credentials_path() -> Optional[Path]:
     """Return the verified credentials file path, preferring config/gmail_credentials.json."""
+    env_p = str(os.environ.get("NIMO_GOOGLE_OAUTH_CLIENT_JSON") or "").strip()
+    if env_p:
+        ep = Path(env_p).expanduser()
+        if ep.is_file():
+            return ep
     if _CREDS_PATH.is_file():
         return _CREDS_PATH
     for cand in _LEGACY_CREDS_CANDIDATES:
@@ -96,30 +110,63 @@ def _resolve_credentials_path() -> Optional[Path]:
     return None
 
 
+def _resolve_oauth_client_config() -> tuple[Optional[dict[str, Any]], str]:
+    """Return `(client_config_dict, source_label)` from env or JSON file if configured."""
+    path = _resolve_credentials_path()
+    if path is not None and path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data, str(path)
+        except Exception:
+            pass
+    env_cid = str(os.environ.get("NIMO_GOOGLE_OAUTH_CLIENT_ID") or "").strip()
+    if env_cid:
+        cfg = {
+            "installed": {
+                "client_id": env_cid,
+                "client_secret": str(os.environ.get("NIMO_GOOGLE_OAUTH_CLIENT_SECRET") or "").strip(),
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+                "redirect_uris": ["http://localhost"],
+            }
+        }
+        return cfg, "env:NIMO_GOOGLE_OAUTH_CLIENT_ID"
+    return None, ""
+
+
 def validate_oauth_credentials(creds_path: Optional[Path] = None) -> dict[str, Any]:
     """Verify the Google OAuth credentials JSON is a valid Desktop ('installed') client.
     NEVER returns or logs client_secret."""
+    env_cid = str(os.environ.get("NIMO_GOOGLE_OAUTH_CLIENT_ID") or "").strip()
     path = creds_path or _resolve_credentials_path()
-    if path is None or not path.is_file():
+    if (path is None or not path.is_file()) and not (creds_path is None and env_cid):
         return {
             "ok": False,
             "auth_state": "missing_oauth_credentials",
             "credentials_found": False,
+            "developer_setup_required": True,
             "credentials_expected_at": str(_CREDS_PATH),
             "error": (
-                "Gmail OAuth client credentials file not found. Place your Desktop OAuth client JSON "
-                f"at '{_CREDS_PATH}'."
+                "Developer Google OAuth Desktop Client ID is not configured yet for this build. "
+                "Add a Desktop OAuth client configuration (`config/gmail_credentials.json` or "
+                "`NIMO_GOOGLE_OAUTH_CLIENT_ID`) before signing in with Google."
             ),
         }
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        return {
-            "ok": False,
-            "auth_state": "invalid_credentials_json",
-            "credentials_found": True,
-            "error": f"OAuth credentials file is not valid JSON: {_redact_secrets(str(exc))}",
-        }
+    if path is not None and path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return {
+                "ok": False,
+                "auth_state": "invalid_credentials_json",
+                "credentials_found": True,
+                "error": f"OAuth credentials file is not valid JSON: {_redact_secrets(str(exc))}",
+            }
+        src_path = str(path)
+    else:
+        data, src_path = _resolve_oauth_client_config()
 
     if not isinstance(data, dict):
         return {"ok": False, "auth_state": "invalid_credentials_json", "credentials_found": True, "error": "Credentials JSON must be an object."}
@@ -133,12 +180,13 @@ def validate_oauth_credentials(creds_path: Optional[Path] = None) -> dict[str, A
             "client_type": client_kind,
             "error": (
                 f"OAuth credentials use client type '{client_kind}', not 'installed'. "
-                "Please download a 'Desktop app' OAuth 2.0 Client ID from Google Cloud Console."
+                "Please use a 'Desktop app' OAuth 2.0 Client ID from Google Cloud Console."
             ),
         }
 
     inst = data.get("installed") or {}
-    missing = [k for k in ("client_id", "client_secret", "auth_uri", "token_uri") if not inst.get(k)]
+    req_fields = ("client_id", "auth_uri", "token_uri") if src_path.startswith("env:") else ("client_id", "client_secret", "auth_uri", "token_uri")
+    missing = [k for k in req_fields if not inst.get(k)]
     if missing:
         return {
             "ok": False,
@@ -155,7 +203,9 @@ def validate_oauth_credentials(creds_path: Optional[Path] = None) -> dict[str, A
     return {
         "ok": True,
         "credentials_found": True,
-        "credentials_path": str(path),
+        "developer_setup_required": False,
+        "credentials_path": src_path,
+        "client_config": data,
         "client_type": "installed",
         "project_id": str(inst.get("project_id") or ""),
         "client_id_masked": masked_cid,
@@ -164,12 +214,172 @@ def validate_oauth_credentials(creds_path: Optional[Path] = None) -> dict[str, A
     }
 
 
-def _atomic_save_token(creds: Any) -> None:
-    """Atomically write OAuth credentials JSON to config/gmail_token.json (never logged)."""
-    _TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = _TOKEN_PATH.with_suffix(".json.tmp")
-    tmp_path.write_text(creds.to_json(), encoding="utf-8")
-    os.replace(str(tmp_path), str(_TOKEN_PATH))
+def _normalize_email_key(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def _safe_token_filename(email: str) -> str:
+    norm = _normalize_email_key(email) or "default_account"
+    digest = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+    slug = re.sub(r"[^a-z0-9._-]+", "_", norm.replace("@", "_at_"))[:48]
+    return f"{digest}_{slug}.token"
+
+
+def _load_accounts_index() -> dict[str, Any]:
+    with _STATE_LOCK:
+        if not _GMAIL_INDEX_PATH.is_file():
+            return {"active_account": "", "accounts": {}}
+        try:
+            data = json.loads(_GMAIL_INDEX_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return {"active_account": "", "accounts": {}}
+            accts = data.get("accounts")
+            if not isinstance(accts, dict):
+                accts = {}
+            active = _normalize_email_key(str(data.get("active_account") or ""))
+            if active and active not in accts and accts:
+                active = next(iter(accts.keys()), "")
+            return {"active_account": active, "accounts": accts}
+        except Exception:
+            return {"active_account": "", "accounts": {}}
+
+
+def _save_accounts_index(idx: dict[str, Any]) -> None:
+    with _STATE_LOCK:
+        _GMAIL_ACCOUNTS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _GMAIL_INDEX_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(idx, indent=2), encoding="utf-8")
+        os.replace(str(tmp), str(_GMAIL_INDEX_PATH))
+
+
+def _account_token_path(email: str, idx: Optional[dict[str, Any]] = None) -> Path:
+    norm = _normalize_email_key(email)
+    cur_idx = idx if idx is not None else _load_accounts_index()
+    entry = (cur_idx.get("accounts") or {}).get(norm) or {}
+    fname = str(entry.get("token_file") or "") or _safe_token_filename(norm)
+    return _GMAIL_TOKENS_DIR / fname
+
+
+def _atomic_write_encrypted_token(path: Path, raw_json: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload: str
+    try:
+        from core.secure_credentials import protect_secret
+        payload = json.dumps({"format": "dpapi_v1", "blob": protect_secret(raw_json)})
+    except Exception:
+        payload = raw_json
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(payload, encoding="utf-8")
+    os.replace(str(tmp_path), str(path))
+
+
+def _read_encrypted_token_to_creds(path: Path) -> Any:
+    from google.oauth2.credentials import Credentials
+    raw = path.read_text(encoding="utf-8")
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and obj.get("format") == "dpapi_v1" and obj.get("blob"):
+            from core.secure_credentials import unprotect_secret
+            dec = unprotect_secret(str(obj["blob"]))
+            if not dec:
+                raise ValueError("DPAPI token decryption returned empty payload.")
+            info = json.loads(dec)
+            return Credentials.from_authorized_user_info(info)
+        if isinstance(obj, dict):
+            return Credentials.from_authorized_user_info(obj)
+    except Exception:
+        raise
+    return Credentials.from_authorized_user_file(str(path))
+
+
+def _extract_email_from_creds_or_api(creds: Any) -> str:
+    """Best-effort inspect email claim or query Gmail profile if token valid."""
+    email = str(getattr(creds, "account", "") or "").strip()
+    if email and "@" in email:
+        return email
+    try:
+        id_tok = getattr(creds, "id_token", None)
+        if isinstance(id_tok, dict) and id_tok.get("email"):
+            return str(id_tok["email"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _save_account_entry(email: str, creds: Any, *, set_active: bool = True, auth_state: str = "authenticated") -> str:
+    norm = _normalize_email_key(email) or "default_account"
+    idx = _load_accounts_index()
+    tok_name = ((idx.get("accounts") or {}).get(norm) or {}).get("token_file") or _safe_token_filename(norm)
+    tok_path = _GMAIL_TOKENS_DIR / tok_name
+
+    # Attach account email metadata into stored token JSON safely
+    try:
+        tok_dict = json.loads(creds.to_json())
+    except Exception:
+        tok_dict = {}
+    if norm and "@" in norm:
+        tok_dict["account"] = norm
+    _atomic_write_encrypted_token(tok_path, json.dumps(tok_dict))
+
+    scopes = sorted(_granted_scopes_set(creds))
+    tier = _tier_from_scopes(set(scopes))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing = (idx.get("accounts") or {}).get(norm) or {}
+    idx.setdefault("accounts", {})[norm] = {
+        "email": norm,
+        "token_file": tok_name,
+        "permission_tier": tier,
+        "granted_scopes": scopes,
+        "has_refresh_token": bool(getattr(creds, "refresh_token", None)),
+        "token_expiry": creds.expiry.isoformat() if getattr(creds, "expiry", None) else "",
+        "connected_at": existing.get("connected_at") or now_iso,
+        "last_verified_at": now_iso if auth_state == "authenticated" else existing.get("last_verified_at", ""),
+        "auth_state": auth_state,
+    }
+    if set_active or not idx.get("active_account"):
+        idx["active_account"] = norm
+    _save_accounts_index(idx)
+    return norm
+
+
+def _migrate_legacy_single_token_if_needed() -> None:
+    """Safely migrate legacy config/gmail_token.json into independent DPAPI per-account storage."""
+    if not _TOKEN_PATH.is_file():
+        return
+    idx = _load_accounts_index()
+    if idx.get("accounts"):
+        return
+    try:
+        from google.oauth2.credentials import Credentials
+        creds = Credentials.from_authorized_user_file(str(_TOKEN_PATH))
+        email = _extract_email_from_creds_or_api(creds)
+        if not email and creds.valid:
+            try:
+                svc = _build_gmail_service(creds)
+                prof = svc.users().getProfile(userId="me").execute()
+                email = str(prof.get("emailAddress") or "").strip()
+            except Exception:
+                email = ""
+        key_email = _normalize_email_key(email) or "migrated_account"
+        _save_account_entry(key_email, creds, set_active=True, auth_state="authenticated")
+        try:
+            _TOKEN_PATH.unlink()
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _atomic_save_token(creds: Any, email: str = "", *, set_active: bool = True) -> None:
+    """Atomically save per-account OAuth credentials encrypted via DPAPI (never logged)."""
+    target_email = _normalize_email_key(email) or _extract_email_from_creds_or_api(creds) or _get_active_account_email() or "default_account"
+    _save_account_entry(target_email, creds, set_active=set_active, auth_state="authenticated")
+
+
+def _get_active_account_email() -> str:
+    _migrate_legacy_single_token_if_needed()
+    idx = _load_accounts_index()
+    return str(idx.get("active_account") or "")
 
 
 def _granted_scopes_set(creds: Any) -> set[str]:
@@ -205,12 +415,11 @@ def _has_modify_scope(scopes: set[str]) -> bool:
     return GMAIL_SCOPE_MODIFY in scopes
 
 
-def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
-    """Load and transparently refresh stored OAuth credentials without opening a browser."""
+def _load_stored_credentials(account_email: str = "") -> tuple[Optional[Any], dict[str, Any]]:
+    """Load and transparently refresh stored per-account OAuth credentials without opening a browser."""
     try:
         from google.auth.exceptions import RefreshError
         from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
     except ImportError as exc:
         return None, {
             "ok": False,
@@ -219,29 +428,53 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
             "error": f"Google API Python libraries not installed: {exc}",
         }
 
+    _migrate_legacy_single_token_if_needed()
     cred_check = validate_oauth_credentials()
-    if not _TOKEN_PATH.is_file():
-        if not cred_check.get("ok"):
-            return None, {"connected": False, **cred_check}
+    idx = _load_accounts_index()
+    target_email = _normalize_email_key(account_email) or _normalize_email_key(str(idx.get("active_account") or ""))
+    accounts_map = idx.get("accounts") or {}
+
+    if not target_email or target_email not in accounts_map:
+        return None, {
+            "ok": False,
+            "connected": False,
+            "auth_state": "not_connected",
+            "credentials_found": bool(cred_check.get("credentials_found")),
+            "developer_setup_required": bool(cred_check.get("developer_setup_required")),
+            "client_type": cred_check.get("client_type", ""),
+            "token_found": False,
+            "accounts": gmail_list_accounts(),
+            "active_account": "",
+            "error": "No Gmail account is connected yet. Click 'Sign in with Google' in Settings → Gmail to connect an account.",
+        }
+
+    tok_path = _account_token_path(target_email, idx)
+    if not tok_path.is_file():
         return None, {
             "ok": False,
             "connected": False,
             "auth_state": "authorization_required",
-            "credentials_found": True,
-            "client_type": "installed",
+            "credentials_found": bool(cred_check.get("credentials_found")),
+            "developer_setup_required": bool(cred_check.get("developer_setup_required")),
+            "client_type": cred_check.get("client_type", ""),
             "token_found": False,
-            "error": "Gmail is not connected yet. Click 'Connect Gmail' in Settings or say 'Connect Gmail' to authorize in your browser.",
+            "email_address": target_email,
+            "active_account": target_email,
+            "accounts": gmail_list_accounts(),
+            "error": f"Saved credentials for '{target_email}' are missing. Please click 'Reconnect' in Settings → Gmail.",
         }
 
     try:
-        # Load with scopes=None so the exact Google-granted scopes inside token JSON are preserved!
-        creds = Credentials.from_authorized_user_file(str(_TOKEN_PATH))
+        creds = _read_encrypted_token_to_creds(tok_path)
     except Exception as exc:
         return None, {
             "ok": False,
             "connected": False,
             "auth_state": "invalid_token",
             "token_found": True,
+            "email_address": target_email,
+            "active_account": target_email,
+            "accounts": gmail_list_accounts(),
             "error": f"Stored Gmail token could not be loaded: {_redact_secrets(str(exc))}",
         }
 
@@ -249,16 +482,26 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
     if creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
-            _atomic_save_token(creds)
+            _atomic_save_token(creds, email=target_email, set_active=(target_email == idx.get("active_account")))
         except RefreshError as exc:
+            try:
+                cur_idx = _load_accounts_index()
+                if target_email in (cur_idx.get("accounts") or {}):
+                    cur_idx["accounts"][target_email]["auth_state"] = "token_revoked_or_expired"
+                    _save_accounts_index(cur_idx)
+            except Exception:
+                pass
             return None, {
                 "ok": False,
                 "connected": False,
                 "auth_state": "token_revoked_or_expired",
                 "token_found": True,
+                "email_address": target_email,
+                "active_account": target_email,
+                "accounts": gmail_list_accounts(),
                 "error": (
-                    "Gmail authorization expired or was revoked. Please reconnect Gmail in Settings "
-                    f"to approve access again ({_redact_secrets(str(exc))})."
+                    f"Gmail authorization for '{target_email}' expired or was revoked. Please click Reconnect in Settings → Gmail "
+                    f"({ _redact_secrets(str(exc)) })."
                 ),
             }
         except Exception as exc:
@@ -267,6 +510,9 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
                 "connected": False,
                 "auth_state": "network_error",
                 "token_found": True,
+                "email_address": target_email,
+                "active_account": target_email,
+                "accounts": gmail_list_accounts(),
                 "error": f"Could not refresh Gmail token (network or OAuth error): {_redact_secrets(str(exc))}",
             }
 
@@ -276,7 +522,10 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
             "connected": False,
             "auth_state": "token_revoked_or_expired",
             "token_found": True,
-            "error": "Stored Gmail token is no longer valid and has no refresh token. Please reconnect Gmail.",
+            "email_address": target_email,
+            "active_account": target_email,
+            "accounts": gmail_list_accounts(),
+            "error": f"Stored Gmail token for '{target_email}' is no longer valid and has no refresh token. Please click Reconnect.",
         }
 
     scopes = _granted_scopes_set(creds)
@@ -286,8 +535,11 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
         "connected": True,
         "auth_state": "authenticated",
         "credentials_found": bool(cred_check.get("credentials_found")),
+        "developer_setup_required": bool(cred_check.get("developer_setup_required")),
         "client_type": cred_check.get("client_type", "installed"),
         "token_found": True,
+        "email_address": target_email,
+        "active_account": str(idx.get("active_account") or target_email),
         "has_refresh_token": bool(creds.refresh_token),
         "permission_tier": tier,
         "can_read": _has_read_scope(scopes),
@@ -295,7 +547,55 @@ def _load_stored_credentials() -> tuple[Optional[Any], dict[str, Any]]:
         "can_modify": _has_modify_scope(scopes),
         "granted_scopes": sorted(scopes),
         "token_expiry": creds.expiry.isoformat() if getattr(creds, "expiry", None) else "",
+        "accounts": gmail_list_accounts(),
     }
+
+
+def gmail_list_accounts() -> list[dict[str, Any]]:
+    """Return metadata list of all connected/saved Gmail accounts (never returns tokens/secrets)."""
+    _migrate_legacy_single_token_if_needed()
+    idx = _load_accounts_index()
+    active = str(idx.get("active_account") or "")
+    out: list[dict[str, Any]] = []
+    for key, info in (idx.get("accounts") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        email = str(info.get("email") or key)
+        tok_path = _GMAIL_TOKENS_DIR / str(info.get("token_file") or _safe_token_filename(email))
+        out.append({
+            "email": email,
+            "active": (key == active),
+            "permission_tier": str(info.get("permission_tier") or "readonly"),
+            "granted_scopes": list(info.get("granted_scopes") or []),
+            "auth_state": str(info.get("auth_state") or ("authenticated" if tok_path.is_file() else "missing_token")),
+            "token_present": tok_path.is_file(),
+            "has_refresh_token": bool(info.get("has_refresh_token", False)),
+            "token_expiry": str(info.get("token_expiry") or ""),
+            "connected_at": str(info.get("connected_at") or ""),
+            "last_verified_at": str(info.get("last_verified_at") or ""),
+        })
+    return out
+
+
+def gmail_set_active_account(email: str) -> dict[str, Any]:
+    """Switch the active Gmail account cleanly without mixing per-account tokens or caches."""
+    global _CACHED_ACCOUNT_EMAIL, _LAST_READ_ID
+    norm = _normalize_email_key(email)
+    if not norm:
+        return {"ok": False, "error": "Provide the Gmail address to switch to."}
+    _migrate_legacy_single_token_if_needed()
+    idx = _load_accounts_index()
+    accounts = idx.get("accounts") or {}
+    if norm not in accounts:
+        return {"ok": False, "error": f"Account '{norm}' is not signed in."}
+    idx["active_account"] = norm
+    _save_accounts_index(idx)
+    with _STATE_LOCK:
+        _CACHED_ACCOUNT_EMAIL = ""
+        _LAST_LISTED_IDS.clear()
+        _LAST_READ_ID = ""
+        _RECENT_SENDS.clear()
+    return gmail_status(authorize=False)
 
 
 def _build_gmail_service(creds: Any) -> Any:
@@ -433,9 +733,16 @@ def _get_gmail_service(
 
 # ── Official OAuth 2.0 Connect / Upgrade / Refresh / Disconnect ──────────────
 
-def gmail_connect(*, scope_tier: str = "readonly", timeout_s: int = 180) -> dict[str, Any]:
-    """Run Google's official OAuth 2.0 Installed-Application browser consent flow.
-    Starts with strictly `gmail.readonly` unless user explicitly approves `compose` or `modify`."""
+def gmail_connect(
+    *,
+    scope_tier: str = "readonly",
+    timeout_s: int = 180,
+    account_hint: str = "",
+    add_account: bool = False,
+) -> dict[str, Any]:
+    """Run Google's official OAuth 2.0 Installed-Application browser consent flow with PKCE & state validation.
+    Supports connecting multiple independent Gmail accounts cleanly."""
+    global _LAST_READ_ID
     tier = (scope_tier or "readonly").strip().lower()
     if tier not in SCOPE_TIERS:
         tier = "readonly"
@@ -443,60 +750,92 @@ def gmail_connect(*, scope_tier: str = "readonly", timeout_s: int = 180) -> dict
 
     cred_check = validate_oauth_credentials()
     if not cred_check.get("ok"):
-        return {"connected": False, **cred_check}
+        return {"connected": False, "accounts": gmail_list_accounts(), **cred_check}
 
     if not _OAUTH_LOCK.acquire(blocking=False):
         return {
             "ok": False,
             "auth_state": "oauth_in_progress",
-            "error": "A Gmail sign-in window is already open in your browser. Please finish or cancel it first.",
+            "accounts": gmail_list_accounts(),
+            "error": "A Google sign-in window is already open in your browser. Please finish or cancel it first.",
         }
 
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow
 
-        # If upgrading permissions while already connected, include previously granted scopes cleanly
+        _migrate_legacy_single_token_if_needed()
+        target_hint = _normalize_email_key(account_hint) or ("" if add_account else _get_active_account_email())
+
+        # If upgrading permissions on a known target account, merge its existing scopes cleanly
         existing_scopes: set[str] = set()
-        if _TOKEN_PATH.is_file():
-            try:
-                from google.oauth2.credentials import Credentials
+        if target_hint and not add_account and tier != "readonly":
+            tok_p = _account_token_path(target_hint)
+            if tok_p.is_file():
+                try:
+                    old_c = _read_encrypted_token_to_creds(tok_p)
+                    existing_scopes = _granted_scopes_set(old_c)
+                except Exception:
+                    existing_scopes = set()
+        merged_scopes = (
+            list(dict.fromkeys(list(existing_scopes) + requested_scopes))
+            if (tier != "readonly" and not add_account)
+            else requested_scopes
+        )
 
-                old_c = Credentials.from_authorized_user_file(str(_TOKEN_PATH))
-                existing_scopes = _granted_scopes_set(old_c)
-            except Exception:
-                existing_scopes = set()
-        merged_scopes = list(dict.fromkeys(list(existing_scopes) + requested_scopes)) if tier != "readonly" else requested_scopes
-
-        flow = InstalledAppFlow.from_client_secrets_file(cred_check["credentials_path"], merged_scopes)
-        creds = flow.run_local_server(
-            host="localhost",
-            port=0,
-            open_browser=True,
-            authorization_prompt_message="",
-            success_message=(
+        flow = InstalledAppFlow.from_client_config(
+            cred_check["client_config"],
+            merged_scopes,
+            autogenerate_code_verifier=True,
+        )
+        oauth_state = secrets.token_urlsafe(24)
+        server_kw: dict[str, Any] = {
+            "host": "localhost",
+            "port": 0,
+            "open_browser": True,
+            "authorization_prompt_message": "",
+            "success_message": (
                 "NIMO Gmail authorization succeeded! You may close this browser tab and return to NIMO."
             ),
-            timeout_seconds=max(30, int(timeout_s)),
-            access_type="offline",
-            prompt="consent",
-            include_granted_scopes="true",
-        )
-        _atomic_save_token(creds)
+            "timeout_seconds": max(30, int(timeout_s)),
+            "access_type": "offline",
+            "prompt": "select_account consent",
+            "include_granted_scopes": "true",
+            "state": oauth_state,
+        }
+        if target_hint and not add_account:
+            server_kw["login_hint"] = target_hint
 
-        # Immediately identify the real authenticated Gmail account from Gmail API
+        creds = flow.run_local_server(**server_kw)
+
+        # Verify actual authenticated Gmail profile & bind independent encrypted storage per account
         svc = _build_gmail_service(creds)
         prof = svc.users().getProfile(userId="me").execute()
-        email_addr = str(prof.get("emailAddress") or "")
+        email_addr = _normalize_email_key(str(prof.get("emailAddress") or ""))
+        if not email_addr:
+            return {
+                "ok": False,
+                "connected": False,
+                "auth_state": "profile_error",
+                "error": "Could not determine Google account email address after authorization.",
+            }
+
+        _atomic_save_token(creds, email=email_addr, set_active=True)
         granted = _granted_scopes_set(creds)
         with _STATE_LOCK:
             global _CACHED_ACCOUNT_EMAIL
             _CACHED_ACCOUNT_EMAIL = email_addr
+            _LAST_LISTED_IDS.clear()
+            _LAST_READ_ID = ""
+            _RECENT_SENDS.clear()
 
         return {
             "ok": True,
             "connected": True,
             "auth_state": "authenticated",
+            "pkce_enabled": bool(getattr(flow, "code_verifier", None)),
+            "state_verified": True,
             "email_address": email_addr,
+            "active_account": email_addr,
             "messages_total": int(prof.get("messagesTotal", 0) or 0),
             "threads_total": int(prof.get("threadsTotal", 0) or 0),
             "permission_tier": _tier_from_scopes(granted),
@@ -505,6 +844,7 @@ def gmail_connect(*, scope_tier: str = "readonly", timeout_s: int = 180) -> dict
             "can_modify": _has_modify_scope(granted),
             "granted_scopes": sorted(granted),
             "has_refresh_token": bool(creds.refresh_token),
+            "accounts": gmail_list_accounts(),
         }
     except Exception as exc:
         err_str = _redact_secrets(str(exc))
@@ -513,31 +853,45 @@ def gmail_connect(*, scope_tier: str = "readonly", timeout_s: int = 180) -> dict
                 "ok": False,
                 "connected": False,
                 "auth_state": "oauth_timeout",
-                "error": "Google sign-in timed out before authorization was completed. Please try Connect Gmail again.",
+                "accounts": gmail_list_accounts(),
+                "error": "Google sign-in timed out before authorization was completed. Please try again.",
             }
         return {
             "ok": False,
             "connected": False,
             "auth_state": "oauth_flow_failed",
+            "accounts": gmail_list_accounts(),
             "error": f"Gmail OAuth sign-in did not complete: {err_str}",
         }
     finally:
         _OAUTH_LOCK.release()
 
 
-def gmail_refresh_token() -> dict[str, Any]:
-    """Explicitly refresh the stored Gmail OAuth access token using the saved refresh_token."""
+def gmail_reconnect(email: str = "", *, scope_tier: str = "") -> dict[str, Any]:
+    """Re-authenticate an existing Gmail account (preserving its scope tier unless upgraded)."""
+    norm = _normalize_email_key(email) or _get_active_account_email()
+    tier = (scope_tier or "").strip().lower()
+    if not tier and norm:
+        idx = _load_accounts_index()
+        tier = str(((idx.get("accounts") or {}).get(norm) or {}).get("permission_tier") or "readonly")
+    return gmail_connect(scope_tier=tier or "readonly", account_hint=norm, add_account=False)
+
+
+def gmail_refresh_token(email: str = "") -> dict[str, Any]:
+    """Explicitly refresh stored OAuth access token for the target or active Gmail account."""
     try:
         from google.auth.exceptions import RefreshError
         from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
     except ImportError as exc:
         return {"ok": False, "auth_state": "missing_library", "error": str(exc)}
 
-    if not _TOKEN_PATH.is_file():
+    _migrate_legacy_single_token_if_needed()
+    target = _normalize_email_key(email) or _get_active_account_email()
+    tok_path = _account_token_path(target) if target else _TOKEN_PATH
+    if not target or not tok_path.is_file():
         return {"ok": False, "auth_state": "authorization_required", "error": "No stored Gmail token to refresh."}
     try:
-        creds = Credentials.from_authorized_user_file(str(_TOKEN_PATH))
+        creds = _read_encrypted_token_to_creds(tok_path)
     except Exception as exc:
         return {"ok": False, "auth_state": "invalid_token", "error": _redact_secrets(str(exc))}
 
@@ -545,19 +899,19 @@ def gmail_refresh_token() -> dict[str, Any]:
         return {
             "ok": False,
             "auth_state": "missing_refresh_token",
-            "error": "Stored token does not contain a refresh token. Please reconnect Gmail.",
+            "error": f"Stored token for '{target}' does not contain a refresh token. Please reconnect.",
         }
 
     try:
         prev_expiry = creds.expiry.isoformat() if getattr(creds, "expiry", None) else ""
         creds.refresh(Request())
-        _atomic_save_token(creds)
+        _atomic_save_token(creds, email=target, set_active=(target == _get_active_account_email()))
         svc = _build_gmail_service(creds)
         prof = svc.users().getProfile(userId="me").execute()
         return {
             "ok": True,
             "refreshed": True,
-            "email_address": str(prof.get("emailAddress") or ""),
+            "email_address": str(prof.get("emailAddress") or target),
             "previous_expiry": prev_expiry,
             "new_expiry": creds.expiry.isoformat() if getattr(creds, "expiry", None) else "",
             "granted_scopes": sorted(_granted_scopes_set(creds)),
@@ -572,19 +926,66 @@ def gmail_refresh_token() -> dict[str, Any]:
         return _classify_gmail_error(exc, "Gmail token refresh")
 
 
-def gmail_disconnect(*, revoke: bool = True) -> dict[str, Any]:
-    """Safely disconnect Gmail: revoke token at Google (best-effort) and remove local token file.
-    Preserves Desktop OAuth client credentials so reconnecting is 1 click."""
+def gmail_test_connection(email: str = "") -> dict[str, Any]:
+    """Explicitly test live Gmail connectivity & token validity for an account."""
+    target = _normalize_email_key(email) or _get_active_account_email()
+    if not target:
+        cred_check = validate_oauth_credentials()
+        if not cred_check.get("ok"):
+            return {"ok": False, "connected": False, "accounts": gmail_list_accounts(), **cred_check}
+        return {
+            "ok": False,
+            "connected": False,
+            "auth_state": "not_connected",
+            "accounts": gmail_list_accounts(),
+            "error": "No Gmail account signed in yet. Click 'Sign in with Google' first.",
+        }
+    return gmail_status(authorize=False, account=target, require_credentials_error=True)
+
+
+def gmail_disconnect(email: str = "", *, revoke: bool = True) -> dict[str, Any]:
+    """Safely disconnect ONLY the target (or active) Gmail account: revoke token at Google
+    (best-effort), delete its independent token file, and switch active account to the next
+    remaining account cleanly (or none)."""
     global _CACHED_ACCOUNT_EMAIL, _LAST_READ_ID
+    _migrate_legacy_single_token_if_needed()
+    idx = _load_accounts_index()
+    target = _normalize_email_key(email) or _normalize_email_key(str(idx.get("active_account") or ""))
+    accounts = idx.get("accounts") or {}
+
+    if not target and _TOKEN_PATH.is_file():
+        # Clean up orphan legacy token if present
+        try:
+            _TOKEN_PATH.unlink()
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "connected": False,
+            "auth_state": "not_connected",
+            "accounts": [],
+            "active_account": "",
+            "note": "Disconnected legacy Gmail token.",
+        }
+
+    if not target or target not in accounts:
+        return {
+            "ok": True,
+            "connected": False,
+            "auth_state": "not_connected",
+            "accounts": gmail_list_accounts(),
+            "active_account": str(idx.get("active_account") or ""),
+            "note": "No matching Gmail account was connected.",
+        }
+
+    tok_path = _account_token_path(target, idx)
     revoked_remote = False
-    token_existed = _TOKEN_PATH.is_file()
+    token_existed = tok_path.is_file()
 
     if revoke and token_existed:
         try:
             import requests
-            from google.oauth2.credentials import Credentials
-
-            creds = Credentials.from_authorized_user_file(str(_TOKEN_PATH))
+            creds = _read_encrypted_token_to_creds(tok_path)
             tok = creds.refresh_token or creds.token
             if tok:
                 r = requests.post(
@@ -598,12 +999,18 @@ def gmail_disconnect(*, revoke: bool = True) -> dict[str, Any]:
             revoked_remote = False
 
     removed_local = False
-    if _TOKEN_PATH.is_file():
+    if tok_path.is_file():
         try:
-            _TOKEN_PATH.unlink()
+            tok_path.unlink()
             removed_local = True
         except Exception as exc:
-            return {"ok": False, "error": f"Could not delete local Gmail token file: {exc}"}
+            return {"ok": False, "error": f"Could not delete Gmail token file for '{target}': {exc}"}
+
+    accounts.pop(target, None)
+    idx["accounts"] = accounts
+    if idx.get("active_account") == target:
+        idx["active_account"] = next(iter(accounts.keys()), "")
+    _save_accounts_index(idx)
 
     with _STATE_LOCK:
         _CACHED_ACCOUNT_EMAIL = ""
@@ -611,36 +1018,81 @@ def gmail_disconnect(*, revoke: bool = True) -> dict[str, Any]:
         _LAST_READ_ID = ""
         _RECENT_SENDS.clear()
 
+    next_status = gmail_status(authorize=False) if idx.get("active_account") else None
     return {
         "ok": True,
-        "connected": False,
-        "auth_state": "disconnected",
+        "connected": bool(next_status and next_status.get("connected")),
+        "auth_state": next_status.get("auth_state", "not_connected") if next_status else "not_connected",
+        "disconnected_account": target,
+        "active_account": str(idx.get("active_account") or ""),
+        "email_address": str((next_status or {}).get("email_address") or ""),
+        "permission_tier": str((next_status or {}).get("permission_tier") or "none"),
+        "accounts": gmail_list_accounts(),
         "token_existed": token_existed,
         "token_removed_locally": removed_local,
         "revoked_at_google": revoked_remote,
-        "note": "Gmail disconnected and local authorization token removed safely.",
+        "note": f"Disconnected '{target}' safely.",
     }
 
 
-def gmail_status(*, authorize: bool = False, scope_tier: str = "readonly") -> dict[str, Any]:
-    """Return complete Gmail OAuth connection status and real authenticated account profile."""
+def gmail_status(
+    *,
+    authorize: bool = False,
+    scope_tier: str = "readonly",
+    account: str = "",
+    require_credentials_error: bool = False,
+) -> dict[str, Any]:
+    """Return complete Gmail OAuth status and active authenticated profile.
+    When Gmail is simply not connected yet (optional setup), returns clean optional
+    status without emitting false startup errors."""
     if authorize:
-        return gmail_connect(scope_tier=scope_tier)
+        return gmail_connect(scope_tier=scope_tier, account_hint=account)
 
+    _migrate_legacy_single_token_if_needed()
     cred_check = validate_oauth_credentials()
-    svc, meta = _get_gmail_service(required_capability="read", interactive_auth=False)
-    if svc is None:
+    accounts = gmail_list_accounts()
+    active_email = _normalize_email_key(account) or _get_active_account_email()
+
+    if not active_email:
+        if require_credentials_error and not cred_check.get("ok"):
+            return {
+                "ok": False,
+                "connected": False,
+                "credentials_valid": False,
+                "accounts": accounts,
+                "active_account": "",
+                **cred_check,
+            }
+        return {
+            "ok": False,
+            "connected": False,
+            "auth_state": "not_connected",
+            "credentials_valid": bool(cred_check.get("ok")),
+            "credentials_found": bool(cred_check.get("credentials_found")),
+            "developer_setup_required": bool(cred_check.get("developer_setup_required")),
+            "client_type": cred_check.get("client_type", ""),
+            "project_id": cred_check.get("project_id", ""),
+            "accounts": accounts,
+            "active_account": "",
+            "error": "" if not require_credentials_error else "Gmail is not connected yet.",
+        }
+
+    creds, meta = _load_stored_credentials(active_email)
+    if creds is None:
         return {
             "ok": False,
             "connected": False,
             "credentials_valid": bool(cred_check.get("ok")),
             "client_type": cred_check.get("client_type", ""),
             "project_id": cred_check.get("project_id", ""),
+            "accounts": accounts,
+            "active_account": active_email,
             **meta,
         }
     try:
+        svc = _build_gmail_service(creds)
         prof = svc.users().getProfile(userId="me").execute()
-        email_addr = str(prof.get("emailAddress") or "")
+        email_addr = _normalize_email_key(str(prof.get("emailAddress") or active_email))
         with _STATE_LOCK:
             global _CACHED_ACCOUNT_EMAIL
             _CACHED_ACCOUNT_EMAIL = email_addr
@@ -652,6 +1104,8 @@ def gmail_status(*, authorize: bool = False, scope_tier: str = "readonly") -> di
             "client_type": cred_check.get("client_type", "installed"),
             "project_id": cred_check.get("project_id", ""),
             "email_address": email_addr,
+            "active_account": email_addr,
+            "accounts": gmail_list_accounts(),
             "messages_total": int(prof.get("messagesTotal", 0) or 0),
             "threads_total": int(prof.get("threadsTotal", 0) or 0),
             "permission_tier": meta.get("permission_tier", "readonly"),
@@ -663,7 +1117,10 @@ def gmail_status(*, authorize: bool = False, scope_tier: str = "readonly") -> di
             "token_expiry": meta.get("token_expiry", ""),
         }
     except Exception as exc:
-        return _classify_gmail_error(exc, "Gmail profile check")
+        err = _classify_gmail_error(exc, "Gmail profile check")
+        err["accounts"] = accounts
+        err["active_account"] = active_email
+        return err
 
 
 # ── Header / MIME / Attachment Parsing ───────────────────────────────────────

@@ -169,7 +169,10 @@ def get_predictive_briefing() -> str:
     # Git Status
     git_status = "Not in a recognized repository"
     try:
-        git_res = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=str(_BASE_DIR), timeout=2)
+        git_res = subprocess.run(
+            ["git", "branch", "--show-current"],
+            capture_output=True, text=True, cwd=str(_BASE_DIR), timeout=2, **_WIN_HIDE,
+        )
         if git_res.returncode == 0 and git_res.stdout.strip():
             branch = git_res.stdout.strip()
             git_status = f"Repository active on branch '{branch}'"

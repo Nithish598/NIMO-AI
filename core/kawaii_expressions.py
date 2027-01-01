@@ -3161,7 +3161,15 @@ class KawaiiExpressionController:
             self.set_cursor(0.0, 0.0, active=False)
 
         # ── Layer 1: Base System State ────────────────────────────────────────
-        if st == "SLEEPING" or muted:
+        _is_offline_idle = st in ("OFFLINE", "CONNECTING", "DISCONNECTING")
+        if _is_offline_idle:
+            self._base_emotion = "neutral"
+            self._override_emotion = None
+            self._override_priority = 0
+            self._override_ttl = 0.0
+            speaking = False
+            amp = 0.0
+        elif st == "SLEEPING" or muted:
             self._base_emotion = "sleeping" if st == "SLEEPING" else "sleepy"
         elif st in ("THINKING", "PROCESSING"):
             self._base_emotion = "thinking"
@@ -3182,7 +3190,10 @@ class KawaiiExpressionController:
                 self._override_priority = 0
                 self._override_intensity = 1.0
 
-        if (st == "SLEEPING" and self.body.active_action not in ("wake_up", "wake_up_quick")) or muted:
+        if _is_offline_idle:
+            active_emo = "neutral"
+            emo_scale = 1.0
+        elif (st == "SLEEPING" and self.body.active_action not in ("wake_up", "wake_up_quick")) or muted:
             active_emo = "sleeping" if st == "SLEEPING" else "sleepy"
             emo_scale = 1.0
         elif self._override_emotion is not None:

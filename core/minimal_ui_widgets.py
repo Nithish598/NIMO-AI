@@ -715,6 +715,13 @@ class _AccordionHeader(QPushButton):
             p.drawLine(QLineF(ix + 0.4, cy, ix + 7.2, cy))
             p.drawLine(QLineF(ix + 4.4, cy, ix + 4.4, cy + 3.0))
             p.drawLine(QLineF(ix + 7.0, cy, ix + 7.0, cy + 2.4))
+        elif self._icon_kind == "diag":
+            p.setBrush(QBrush(QColor(ic.red(), ic.green(), ic.blue(), 38)))
+            p.setPen(QPen(ic, 1.65, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawRoundedRect(QRectF(ix - 6.8, cy - 6.4, 13.6, 12.8), 2.5, 2.5)
+            p.drawLine(QLineF(ix - 3.8, cy - 2.2, ix + 3.8, cy - 2.2))
+            p.drawLine(QLineF(ix - 3.8, cy + 1.2, ix + 2.6, cy + 1.2))
+            p.drawLine(QLineF(ix - 3.8, cy + 4.2, ix + 1.0, cy + 4.2))
 
         # Section title
         p.setPen(QPen(QColor(th["text"]), 1))
@@ -1192,7 +1199,28 @@ class _MessageRowWidget(QWidget):
         lay.setSpacing(10)
         lay.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        if role == "user":
+        if role == "status":
+            lay.setContentsMargins(6, 3, 6, 3)
+            lay.setSpacing(6)
+            self._name_lbl = QLabel("•")
+            self._name_lbl.setFont(_ui_font(9, bold=True))
+            self._name_lbl.setFixedWidth(12)
+            self._name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignTop)
+            lay.addWidget(self._name_lbl, 0, Qt.AlignmentFlag.AlignTop)
+
+            self._body_lbl = QLabel(text)
+            self._body_lbl.setFont(_ui_font(8))
+            self._body_lbl.setWordWrap(True)
+            self._body_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self._body_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            lay.addWidget(self._body_lbl, stretch=1)
+
+            self._ts_lbl = QLabel(timestamp)
+            self._ts_lbl.setFont(_ui_font(7))
+            self._ts_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            self._ts_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            lay.addWidget(self._ts_lbl, 0, Qt.AlignmentFlag.AlignTop)
+        elif role == "user":
             # STRICT PHASE 1.1: Plain text 'YOU' ONLY — zero icon, image, avatar, logo, or box!
             self._name_lbl = QLabel("YOU")
             self._name_lbl.setFont(_ui_font(9, bold=True))
@@ -1293,6 +1321,11 @@ class _MessageRowWidget(QWidget):
         if self._badge is not None:
             self._badge.set_theme(theme)
         th = GLASS_THEMES.get(theme, GLASS_THEMES["dark"])
+        if self._role == "status":
+            self._name_lbl.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
+            self._ts_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+            self._body_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+            return
         name_c = th["user_name"] if self._role == "user" else (th["accent_cyan"] if self._role == "assistant" else th["accent_violet"])
         self._name_lbl.setStyleSheet(f"color: {name_c}; background: transparent;")
         self._ts_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
@@ -1319,6 +1352,7 @@ class GlassActivityLogPanel(QWidget):
         self._auto_scrolling = False
         self._last_scroll_max = 0
         self._unread_new = 0
+        self._last_status_text = ""
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         root = QVBoxLayout(self)
@@ -1625,20 +1659,54 @@ class GlassActivityLogPanel(QWidget):
         sender = "YOU"
         body = s
 
-        if sl.startswith("🎤 you:"):
+        if sl.startswith("status:"):
+            body = s.split(":", 1)[1].strip()
+            if not body or body == self._last_status_text:
+                return
+            self._last_status_text = body
+            try:
+                from core.subprocess_utils import record_diagnostic
+                record_diagnostic("status", body, level="INFO")
+            except Exception:
+                pass
+            dt = datetime.now()
+            hr = dt.hour % 12 or 12
+            ts_str = f"{hr}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+            self._insert_row("status", "STATUS", body, ts_str)
+            if self._user_scrolled_up:
+                self._unread_new += 1
+                self._jump_latest_btn.setText(f"↓ {self._unread_new} new message{'s' if self._unread_new != 1 else ''}")
+                self._jump_latest_btn.setVisible(True)
+            else:
+                self._scroll_to_bottom()
+            self.history_changed.emit(len(self._rows))
+            return
+        elif sl.startswith("err:"):
+            try:
+                from core.subprocess_utils import record_diagnostic
+                record_diagnostic("error", s.split(":", 1)[1].strip(), level="ERROR")
+            except Exception:
+                pass
+            return
+        elif sl.startswith("sys:"):
+            try:
+                from core.subprocess_utils import record_diagnostic
+                record_diagnostic("system", s.split(":", 1)[1].strip(), level="INFO")
+            except Exception:
+                pass
+            return
+        elif sl.startswith("🎤 you:"):
             role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith("you:"):
             role, sender, body = "user", "YOU", s.split(":", 1)[1].strip()
         elif sl.startswith(ai_pfx):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
-        elif sl.startswith("nimo:") or sl.startswith("nimo:") or sl.startswith("jarvis:"):
+        elif sl.startswith("nimo:") or sl.startswith("jarvis:"):
             role, sender, body = "assistant", self._assistant_name, s.split(":", 1)[1].strip()
         elif sl.startswith("file:"):
             role, sender, body = "file", "Attachment", s.split(":", 1)[1].strip()
-        elif sl.startswith("sys:"):
-            return
         else:
-            # Show ONLY user & AI conversation messages — never raw TASK/MCP/error logs!
+            # Show ONLY user, AI conversation messages, and curated STATUS events!
             return
 
         if not body or self._is_raw_internal_log(body):
@@ -1725,6 +1793,16 @@ class GlassSettingsDrawer(QWidget):
     gmail_log_event = pyqtSignal(str)
     _voice_status_sig = pyqtSignal(str, bool)
     _gmail_state_sig = pyqtSignal(dict)
+    _api_state_sig = pyqtSignal(dict)
+    _diag_sig = pyqtSignal(dict)
+
+    def _safe_emit_attr(self, sig_attr: str, *args) -> None:
+        try:
+            sig = getattr(self, sig_attr, None)
+            if sig is not None:
+                sig.emit(*args)
+        except RuntimeError:
+            pass
 
     def __init__(self, theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -1733,8 +1811,18 @@ class GlassSettingsDrawer(QWidget):
         self._memory_rows_box: Optional[QVBoxLayout] = None
         self._memory_list_container: Optional[QWidget] = None
         self._gmail_busy: bool = False
+        self._api_busy: bool = False
+        try:
+            from memory.config_manager import is_existing_configured_user
+            self._conn_state: str = "ONLINE" if is_existing_configured_user() else "OFFLINE"
+        except Exception:
+            self._conn_state = "OFFLINE"
+        self.on_activate_nimo = None
+        self.on_deactivate_nimo = None
         self._voice_status_sig.connect(self._set_voice_status)
         self._gmail_state_sig.connect(self._apply_gmail_ui_state)
+        self._api_state_sig.connect(self._apply_api_action_result)
+        self._diag_sig.connect(self._on_diag_entry)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         root = QVBoxLayout(self)
@@ -1789,6 +1877,7 @@ class GlassSettingsDrawer(QWidget):
         self._build_gmail_section()
         self._build_performance_section()
         self._build_gemini_api_section()
+        self._build_diagnostics_section()
         self._build_about_section()
         self._body.addStretch()
 
@@ -1836,6 +1925,8 @@ class GlassSettingsDrawer(QWidget):
             self.refresh_performance_stats()
         elif want_open and key == "gemini_api":
             self.refresh_api_status()
+        elif want_open and key == "diagnostics":
+            self.refresh_diagnostics_view()
 
     def _collapse_all(self) -> None:
         for hdr, content in self._sections.values():
@@ -2255,21 +2346,21 @@ class GlassSettingsDrawer(QWidget):
             pass
         QTimer.singleShot(0, self.refresh_memory_entries)
 
-    # ── D. Gmail Integration (Official Google OAuth 2.0 — Async & Least-Privilege) ──
+    # ── D. Gmail Integration (Optional Multi-Account Google OAuth 2.0 PKCE) ──
     def _build_gmail_section(self) -> None:
         box = QWidget()
         box.setAutoFillBackground(False)
         box.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
-        lay.setSpacing(7)
+        lay.setSpacing(6)
 
-        self._gmail_status_lbl = QLabel("Status: Checking Gmail…")
+        self._gmail_status_lbl = QLabel("Gmail Integration — Status: Not Connected")
         self._gmail_status_lbl.setFont(_ui_font(8, bold=True))
         self._gmail_status_lbl.setWordWrap(True)
         lay.addWidget(self._gmail_status_lbl)
 
-        self._gmail_account_lbl = QLabel("Account: Not signed in")
+        self._gmail_account_lbl = QLabel("Active Account: Not signed in")
         self._gmail_account_lbl.setFont(_ui_font(8))
         self._gmail_account_lbl.setWordWrap(True)
         lay.addWidget(self._gmail_account_lbl)
@@ -2279,36 +2370,127 @@ class GlassSettingsDrawer(QWidget):
         self._gmail_scope_lbl.setWordWrap(True)
         lay.addWidget(self._gmail_scope_lbl)
 
-        row_btns = QHBoxLayout()
-        row_btns.setContentsMargins(0, 2, 0, 0)
-        row_btns.setSpacing(8)
-        self._gmail_connect_btn = _GlowingPillButton("Connect Gmail", c1="#2563EB", c2="#06B6D4", height=34)
-        self._gmail_connect_btn.setToolTip("Sign in with Google OAuth (Read-Only first)")
-        self._gmail_connect_btn.clicked.connect(lambda: self._start_gmail_oauth("readonly"))
-        row_btns.addWidget(self._gmail_connect_btn, stretch=1)
+        self._gmail_acct_combo = QComboBox()
+        self._gmail_acct_combo.setFixedHeight(28)
+        self._gmail_acct_combo.setFont(_ui_font(8))
+        self._gmail_acct_combo.setToolTip("Manage & switch connected Gmail accounts")
+        self._gmail_acct_combo.currentIndexChanged.connect(self._on_gmail_account_selected)
+        self._gmail_acct_combo.setVisible(False)
+        lay.addWidget(self._gmail_acct_combo)
 
-        self._gmail_disconnect_btn = QPushButton("Disconnect")
-        self._gmail_disconnect_btn.setFixedHeight(34)
+        self._gmail_accts_list_lbl = QLabel("")
+        self._gmail_accts_list_lbl.setFont(_ui_font(7))
+        self._gmail_accts_list_lbl.setWordWrap(True)
+        self._gmail_accts_list_lbl.setVisible(False)
+        lay.addWidget(self._gmail_accts_list_lbl)
+
+        row_primary = QHBoxLayout()
+        row_primary.setContentsMargins(0, 2, 0, 0)
+        row_primary.setSpacing(6)
+        self._gmail_connect_btn = _GlowingPillButton("Sign in with Google", c1="#2563EB", c2="#06B6D4", height=32)
+        self._gmail_connect_btn.setToolTip("Sign in with Google OAuth 2.0 (opens Google account picker)")
+        self._gmail_connect_btn.clicked.connect(lambda: self._start_gmail_oauth("readonly", add_account=False))
+        row_primary.addWidget(self._gmail_connect_btn, stretch=1)
+
+        self._gmail_add_btn = QPushButton("Add Another Account")
+        self._gmail_add_btn.setFixedHeight(30)
+        self._gmail_add_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_add_btn.setToolTip("Connect an additional Google account cleanly")
+        self._gmail_add_btn.clicked.connect(lambda: self._start_gmail_oauth("readonly", add_account=True))
+        self._gmail_add_btn.setVisible(False)
+        row_primary.addWidget(self._gmail_add_btn, stretch=1)
+        lay.addLayout(row_primary)
+
+        row_manage = QHBoxLayout()
+        row_manage.setContentsMargins(0, 0, 0, 0)
+        row_manage.setSpacing(6)
+        self._gmail_manage_btn = QPushButton("Manage Accounts")
+        self._gmail_manage_btn.setFixedHeight(28)
+        self._gmail_manage_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_manage_btn.clicked.connect(self.refresh_gmail_status_async)
+        self._gmail_reconnect_btn = QPushButton("Reconnect")
+        self._gmail_reconnect_btn.setFixedHeight(28)
+        self._gmail_reconnect_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_reconnect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_reconnect_btn.clicked.connect(self._reconnect_gmail_async)
+        self._gmail_test_btn = QPushButton("Test Gmail Connection")
+        self._gmail_test_btn.setFixedHeight(28)
+        self._gmail_test_btn.setFont(_ui_font(8, bold=True))
+        self._gmail_test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gmail_test_btn.clicked.connect(self._test_gmail_async)
+        row_manage.addWidget(self._gmail_manage_btn, stretch=1)
+        row_manage.addWidget(self._gmail_reconnect_btn, stretch=1)
+        lay.addLayout(row_manage)
+
+        row_actions = QHBoxLayout()
+        row_actions.setContentsMargins(0, 0, 0, 0)
+        row_actions.setSpacing(6)
+        row_actions.addWidget(self._gmail_test_btn, stretch=1)
+        self._gmail_disconnect_btn = QPushButton("Disconnect Account")
+        self._gmail_disconnect_btn.setFixedHeight(28)
         self._gmail_disconnect_btn.setFont(_ui_font(8, bold=True))
         self._gmail_disconnect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._gmail_disconnect_btn.setToolTip("Revoke and remove saved Gmail authorization token")
+        self._gmail_disconnect_btn.setToolTip("Revoke and remove credentials for the selected Gmail account")
         self._gmail_disconnect_btn.clicked.connect(self._disconnect_gmail_async)
         self._gmail_disconnect_btn.setVisible(False)
-        row_btns.addWidget(self._gmail_disconnect_btn, stretch=1)
-        lay.addLayout(row_btns)
+        row_actions.addWidget(self._gmail_disconnect_btn, stretch=1)
+        lay.addLayout(row_actions)
 
         self._gmail_upgrade_btn = QPushButton("Enable Draft & Send (Approve)")
-        self._gmail_upgrade_btn.setFixedHeight(30)
+        self._gmail_upgrade_btn.setFixedHeight(28)
         self._gmail_upgrade_btn.setFont(_ui_font(8, bold=True))
         self._gmail_upgrade_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._gmail_upgrade_btn.setToolTip("Open Google consent to approve optional Gmail Compose permission")
-        self._gmail_upgrade_btn.clicked.connect(lambda: self._start_gmail_oauth("compose"))
+        self._gmail_upgrade_btn.clicked.connect(lambda: self._start_gmail_oauth("compose", add_account=False))
         self._gmail_upgrade_btn.setVisible(False)
         lay.addWidget(self._gmail_upgrade_btn)
 
         self._add_accordion("gmail", "Gmail", "gmail", "#38BDF8", box)
-        # Non-blocking initial status check so UI never stalls on startup
+        # Non-blocking silent check at startup — NEVER logs errors when optional/unconfigured
         QTimer.singleShot(350, self.refresh_gmail_status_async)
+
+    def _set_gmail_buttons_enabled(self, enabled: bool) -> None:
+        for attr in (
+            "_gmail_connect_btn",
+            "_gmail_add_btn",
+            "_gmail_manage_btn",
+            "_gmail_reconnect_btn",
+            "_gmail_test_btn",
+            "_gmail_disconnect_btn",
+            "_gmail_upgrade_btn",
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(enabled)
+
+    def _selected_gmail_account(self) -> str:
+        if hasattr(self, "_gmail_acct_combo") and self._gmail_acct_combo.count() > 0:
+            data = self._gmail_acct_combo.currentData()
+            if data:
+                return str(data).strip()
+        return ""
+
+    def _on_gmail_account_selected(self, _idx: int) -> None:
+        if self._gmail_busy:
+            return
+        email = self._selected_gmail_account()
+        if not email:
+            return
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_set_active_account
+                res = gmail_set_active_account(email)
+            except Exception as exc:
+                res = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
+            res["_ui_event"] = "switch_account"
+            self._safe_emit_attr("_gmail_state_sig", res)
+
+        self._gmail_busy = True
+        self._set_gmail_buttons_enabled(False)
+        threading.Thread(target=_worker, daemon=True, name="gmail-switch-ui").start()
 
     def refresh_gmail_status_async(self) -> None:
         if self._gmail_busy:
@@ -2320,98 +2502,192 @@ class GlassSettingsDrawer(QWidget):
                 st = gmail_status(authorize=False)
             except Exception as exc:
                 st = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
-            self._gmail_state_sig.emit(st)
+            self._safe_emit_attr("_gmail_state_sig", st)
 
         threading.Thread(target=_worker, daemon=True, name="gmail-status-ui").start()
 
-    def _start_gmail_oauth(self, scope_tier: str = "readonly") -> None:
+    def _start_gmail_oauth(self, scope_tier: str = "readonly", *, add_account: bool = False) -> None:
         if self._gmail_busy:
             return
         self._gmail_busy = True
-        self._gmail_connect_btn.setEnabled(False)
-        self._gmail_disconnect_btn.setEnabled(False)
-        self._gmail_upgrade_btn.setEnabled(False)
-        label = "Draft & Send permission" if scope_tier == "compose" else "Google sign-in"
-        self._gmail_status_lbl.setText(f"Status: Waiting for {label} in browser…")
+        self._set_gmail_buttons_enabled(False)
+        label = (
+            "additional Google account sign-in" if add_account
+            else ("Draft & Send permission" if scope_tier == "compose" else "Google sign-in")
+        )
+        self._gmail_status_lbl.setText(f"Status: Opening {label} in browser…")
+        target_hint = "" if add_account else self._selected_gmail_account()
 
         def _worker():
             try:
                 from core.gmail_agent import gmail_connect
-                res = gmail_connect(scope_tier=scope_tier)
+                res = gmail_connect(scope_tier=scope_tier, account_hint=target_hint, add_account=add_account)
             except Exception as exc:
                 res = {"ok": False, "connected": False, "auth_state": "oauth_flow_failed", "error": str(exc)}
-            res["_ui_event"] = "connect_compose" if scope_tier == "compose" else "connect"
-            self._gmail_state_sig.emit(res)
+            res["_ui_event"] = "add_account" if add_account else ("connect_compose" if scope_tier == "compose" else "connect")
+            self._safe_emit_attr("_gmail_state_sig", res)
 
         threading.Thread(target=_worker, daemon=True, name="gmail-oauth-ui").start()
+
+    def _reconnect_gmail_async(self) -> None:
+        if self._gmail_busy:
+            return
+        self._gmail_busy = True
+        self._set_gmail_buttons_enabled(False)
+        acct = self._selected_gmail_account()
+        self._gmail_status_lbl.setText(f"Status: Reconnecting {acct or 'Gmail'}…")
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_reconnect
+                res = gmail_reconnect(acct)
+            except Exception as exc:
+                res = {"ok": False, "connected": False, "auth_state": "oauth_flow_failed", "error": str(exc)}
+            res["_ui_event"] = "reconnect"
+            self._safe_emit_attr("_gmail_state_sig", res)
+
+        threading.Thread(target=_worker, daemon=True, name="gmail-reconn-ui").start()
+
+    def _test_gmail_async(self) -> None:
+        if self._gmail_busy:
+            return
+        self._gmail_busy = True
+        self._set_gmail_buttons_enabled(False)
+        acct = self._selected_gmail_account()
+        self._gmail_status_lbl.setText("Status: Testing Gmail connection…")
+
+        def _worker():
+            try:
+                from core.gmail_agent import gmail_test_connection
+                res = gmail_test_connection(acct)
+            except Exception as exc:
+                res = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
+            res["_ui_event"] = "test"
+            self._safe_emit_attr("_gmail_state_sig", res)
+
+        threading.Thread(target=_worker, daemon=True, name="gmail-test-ui").start()
 
     def _disconnect_gmail_async(self) -> None:
         if self._gmail_busy:
             return
         self._gmail_busy = True
-        self._gmail_connect_btn.setEnabled(False)
-        self._gmail_disconnect_btn.setEnabled(False)
-        self._gmail_upgrade_btn.setEnabled(False)
-        self._gmail_status_lbl.setText("Status: Disconnecting Gmail…")
+        self._set_gmail_buttons_enabled(False)
+        acct = self._selected_gmail_account()
+        self._gmail_status_lbl.setText(f"Status: Disconnecting {acct or 'Gmail'}…")
 
         def _worker():
             try:
                 from core.gmail_agent import gmail_disconnect
-                res = gmail_disconnect(revoke=True)
+                res = gmail_disconnect(email=acct, revoke=True)
             except Exception as exc:
                 res = {"ok": False, "connected": False, "auth_state": "error", "error": str(exc)}
             res["_ui_event"] = "disconnect"
-            self._gmail_state_sig.emit(res)
+            self._safe_emit_attr("_gmail_state_sig", res)
 
         threading.Thread(target=_worker, daemon=True, name="gmail-disconnect-ui").start()
 
     def _apply_gmail_ui_state(self, st: dict) -> None:
         self._gmail_busy = False
-        self._gmail_connect_btn.setEnabled(True)
-        self._gmail_disconnect_btn.setEnabled(True)
-        self._gmail_upgrade_btn.setEnabled(True)
+        self._set_gmail_buttons_enabled(True)
 
         th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
         connected = bool(st.get("connected") and st.get("ok"))
-        email_addr = str(st.get("email_address") or "")
+        email_addr = str(st.get("email_address") or st.get("active_account") or "")
         tier = str(st.get("permission_tier") or "none")
         ev = str(st.get("_ui_event") or "")
+        accounts = list(st.get("accounts") or [])
+
+        if hasattr(self, "_gmail_acct_combo"):
+            self._gmail_acct_combo.blockSignals(True)
+            self._gmail_acct_combo.clear()
+            sel_idx = 0
+            lines: list[str] = []
+            for idx_i, acct in enumerate(accounts, 1):
+                em = str(acct.get("email") or "")
+                is_act = bool(acct.get("active"))
+                a_tier = str(acct.get("permission_tier") or "readonly")
+                a_st = str(acct.get("auth_state") or "authenticated")
+                badge = "Active" if is_act else a_st
+                self._gmail_acct_combo.addItem(f"Account {idx_i}: {em} ({badge})", em)
+                if is_act:
+                    sel_idx = idx_i - 1
+                lines.append(f"• {em} [{a_tier}]" + (" ★ Active" if is_act else f" ({a_st})"))
+            has_accts = len(accounts) > 0
+            self._gmail_acct_combo.setVisible(has_accts)
+            if has_accts:
+                self._gmail_acct_combo.setCurrentIndex(sel_idx)
+            self._gmail_acct_combo.blockSignals(False)
+            if hasattr(self, "_gmail_accts_list_lbl"):
+                self._gmail_accts_list_lbl.setVisible(len(lines) > 1)
+                self._gmail_accts_list_lbl.setText("\n".join(lines))
 
         if connected:
-            self._gmail_status_lbl.setText("Status: Connected ✓")
+            msg_cnt = st.get("messages_total")
+            suffix = f" ({msg_cnt} msgs)" if (ev == "test" and msg_cnt is not None) else ""
+            self._gmail_status_lbl.setText(f"Gmail Integration — Status: Connected ✓{suffix}")
             self._gmail_status_lbl.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
-            self._gmail_account_lbl.setText(f"Account: {email_addr or 'Authorized Gmail'}")
+            self._gmail_account_lbl.setText(f"Active Account: {email_addr or 'Authorized Gmail'}")
             tier_lbl = (
                 "Read + Mailbox Modify" if tier == "modify"
                 else ("Read + Draft & Send" if tier == "compose" else "Read-Only (Least Privilege)")
             )
             self._gmail_scope_lbl.setText(f"Permissions: {tier_lbl}")
             self._gmail_connect_btn.setVisible(False)
+            self._gmail_add_btn.setVisible(True)
+            self._gmail_reconnect_btn.setVisible(True)
             self._gmail_disconnect_btn.setVisible(True)
             self._gmail_upgrade_btn.setVisible(tier == "readonly")
-            if ev == "connect":
-                self.gmail_log_event.emit(f"NIMO: Gmail connected ({email_addr}, {tier_lbl}).")
+            if ev in ("connect", "add_account"):
+                self.gmail_log_event.emit(f"STATUS: Gmail account connected ({email_addr}).")
+            elif ev == "reconnect":
+                self.gmail_log_event.emit(f"STATUS: Gmail account reconnected ({email_addr}).")
             elif ev == "connect_compose":
-                self.gmail_log_event.emit(f"NIMO: Gmail Draft & Send permission approved for {email_addr}.")
+                self.gmail_log_event.emit(f"STATUS: Gmail Draft & Send enabled for {email_addr}.")
+            elif ev == "switch_account":
+                self.gmail_log_event.emit(f"STATUS: Switched active Gmail account to {email_addr}.")
         else:
-            auth_st = str(st.get("auth_state") or "disconnected")
+            auth_st = str(st.get("auth_state") or "not_connected")
             err = str(st.get("error") or "")
-            if auth_st in ("disconnected", "authorization_required"):
-                self._gmail_status_lbl.setText("Status: Not Connected")
+            is_user_action = ev in ("connect", "add_account", "connect_compose", "reconnect", "test", "switch_account")
+
+            if not is_user_action and auth_st in (
+                "not_connected", "disconnected", "authorization_required", "missing_oauth_credentials"
+            ):
+                self._gmail_status_lbl.setText("Gmail Integration — Status: Not Connected")
                 self._gmail_status_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
-            else:
-                short_err = (err[:95] + "…") if len(err) > 95 else (err or auth_st)
+            elif auth_st == "token_revoked_or_expired":
+                self._gmail_status_lbl.setText("Status: Authentication Expired — Click Reconnect")
+                self._gmail_status_lbl.setStyleSheet("color: #FB7185; background: transparent;")
+                try:
+                    from core.subprocess_utils import record_diagnostic
+                    record_diagnostic("gmail", err or f"Token expired for {email_addr}", level="WARN")
+                except Exception:
+                    pass
+                if email_addr:
+                    self.gmail_log_event.emit(f"STATUS: Gmail authentication expired ({email_addr}).")
+            elif is_user_action and err:
+                short_err = (err[:105] + "…") if len(err) > 105 else err
                 self._gmail_status_lbl.setText(f"Status: {short_err}")
                 self._gmail_status_lbl.setStyleSheet("color: #FB7185; background: transparent;")
-            self._gmail_account_lbl.setText("Account: Not signed in")
+                try:
+                    from core.subprocess_utils import record_diagnostic
+                    record_diagnostic("gmail", err, level="ERROR")
+                except Exception:
+                    pass
+            else:
+                self._gmail_status_lbl.setText("Gmail Integration — Status: Not Connected")
+                self._gmail_status_lbl.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+
+            self._gmail_account_lbl.setText(f"Active Account: {email_addr or 'Not signed in'}")
             self._gmail_scope_lbl.setText("Permissions: None")
-            self._gmail_connect_btn.setVisible(True)
-            self._gmail_disconnect_btn.setVisible(False)
+            self._gmail_connect_btn.setVisible(not bool(accounts))
+            self._gmail_add_btn.setVisible(bool(accounts))
+            self._gmail_reconnect_btn.setVisible(bool(accounts))
+            self._gmail_disconnect_btn.setVisible(bool(accounts))
             self._gmail_upgrade_btn.setVisible(False)
             if ev == "disconnect" and st.get("ok"):
-                self.gmail_log_event.emit("NIMO: Gmail disconnected and authorization token revoked.")
-            elif ev in ("connect", "connect_compose") and err:
-                self.gmail_log_event.emit(f"NIMO: Gmail sign-in failed — {err[:160]}")
+                disc_em = str(st.get("disconnected_account") or email_addr or "Gmail")
+                self.gmail_log_event.emit(f"STATUS: Gmail account disconnected ({disc_em}).")
 
     # ── E. Adaptive Hardware & FPS Performance Diagnostics ───────────────────
     def _build_performance_section(self) -> None:
@@ -2493,7 +2769,7 @@ class GlassSettingsDrawer(QWidget):
         except Exception as exc:
             self._perf_diag_lbl.setText(f"Diagnostics unavailable: {exc}")
 
-    # ── F. Gemini API Key Box ───────────────────────────────────────────────
+    # ── F. Gemini API Key Box & Explicit Activation ─────────────────────────
     def _build_gemini_api_section(self) -> None:
         box = QWidget()
         box.setAutoFillBackground(False)
@@ -2501,6 +2777,11 @@ class GlassSettingsDrawer(QWidget):
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 4, 6, 10)
         lay.setSpacing(6)
+
+        self._api_status_badge = QLabel("Connection Status: Checking…")
+        self._api_status_badge.setFont(_ui_font(8, bold=True))
+        self._api_status_badge.setWordWrap(True)
+        lay.addWidget(self._api_status_badge)
 
         self._api_mask_lbl = QLabel("Gemini API Key: checking…")
         self._api_mask_lbl.setFont(_ui_font(8))
@@ -2525,30 +2806,83 @@ class GlassSettingsDrawer(QWidget):
         inp_row.addWidget(self._api_eye_btn)
         lay.addLayout(inp_row)
 
-        krow = QHBoxLayout()
-        krow.setSpacing(6)
+        self._api_activate_btn = _GlowingPillButton("ACTIVATE NIMO", c1="#7C3AED", c2="#06B6D4", height=34)
+        self._api_activate_btn.setToolTip("Validate API key, initialize Gemini Live + supported voice, and switch NIMO ONLINE")
+        self._api_activate_btn.clicked.connect(self._activate_nimo_ui)
+        lay.addWidget(self._api_activate_btn)
+
+        krow1 = QHBoxLayout()
+        krow1.setSpacing(6)
         self._api_save_btn = QPushButton("Save Key")
         self._api_save_btn.setFixedHeight(28)
         self._api_save_btn.setFont(_ui_font(8, bold=True))
         self._api_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._api_save_btn.clicked.connect(self._save_new_gemini_key)
-        self._api_test_conn_btn = QPushButton("Test API")
+        self._api_test_conn_btn = QPushButton("Test Connection")
         self._api_test_conn_btn.setFixedHeight(28)
         self._api_test_conn_btn.setFont(_ui_font(8, bold=True))
         self._api_test_conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._api_test_conn_btn.clicked.connect(self._test_gemini_conn_ui)
-        self._api_rm_btn = QPushButton("Remove")
+        krow1.addWidget(self._api_save_btn, stretch=1)
+        krow1.addWidget(self._api_test_conn_btn, stretch=1)
+        lay.addLayout(krow1)
+
+        krow2 = QHBoxLayout()
+        krow2.setSpacing(6)
+        self._api_replace_btn = QPushButton("Replace API Key")
+        self._api_replace_btn.setFixedHeight(28)
+        self._api_replace_btn.setFont(_ui_font(8, bold=True))
+        self._api_replace_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._api_replace_btn.clicked.connect(self._replace_gemini_key_ui)
+        self._api_rm_btn = QPushButton("Remove API Key")
         self._api_rm_btn.setFixedHeight(28)
         self._api_rm_btn.setFont(_ui_font(8, bold=True))
         self._api_rm_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._api_rm_btn.clicked.connect(self._remove_gemini_key_ui)
-        krow.addWidget(self._api_save_btn, stretch=1)
-        krow.addWidget(self._api_test_conn_btn, stretch=1)
-        krow.addWidget(self._api_rm_btn, stretch=1)
-        lay.addLayout(krow)
+        krow2.addWidget(self._api_replace_btn, stretch=1)
+        krow2.addWidget(self._api_rm_btn, stretch=1)
+        lay.addLayout(krow2)
 
         self._add_accordion("gemini_api", "Gemini API Key", "key", "#38BDF8", box)
         self.refresh_api_status()
+
+    def update_connection_status(self, state: str, detail: str = "") -> None:
+        self._conn_state = (state or "OFFLINE").upper()
+        if not hasattr(self, "_api_status_badge"):
+            return
+        th = GLASS_THEMES.get(self._theme, GLASS_THEMES["dark"])
+        st = self._conn_state
+        if st in ("ONLINE", "LISTENING", "SPEAKING", "THINKING", "SLEEPING"):
+            lbl = "Connection Status: Connected ✓" + (f" • {detail}" if detail else "")
+            self._api_status_badge.setText(lbl)
+            self._api_status_badge.setStyleSheet(f"color: {th['accent_cyan']}; background: transparent;")
+        elif st == "CONNECTING":
+            self._api_status_badge.setText(f"Connection Status: Connecting… {detail}".strip())
+            self._api_status_badge.setStyleSheet("color: #FBBF24; background: transparent;")
+        elif st == "DISCONNECTING":
+            self._api_status_badge.setText("Connection Status: Disconnecting…")
+            self._api_status_badge.setStyleSheet("color: #F59E0B; background: transparent;")
+        elif st == "ERROR":
+            msg = detail or "Activation failed. Stayed offline."
+            self._api_status_badge.setText(f"Connection Status: Offline — {msg[:110]}")
+            self._api_status_badge.setStyleSheet("color: #FB7185; background: transparent;")
+        else:
+            msg = "Connection Status: Offline" + (f" ({detail})" if detail else "")
+            self._api_status_badge.setText(msg)
+            self._api_status_badge.setStyleSheet(f"color: {th['text_sub']}; background: transparent;")
+
+    def _set_api_buttons_enabled(self, enabled: bool) -> None:
+        for attr in (
+            "_api_activate_btn",
+            "_api_save_btn",
+            "_api_test_conn_btn",
+            "_api_replace_btn",
+            "_api_rm_btn",
+            "_api_eye_btn",
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(enabled)
 
     def _toggle_api_key_visibility(self, shown: bool) -> None:
         if shown and hasattr(self, "_api_new_edit") and not self._api_new_edit.text().strip():
@@ -2577,40 +2911,138 @@ class GlassSettingsDrawer(QWidget):
                 self._api_new_edit.setText(k)
                 self._api_new_edit.setCursorPosition(0)
                 self._api_new_edit.blockSignals(False)
+            self.update_connection_status(self._conn_state)
         except Exception as exc:
             self._api_mask_lbl.setText(f"API status unavailable: {exc}")
 
     def _save_new_gemini_key(self) -> None:
         k = self._api_new_edit.text().strip()
         if not k:
+            self.update_connection_status("ERROR", "Enter a Gemini API key first.")
             return
         try:
-            from memory.config_manager import save_api_keys
-            save_api_keys(k)
+            from memory.config_manager import save_api_keys, is_existing_configured_user
+            # Preserve existing activation for configured users; unactivated users still click ACTIVATE NIMO
+            mark = None if is_existing_configured_user() else False
+            save_api_keys(k, mark_activated=mark)
             self.refresh_api_status(force_populate=True)
             self._api_mask_lbl.setText(self._api_mask_lbl.text() + " (Saved ✓)")
         except Exception as exc:
             self._api_mask_lbl.setText(f"Save error: {exc}")
 
+    def _replace_gemini_key_ui(self) -> None:
+        if hasattr(self, "_api_new_edit"):
+            self._api_new_edit.clear()
+            self._api_new_edit.setFocus()
+            self._api_mask_lbl.setText("Paste your new Gemini API key above, then click ACTIVATE NIMO.")
+
     def _remove_gemini_key_ui(self) -> None:
-        try:
-            from memory.config_manager import remove_gemini_key
-            remove_gemini_key()
-            if hasattr(self, "_api_eye_btn"):
-                self._api_eye_btn.setChecked(False)
-            self.refresh_api_status(force_populate=True)
-        except Exception:
-            pass
+        if self._api_busy:
+            return
+        self._api_busy = True
+        self._set_api_buttons_enabled(False)
+        self.update_connection_status("DISCONNECTING")
+
+        def _worker():
+            try:
+                if callable(self.on_deactivate_nimo):
+                    res = self.on_deactivate_nimo(True) or {"ok": True, "state": "OFFLINE"}
+                else:
+                    from memory.config_manager import remove_gemini_key
+                    remove_gemini_key()
+                    res = {"ok": True, "state": "OFFLINE"}
+            except Exception as exc:
+                res = {"ok": False, "state": "OFFLINE", "error": str(exc)}
+            res["_action"] = "remove"
+            self._safe_emit_attr("_api_state_sig", res)
+
+        threading.Thread(target=_worker, daemon=True, name="nimo-api-remove").start()
+
+    def _activate_nimo_ui(self) -> None:
+        if self._api_busy:
+            return
+        entered = self._api_new_edit.text().strip()
+        if not entered:
+            try:
+                from memory.config_manager import get_gemini_key
+                entered = str(get_gemini_key() or "").strip()
+            except Exception:
+                entered = ""
+        if not entered:
+            self.update_connection_status("ERROR", "Gemini API key is required before activation.")
+            return
+
+        self._api_busy = True
+        self._set_api_buttons_enabled(False)
+        self.update_connection_status("CONNECTING", "Verifying key & Gemini Live…")
+
+        def _worker():
+            try:
+                if callable(self.on_activate_nimo):
+                    res = self.on_activate_nimo(entered) or {"ok": False, "error": "Activation handler returned no result."}
+                else:
+                    from core.secure_credentials import test_gemini_api_connection
+                    from memory.config_manager import save_api_keys
+                    save_api_keys(entered)
+                    res = test_gemini_api_connection(entered)
+            except Exception as exc:
+                res = {"ok": False, "state": "OFFLINE", "error": f"{type(exc).__name__}: {exc}"}
+            res["_action"] = "activate"
+            self._safe_emit_attr("_api_state_sig", res)
+
+        threading.Thread(target=_worker, daemon=True, name="nimo-activate-ui").start()
 
     def _test_gemini_conn_ui(self) -> None:
-        self._api_mask_lbl.setText("Testing Gemini API…")
-        def _w():
+        if self._api_busy:
+            return
+        self._api_busy = True
+        self._set_api_buttons_enabled(False)
+        self._api_mask_lbl.setText("Testing Gemini API connection…")
+        entered = self._api_new_edit.text().strip()
+
+        def _worker():
             from core.secure_credentials import test_gemini_api_connection
-            from memory.config_manager import get_gemini_key
-            res = test_gemini_api_connection(self._api_new_edit.text().strip() or (get_gemini_key() or ""))
+            from memory.config_manager import get_ai_model, get_gemini_key
+            key = entered or (get_gemini_key() or "")
+            res = test_gemini_api_connection(key, target_model=get_ai_model())
+            res["_action"] = "test"
+            self._safe_emit_attr("_api_state_sig", res)
+
+        threading.Thread(target=_worker, daemon=True, name="nimo-api-test").start()
+
+    def _apply_api_action_result(self, res: dict) -> None:
+        self._api_busy = False
+        self._set_api_buttons_enabled(True)
+        act = str(res.get("_action") or "")
+        ok = bool(res.get("ok"))
+        if act == "test":
             msg = str(res.get("message") or res.get("error") or "")
-            QTimer.singleShot(0, lambda m=msg: self._api_mask_lbl.setText(m))
-        threading.Thread(target=_w, daemon=True, name="nimo-api-test").start()
+            self._api_mask_lbl.setText(msg)
+            return
+        if act == "remove":
+            if hasattr(self, "_api_eye_btn"):
+                self._api_eye_btn.setChecked(False)
+            if hasattr(self, "_api_new_edit"):
+                self._api_new_edit.clear()
+            self._conn_state = "OFFLINE"
+            self.refresh_api_status(force_populate=True)
+            self.update_connection_status("OFFLINE", "API key removed")
+            return
+        if act == "activate":
+            self.refresh_api_status(force_populate=True)
+            if ok:
+                voice_lbl = str(res.get("voice") or "Leda")
+                self._conn_state = "ONLINE"
+                self.update_connection_status("ONLINE", f"Voice: {voice_lbl}")
+            else:
+                err = str(res.get("error") or "Activation failed.")
+                self._conn_state = "OFFLINE"
+                self.update_connection_status("ERROR", err)
+                try:
+                    from core.subprocess_utils import record_diagnostic
+                    record_diagnostic("gemini", err, level="ERROR")
+                except Exception:
+                    pass
 
     def _backup_local_memory(self) -> None:
         try:
@@ -2663,7 +3095,77 @@ class GlassSettingsDrawer(QWidget):
         except Exception as exc:
             self._mem_summary_lbl.setText(f"Cleanup error: {exc}")
 
-    # ── G. About NIMO (Project & Developer Identity) ──────────────────────────
+    # ── G. Dedicated Technical Diagnostics & Logs ────────────────────────────
+    def _build_diagnostics_section(self) -> None:
+        from PyQt6.QtWidgets import QTextEdit
+        box = QWidget()
+        box.setAutoFillBackground(False)
+        box.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(10, 4, 6, 10)
+        lay.setSpacing(6)
+
+        self._diag_summary_lbl = QLabel("Technical errors and system diagnostics appear here (kept out of Activity Log).")
+        self._diag_summary_lbl.setFont(_ui_font(7))
+        self._diag_summary_lbl.setWordWrap(True)
+        lay.addWidget(self._diag_summary_lbl)
+
+        self._diag_log_view = QTextEdit()
+        self._diag_log_view.setReadOnly(True)
+        self._diag_log_view.setFixedHeight(110)
+        self._diag_log_view.setFont(QFont("Consolas", 8))
+        lay.addWidget(self._diag_log_view)
+
+        drow = QHBoxLayout()
+        drow.setSpacing(6)
+        self._diag_refresh_btn = QPushButton("Refresh Logs")
+        self._diag_refresh_btn.setFixedHeight(26)
+        self._diag_refresh_btn.setFont(_ui_font(8, bold=True))
+        self._diag_refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._diag_refresh_btn.clicked.connect(self.refresh_diagnostics_view)
+        self._diag_clear_btn = QPushButton("Clear Logs")
+        self._diag_clear_btn.setFixedHeight(26)
+        self._diag_clear_btn.setFont(_ui_font(8, bold=True))
+        self._diag_clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._diag_clear_btn.clicked.connect(self._clear_diagnostics_view)
+        drow.addWidget(self._diag_refresh_btn, stretch=1)
+        drow.addWidget(self._diag_clear_btn, stretch=1)
+        lay.addLayout(drow)
+
+        self._add_accordion("diagnostics", "Diagnostics & Logs", "diag", "#A855F7", box)
+        try:
+            from core.subprocess_utils import subscribe_diagnostics
+            subscribe_diagnostics(lambda entry: self._safe_emit_attr("_diag_sig", dict(entry)))
+        except Exception:
+            pass
+        self.refresh_diagnostics_view()
+
+    def _on_diag_entry(self, _entry: dict) -> None:
+        if hasattr(self, "_sections") and "diagnostics" in self._sections:
+            _, cont = self._sections["diagnostics"]
+            if cont.isVisible():
+                self.refresh_diagnostics_view()
+
+    def refresh_diagnostics_view(self) -> None:
+        if not hasattr(self, "_diag_log_view"):
+            return
+        try:
+            from core.subprocess_utils import get_diagnostics_history
+            items = get_diagnostics_history(limit=50)
+            lines = [f"[{e['ts']}] [{e['level']}] {e['category']}: {e['message']}" for e in items]
+            self._diag_log_view.setPlainText("\n".join(lines) if lines else "No diagnostic events recorded yet.")
+        except Exception as exc:
+            self._diag_log_view.setPlainText(f"Diagnostics unavailable: {exc}")
+
+    def _clear_diagnostics_view(self) -> None:
+        try:
+            from core.subprocess_utils import clear_diagnostics_history
+            clear_diagnostics_history()
+            self.refresh_diagnostics_view()
+        except Exception:
+            pass
+
+    # ── H. About NIMO (Project & Developer Identity) ──────────────────────────
     def _build_about_section(self) -> None:
         box = QWidget()
         box.setAutoFillBackground(False)
@@ -2681,7 +3183,7 @@ class GlassSettingsDrawer(QWidget):
             "Project: NIMO (நிமோ)\n"
             "Tagline: Your Intelligent AI Companion\n"
             "Version: 2.0.0\n"
-            "Developer: Nithish\n"
+            "Creator: Boss Nithish\n"
             "Education: Third-Year B.Sc. Computer Science Student\n"
             "GitHub: github.com/Nithish598/NIMO-AI"
         )
@@ -2751,9 +3253,17 @@ class GlassSettingsDrawer(QWidget):
             }}
         """
         self._voice_combo.setStyleSheet(_combo_style)
-        for _cb_attr in ("_mem_budget_combo", "_mem_cat_combo", "_perf_profile_combo"):
+        for _cb_attr in ("_mem_budget_combo", "_mem_cat_combo", "_perf_profile_combo", "_gmail_acct_combo"):
             if hasattr(self, _cb_attr):
                 getattr(self, _cb_attr).setStyleSheet(_combo_style)
+
+        if hasattr(self, "_diag_summary_lbl"):
+            self._diag_summary_lbl.setStyleSheet(f"color: {th['text_dim']}; background: transparent;")
+        if hasattr(self, "_diag_log_view"):
+            self._diag_log_view.setStyleSheet(
+                f"QTextEdit {{ background: {combo_bg}; color: {th['text_sub']}; "
+                f"border: 1px solid {combo_bd}; border-radius: 10px; padding: 6px; }}"
+            )
 
         edit_css = f"""
             QLineEdit {{
@@ -2801,6 +3311,13 @@ class GlassSettingsDrawer(QWidget):
             "_api_eye_btn",
             "_api_save_btn",
             "_api_test_conn_btn",
+            "_api_replace_btn",
+            "_gmail_add_btn",
+            "_gmail_manage_btn",
+            "_gmail_reconnect_btn",
+            "_gmail_test_btn",
+            "_diag_refresh_btn",
+            "_diag_clear_btn",
         ):
             if hasattr(self, _btn_attr):
                 getattr(self, _btn_attr).setStyleSheet(compact_btn_css)

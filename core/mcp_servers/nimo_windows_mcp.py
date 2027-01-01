@@ -38,6 +38,11 @@ except Exception:
         pass
 
 from core.app_readiness import wait_for_window_ready
+try:
+    from core.subprocess_utils import patch_windows_subprocesses
+    patch_windows_subprocesses()
+except Exception:
+    pass
 from core.safety_gate import get_safety_gate
 from core.universal_app_catalogue import get_app_catalogue
 

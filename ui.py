@@ -96,6 +96,12 @@ def _base_dir() -> Path:
         return Path(sys.executable).parent
     return Path(__file__).resolve().parent
 
+try:
+    from core.subprocess_utils import patch_windows_subprocesses
+    patch_windows_subprocesses()
+except Exception:
+    pass
+
 BASE_DIR   = _base_dir()
 CONFIG_DIR = BASE_DIR / "config"
 API_FILE   = CONFIG_DIR / "api_keys.json"
@@ -1628,6 +1634,7 @@ class HudCanvas(QWidget):
 
         # Minimalist IMAGE 2 status label directly underneath character ('●  Listening')
         sy = _sy_status
+        st_up = (self.state or "LISTENING").upper()
         if self._task_animator is not None and self._task_animator.active_task and self._task_animator.alpha > 0.05:
             lbl_txt = str(self._task_animator.label or "Working").title()
             dot_col = QColor("#E879F9") if self._blink else QColor("#38BDF8")
@@ -1636,24 +1643,40 @@ class HudCanvas(QWidget):
             lbl_txt = "Muted"
             dot_col = QColor("#94A3B8")
             txt_col = QColor("#CBD5E1")
-        elif self.speaking:
+        elif st_up == "OFFLINE":
+            lbl_txt = "Offline"
+            dot_col = QColor("#94A3B8")
+            txt_col = QColor("#CBD5E1")
+        elif st_up == "CONNECTING":
+            lbl_txt = "Connecting"
+            dot_col = QColor("#A78BFA")
+            txt_col = QColor("#EDE9FE")
+        elif st_up == "DISCONNECTING":
+            lbl_txt = "Disconnecting"
+            dot_col = QColor("#F59E0B")
+            txt_col = QColor("#FDE68A")
+        elif st_up == "ERROR":
+            lbl_txt = "Error"
+            dot_col = QColor("#FB7185")
+            txt_col = QColor("#FECDD3")
+        elif self.speaking or st_up == "SPEAKING":
             lbl_txt = "Speaking"
             dot_col = QColor("#F472B6")
             txt_col = QColor("#FCE7F3")
-        elif self.state in ("THINKING", "PROCESSING"):
+        elif st_up in ("THINKING", "PROCESSING"):
             lbl_txt = "Thinking"
             dot_col = QColor("#C084FC")
             txt_col = QColor("#EDE9FE")
-        elif self.state == "SLEEPING":
+        elif st_up == "SLEEPING":
             lbl_txt = "Sleeping"
             dot_col = QColor("#A5B4FC")
             txt_col = QColor("#E0E7FF")
-        elif self.state == "LISTENING":
+        elif st_up in ("LISTENING", "ONLINE"):
             lbl_txt = "Listening"
             dot_col = QColor("#22D3EE")
             txt_col = QColor("#38BDF8")
         else:
-            lbl_txt = (self.state or "Online").title()
+            lbl_txt = (self.state or "Listening").title()
             dot_col = QColor("#22D3EE")
             txt_col = QColor("#38BDF8")
 
@@ -1700,9 +1723,12 @@ class HudCanvas(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         for i in range(N):
             dist = abs(i - mid) / max(1.0, mid)
-            if self.muted:
+            if self.muted or st_up in ("OFFLINE", "DISCONNECTING", "ERROR"):
                 hgt = 3.0
-                cl = QColor(148, 163, 184, 95)
+                cl = QColor(148, 163, 184, 72)
+            elif st_up == "CONNECTING":
+                hgt = 4.0 + 3.0 * (0.5 + 0.5 * math.sin(self._tick * 0.14 + i * 0.35))
+                cl = QColor(167, 139, 250, 145)
             else:
                 # Smooth multi-peak symmetric contour matching IMAGE 2's rich luminous equalizer silhouette
                 env = (1.0 - dist) ** 0.65
@@ -5720,6 +5746,7 @@ class MainWindow(QMainWindow):
     _task_clear_sig = pyqtSignal(bool)                     # (success)
     _gesture_sig    = pyqtSignal(str, str, bool)           # (gesture, detail, active)
     _dwell_sig      = pyqtSignal(int, int, float, float, str, bool)  # (sx, sy, progress, rem, status, visible)
+    _conn_state_sig = pyqtSignal(str, str)                 # (state, detail) for synchronized HUD + Settings badge
 
     def write_log(self, text: str) -> None:
         """Thread-safe activity log helper directly on MainWindow (prevents slot AttributeError crashes)."""
@@ -5780,6 +5807,10 @@ class MainWindow(QMainWindow):
         self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
         self.on_audio_device_change = None  # callable: () -> None — reopen audio streams
         self.on_ai_provider_change = None   # callable: () -> None — switch AI provider
+        self.on_activate_nimo  = None   # callable: (api_key: str) -> dict
+        self.on_deactivate_nimo = None  # callable: (remove_key: bool) -> dict
+        self.on_test_gemini_key = None  # callable: (api_key: str) -> dict
+        self.get_connection_state = None # callable: () -> str
         self._confirm_overlay  = None   # live ConfirmBanner, if one is on screen
         self.get_plugins       = None   # callable: () -> list[dict], set by JarvisLive
         self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by JarvisLive
@@ -6301,6 +6332,9 @@ class MainWindow(QMainWindow):
         self._settings_drawer.theme_changed.connect(self._apply_glass_theme)
         self._settings_drawer.voice_changed.connect(self._on_glass_voice_changed)
         self._settings_drawer.gmail_log_event.connect(self._log_sig.emit)
+        self._settings_drawer.on_activate_nimo = lambda k: self.on_activate_nimo(k) if callable(self.on_activate_nimo) else {"ok": False, "error": "Activation engine not ready."}
+        self._settings_drawer.on_deactivate_nimo = lambda rm: self.on_deactivate_nimo(rm) if callable(self.on_deactivate_nimo) else {"ok": True, "state": "OFFLINE"}
+        self._conn_state_sig.connect(self._on_conn_state_sig)
 
         # 4. Bottom centered glassmorphism Chat Input Bar (+, Message..., mic, wave/interrupt, send)
         self._chat_bar = GlassChatInputBar(theme=self._ui_theme, parent=_ov_host)
@@ -6371,9 +6405,14 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
 
         self._overlay: SetupOverlay | None = None
-        self._ready = self._check_config()
-        if not self._ready:
-            self._show_setup()
+        # Preserve existing configured users seamlessly; start offline only for genuinely new/unconfigured users
+        self._ready = True
+        try:
+            from memory.config_manager import is_existing_configured_user
+            _initial_hud_state = "THINKING" if is_existing_configured_user() else "OFFLINE"
+        except Exception:
+            _initial_hud_state = "OFFLINE"
+        self._apply_state(_initial_hud_state)
 
         sc_mute = QShortcut(QKeySequence("F4"), self)
         sc_mute.activated.connect(self._toggle_mute)
@@ -8829,7 +8868,10 @@ class MainWindow(QMainWindow):
                 self._wake_state()
             except Exception:
                 pass
-            self._wake_btns_sig.emit()
+            try:
+                self._wake_btns_sig.emit()
+            except RuntimeError:
+                pass
         threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
     def _toggle_drawer(self, checked: bool):
@@ -10557,11 +10599,20 @@ class MainWindow(QMainWindow):
         self._input.clear()
         self._send_text(txt)
 
+    def _on_conn_state_sig(self, state: str, detail: str):
+        st = (state or "OFFLINE").upper()
+        hud_st = "LISTENING" if st == "ONLINE" else st
+        self._apply_state(hud_st)
+        if hasattr(self, "_settings_drawer") and self._settings_drawer is not None:
+            self._settings_drawer.update_connection_status(st, detail)
+
     def _apply_state(self, state: str):
-        self.hud.state    = state
-        self.hud.speaking = (state == "SPEAKING")
+        st = (state or "OFFLINE").upper()
+        self.hud.state    = st
+        self.hud.speaking = (st == "SPEAKING")
         if hasattr(self, "_chat_bar") and self._chat_bar is not None:
-            self._chat_bar.set_speaking_state(state == "SPEAKING")
+            self._chat_bar.set_speaking_state(st == "SPEAKING")
+        self.hud.update()
 
     def _on_task_sig(self, task_name: str, label: str, details: str):
         self.hud.set_active_task(task_name, label, details)
@@ -10763,6 +10814,26 @@ class JarvisUI:
     @on_ai_provider_change.setter
     def on_ai_provider_change(self, cb):
         self._win.on_ai_provider_change = cb
+
+    @property
+    def on_activate_nimo(self):
+        return self._win.on_activate_nimo
+
+    @on_activate_nimo.setter
+    def on_activate_nimo(self, cb):
+        self._win.on_activate_nimo = cb
+
+    @property
+    def on_deactivate_nimo(self):
+        return self._win.on_deactivate_nimo
+
+    @on_deactivate_nimo.setter
+    def on_deactivate_nimo(self, cb):
+        self._win.on_deactivate_nimo = cb
+
+    def set_connection_state(self, state: str, detail: str = "") -> None:
+        """Thread-safe synchronized update for OFFLINE / CONNECTING / ONLINE / ERROR / DISCONNECTING."""
+        self._safe_emit("_conn_state_sig", str(state or "OFFLINE"), str(detail or ""))
 
     def show_confirm(
         self,

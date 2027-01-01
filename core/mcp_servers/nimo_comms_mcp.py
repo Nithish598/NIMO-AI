@@ -19,6 +19,12 @@ _NIMO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_NIMO_ROOT) not in sys.path:
     sys.path.insert(0, str(_NIMO_ROOT))
 
+try:
+    from core.subprocess_utils import patch_windows_subprocesses
+    patch_windows_subprocesses()
+except Exception:
+    pass
+
 # Ensure Per-Monitor V2 DPI awareness so Chrome Gmail UIA rects and cursor clicks align 1:1 on 150% displays!
 try:
     import ctypes as _ctypes
@@ -35,18 +41,37 @@ SERVER_INFO = {"name": "nimo-comms-research-mcp", "version": "1.0.0"}
 
 
 def tool_gmail_status(args: dict[str, Any]) -> dict[str, Any]:
-    from core.gmail_agent import gmail_connect, gmail_disconnect, gmail_list_labels, gmail_refresh_token, gmail_status
+    from core.gmail_agent import (
+        gmail_connect,
+        gmail_disconnect,
+        gmail_list_accounts,
+        gmail_list_labels,
+        gmail_reconnect,
+        gmail_refresh_token,
+        gmail_set_active_account,
+        gmail_status,
+        gmail_test_connection,
+    )
     action = str(args.get("action") or "").strip().lower()
     scope_tier = str(args.get("scope_tier") or "readonly").strip().lower()
-    if action == "connect" or bool(args.get("authorize", False)):
-        return gmail_connect(scope_tier=scope_tier)
+    account = str(args.get("account") or args.get("email") or "").strip()
+    if action in ("connect", "add_account") or bool(args.get("authorize", False)):
+        return gmail_connect(scope_tier=scope_tier, add_account=(action == "add_account"), account_hint=account)
+    if action == "reconnect":
+        return gmail_reconnect(email=account, scope_tier=scope_tier)
+    if action == "switch_account" or action == "set_active_account":
+        return gmail_set_active_account(account)
+    if action == "list_accounts":
+        return {"ok": True, "accounts": gmail_list_accounts()}
+    if action == "test":
+        return gmail_test_connection(account)
     if action == "disconnect":
-        return gmail_disconnect(revoke=bool(args.get("revoke", True)))
+        return gmail_disconnect(email=account, revoke=bool(args.get("revoke", True)))
     if action == "refresh":
-        return gmail_refresh_token()
+        return gmail_refresh_token(email=account)
     if action == "labels":
         return gmail_list_labels()
-    return gmail_status(authorize=False, scope_tier=scope_tier)
+    return gmail_status(authorize=False, scope_tier=scope_tier, account=account)
 
 
 def tool_gmail_dashboard(args: dict[str, Any]) -> dict[str, Any]:
@@ -210,11 +235,12 @@ def tool_google_services_control(args: dict[str, Any]) -> dict[str, Any]:
 
 TOOLS: dict[str, tuple[str, dict[str, Any], Callable[[dict[str, Any]], dict[str, Any]]]] = {
     "gmail_status": (
-        "Check Gmail OAuth2 status/account/scopes, connect Gmail (default readonly, or scope_tier='compose'/'modify' only when explicitly approved), disconnect/revoke, refresh token, or list inbox labels.",
+        "Check Gmail OAuth2 status/account/scopes, list or switch connected accounts, add another Google account, reconnect, test connection, disconnect/revoke, refresh token, or list inbox labels.",
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["status", "connect", "disconnect", "refresh", "labels"]},
+                "action": {"type": "string", "enum": ["status", "connect", "add_account", "reconnect", "switch_account", "list_accounts", "test", "disconnect", "refresh", "labels"]},
+                "account": {"type": "string"},
                 "authorize": {"type": "boolean"},
                 "scope_tier": {"type": "string", "enum": ["readonly", "compose", "modify"]},
                 "revoke": {"type": "boolean"},

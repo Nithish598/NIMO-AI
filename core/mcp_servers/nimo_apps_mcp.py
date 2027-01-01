@@ -57,6 +57,11 @@ except Exception:
     pass
 
 from core.app_readiness import wait_for_window_ready
+try:
+    from core.subprocess_utils import patch_windows_subprocesses
+    patch_windows_subprocesses()
+except Exception:
+    pass
 from core.autonomous_computer_use import get_computer_use_engine, get_foreground_window_info
 from core.safety_gate import get_safety_gate
 from core.universal_app_catalogue import get_app_catalogue
@@ -1057,9 +1062,10 @@ def tool_paint_draw(args: dict[str, Any]) -> dict[str, Any]:
     erase_subj = str(args.get("erase_subject") or "").strip()
     cc = args.get("clear_canvas")
 
-    # Fix Gemini Live omitting action when passing erase_subject:
+    # Fix Gemini Live omitting action when passing erase_subject or discard_unsaved:
     # - erase_subject + NO subject -> erase_object
     # - erase_subject + subject    -> erase_and_draw
+    # - discard_unsaved=True       -> close_without_saving
     raw_act_present = bool(str(args.get("action") or "").strip())
     if not raw_act_present and erase_subj:
         if raw_subj:
@@ -1067,6 +1073,8 @@ def tool_paint_draw(args: dict[str, Any]) -> dict[str, Any]:
         else:
             action = "erase_object"
             raw_subj = erase_subj
+    elif not raw_act_present and bool(args.get("discard_unsaved", False)) and not raw_subj:
+        action = "close_without_saving"
 
     # Handle natural phrases (EN + Tanglish) passed via `goal`/`subject`
     slot_val = int(args.get("slot") or args.get("amount") or args.get("percent") or 1)

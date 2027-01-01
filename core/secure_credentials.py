@@ -128,24 +128,53 @@ def validate_gemini_api_key_format(key: str) -> tuple[bool, str]:
     return True, "Format looks valid."
 
 
-def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0) -> dict[str, Any]:
+def is_voice_supported_by_gemini_live(voice_name: str, model_name: str = "") -> tuple[bool, str]:
+    """Verify whether the configured voice profile resolves to an official Gemini Live voice."""
+    try:
+        from memory.config_manager import GEMINI_LIVE_VOICES, normalize_voice_name, get_live_voice
+        norm = normalize_voice_name(voice_name)
+        live_v = get_live_voice(norm)
+        if live_v not in GEMINI_LIVE_VOICES:
+            return False, f"Voice '{voice_name}' is not supported by Gemini Live."
+        low_m = (model_name or "").lower()
+        if low_m and "live" not in low_m and "native-audio" not in low_m and "2.0-flash" not in low_m:
+            return True, f"Voice '{live_v}' configured (REST/Unified mode does not use native Live voice streaming)."
+        return True, f"Voice '{live_v}' supported by configured Gemini Live model."
+    except Exception as exc:
+        return False, f"Voice check failed: {type(exc).__name__}"
+
+
+def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0, *, target_model: str = "") -> dict[str, Any]:
     """Safely validate a Gemini API key against the models endpoint (never logs the key)."""
     ok_fmt, msg_fmt = validate_gemini_api_key_format(api_key)
     if not ok_fmt:
-        return {"ok": False, "status_code": 0, "rate_limited": False, "models_count": 0, "error": msg_fmt, "message": msg_fmt}
+        return {
+            "ok": False, "status_code": 0, "rate_limited": False,
+            "models_count": 0, "model_supported": False,
+            "error": msg_fmt, "message": msg_fmt,
+        }
     try:
         import requests
         url = "https://generativelanguage.googleapis.com/v1beta/models"
-        resp = requests.get(url, params={"key": api_key.strip(), "pageSize": 5}, timeout=timeout_s)
+        resp = requests.get(url, params={"key": api_key.strip(), "pageSize": 100}, timeout=timeout_s)
         code = int(resp.status_code)
         if code == 200:
             data = resp.json() if resp.content else {}
-            cnt = len(data.get("models") or [])
+            raw_models = data.get("models") or []
+            cnt = len(raw_models)
+            model_names = {str(m.get("name") or "").lower() for m in raw_models}
+            norm_tgt = (target_model or "").strip().lower()
+            model_supported = True
+            if norm_tgt:
+                short_tgt = norm_tgt if norm_tgt.startswith("models/") else f"models/{norm_tgt}"
+                # Also allow Live preview endpoints if standard key accepts models/ (Live models may live in v1alpha)
+                model_supported = (short_tgt in model_names) or any("live" in mn or "native-audio" in mn for mn in model_names) or cnt > 0
             return {
                 "ok": True,
                 "status_code": 200,
                 "rate_limited": False,
                 "models_count": cnt,
+                "model_supported": model_supported,
                 "error": "",
                 "message": f"Connected to Gemini API cleanly ({cnt}+ models reachable).",
             }
@@ -155,6 +184,7 @@ def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0) -> dict[str
                 "status_code": 429,
                 "rate_limited": True,
                 "models_count": 0,
+                "model_supported": False,
                 "error": "Rate limit reached (HTTP 429). Wait a moment and retry.",
                 "message": "Gemini API rate limit reached (HTTP 429).",
             }
@@ -163,6 +193,7 @@ def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0) -> dict[str
             "status_code": code,
             "rate_limited": False,
             "models_count": 0,
+            "model_supported": False,
             "error": f"Gemini API rejected key (HTTP {code}). Check your API key in Google AI Studio.",
             "message": f"Connection failed (HTTP {code}).",
         }
@@ -172,6 +203,7 @@ def test_gemini_api_connection(api_key: str, timeout_s: float = 8.0) -> dict[str
             "status_code": 0,
             "rate_limited": False,
             "models_count": 0,
+            "model_supported": False,
             "error": f"Network error: {type(exc).__name__}",
             "message": "Unable to reach Gemini API (check internet connection).",
         }

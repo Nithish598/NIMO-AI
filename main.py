@@ -105,14 +105,20 @@ from memory.config_manager     import (
     get_auto_sleep_enabled, get_auto_sleep_timeout, save_auto_sleep_timeout,
     get_response_language, get_response_language_info, get_user_name,
     load_api_keys, is_elevenlabs_primary, is_gemini_tts_primary, is_external_tts_primary,
-    get_gemini_key, get_gemini_tts_voice_id, get_gemini_tts_model_id, get_gemini_tts_fallback_model_id,
+    get_gemini_key, save_api_keys, remove_gemini_key,
+    is_gemini_activated, is_existing_configured_user, save_gemini_activated, was_activation_greeting_played,
+    get_ai_provider, get_ai_model,
+    get_gemini_tts_voice_id, get_gemini_tts_model_id, get_gemini_tts_fallback_model_id,
     get_elevenlabs_api_key, get_elevenlabs_voice_id, get_elevenlabs_model_id, get_speak_pre_action_announcements,
 )
 from core.language_manager    import (
     initialize_language_system,
     build_language_protocol_prompt,
+    build_creator_identity_prompt,
     detect_explicit_language_switch,
     has_unexpected_foreign_script,
+    get_activation_welcome_greeting,
+    get_creator_identity_reply,
     get_startup_greeting,
     get_startup_live_directive,
     get_pre_action_ack,
@@ -124,6 +130,8 @@ from core.language_manager    import (
     localize_common_tool_result,
     register_language_change_callback,
 )
+from core.subprocess_utils import patch_windows_subprocesses, record_diagnostic
+patch_windows_subprocesses()
 from core.multilingual_stt    import recognize_multilingual_audio
 from core.message_extractor   import (
     WhatsAppCommandRecord,
@@ -407,9 +415,12 @@ def _render_prompt(template: str, values: dict) -> str:
 
 def _get_api_key() -> str:
     try:
+        k = get_gemini_key() or ""
+        if k:
+            return k
         with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
             d = json.load(f)
-            return d.get("gemini_api_key") or d.get("api_key") or ""
+            return str(d.get("gemini_api_key") or d.get("api_key") or "").strip()
     except Exception:
         return ""
 
@@ -748,6 +759,18 @@ def _keep_context_of(exc: BaseException) -> bool:
     return True
 
 
+class _DeactivateSignal(Exception):
+    """Raised inside the active TaskGroup to return NIMO safely to OFFLINE."""
+
+
+def _is_deactivate_signal(exc: BaseException) -> bool:
+    if isinstance(exc, _DeactivateSignal):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(_is_deactivate_signal(sub) for sub in exc.exceptions)
+    return False
+
+
 class JarvisLive:
     def __init__(self, ui: JarvisUI):
         self.ui             = ui
@@ -814,6 +837,8 @@ class JarvisLive:
         self.ui.on_voice_change   = self._on_voice_change     # voice picker → rebuild session
         self.ui.on_audio_device_change = self._on_audio_device_change
         self.ui.on_ai_provider_change = lambda: self.request_reconnect(keep_context=False, reason="AI provider change")
+        self.ui.on_activate_nimo  = self._ui_activate_nimo
+        self.ui.on_deactivate_nimo = self._ui_deactivate_nimo
         self._eleven_pending_buf: str = ""
         self._tts_fft_tail = np.zeros(_VIS_WIN - _VIS_HOP, dtype=np.int16)
         _vm = get_voice_manager()
@@ -851,7 +876,17 @@ class JarvisLive:
         self._turn_had_pre_audio: bool = False
         self._turn_done_event: asyncio.Event | None = None
         self._dashboard     = None
-        self._briefing_sent    = False          # morning briefing fires once per process
+        self._briefing_sent    = False          # startup welcome fires once per process when user comes online
+        self._existing_user_boot = bool(is_existing_configured_user())
+        self._app_state        = "CONNECTING" if self._existing_user_boot else "OFFLINE"
+        self._activation_lock  = threading.Lock()
+        self._activation_want_online = self._existing_user_boot
+        self._activation_event: asyncio.Event | None = None
+        self._activation_done_ev: threading.Event | None = None
+        self._activation_result: dict = {}
+        self._deactivate_requested: bool = False
+        self._play_greeting_on_next_online: bool = False
+        self._greeting_played_this_process: bool = self._existing_user_boot
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
@@ -964,12 +999,7 @@ class JarvisLive:
         except Exception:
             pass
 
-        # Project Chronos: auto-start predictive watchdog
-        try:
-            from actions.chronos_predictive import toggle_watchdog
-            toggle_watchdog(True)
-        except Exception:
-            pass
+        # Project Chronos stays passive on startup (triggered only on explicit request)
 
         # ── Wake word ────────────────────────────────────────────────────────
         # _awake gates the mic (see _listen_audio) and the background speakers.
@@ -1110,13 +1140,14 @@ class JarvisLive:
 
         _addr = (f"ADDRESS: Always address the user as 'Boss {_user_name}' or 'Boss' ('बॉस' in Hindi)."
                  if _user_name
-                 else 'ADDRESS: Always address the user as "Boss" (or "बॉस" in Hindi). '
-                      'Never say "sir" like a generic butler; you are NIMO (நிமோ), and the user is your creator and Boss.')
+                 else 'ADDRESS: Always address the user as "Boss Nithish" or "Boss" (\'பாஸ்\' in Tamil). '
+                      'Never say "sir" like a generic butler; you are NIMO (நிமோ), created by Boss Nithish.')
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
             f"Always refer to yourself as {self._asst_name}.\n"
             f"{_addr}\n\n"
+            + build_creator_identity_prompt()
         )
 
         _all_decls = list(TOOL_DECLARATIONS)
@@ -1320,10 +1351,10 @@ class JarvisLive:
             return
         self._awake = True
         self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
-        if not self.ui.muted:
+        if self._app_state == "ONLINE" and not self.ui.muted:
             self.ui.set_state("LISTENING")
         self.ui.write_log(f"SYS: Awake — {reason}.")
-        if not self._briefing_sent:
+        if self._app_state == "ONLINE" and self._activation_want_online and not self._briefing_sent:
             self._briefing_sent = True
             if hasattr(self, "_loop") and self._loop and self._loop.is_running():
                 asyncio.run_coroutine_threadsafe(self._send_startup_briefing(), self._loop)
@@ -1508,6 +1539,190 @@ class JarvisLive:
         except Exception as e:
             print(f"[PluginSay] {e}")
 
+    def _set_app_state(self, state: str, detail: str = "") -> None:
+        self._app_state = (state or "OFFLINE").upper()
+        try:
+            self.ui.set_connection_state(self._app_state, detail)
+        except Exception:
+            pass
+
+    def _notify_activation_result(self, payload: dict) -> None:
+        ev = self._activation_done_ev
+        if ev is not None:
+            self._activation_result = dict(payload)
+            ev.set()
+
+    def _ui_activate_nimo(self, raw_api_key: str = "", *, play_greeting: bool = True) -> dict:
+        """Explicit 8-step verified Gemini activation executed on user request (or controlled startup).
+        Steps: 1. Validate non-empty key -> 2. Save via DPAPI -> 3. Load saved key ->
+               4. Verify key with Gemini model -> 5/6. Establish & verify Live session ->
+               7. Verify selected voice (e.g. Leda) -> 8. Set ONLINE & play greeting once."""
+        from core.secure_credentials import test_gemini_api_connection, is_voice_supported_by_gemini_live
+
+        if not self._activation_lock.acquire(blocking=False):
+            return {"ok": False, "state": self._app_state, "error": "Activation already in progress."}
+
+        try:
+            # Wait briefly if called just as asyncio run loop is initializing
+            deadline_loop = time.monotonic() + 5.0
+            while getattr(self, "_loop", None) is None and time.monotonic() < deadline_loop:
+                time.sleep(0.05)
+
+            self._set_app_state("CONNECTING", "Validating API key…")
+            entered = (raw_api_key or "").strip()
+            key_to_use = entered or (get_gemini_key() or "").strip()
+
+            # Step 1: Validate non-empty key
+            if not key_to_use:
+                msg = "Gemini API key is required."
+                self._set_app_state("ERROR", msg)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": msg}
+
+            # Step 2: Save via Windows DPAPI without touching Gmail accounts
+            if entered:
+                save_api_keys(entered, mark_activated=True)
+            _gemini.reset_cached_key()
+
+            # Step 3: Load back saved key into integration
+            loaded_key = (get_gemini_key() or "").strip()
+            if not loaded_key:
+                msg = "Could not load saved Gemini API key from secure storage."
+                self._set_app_state("ERROR", msg)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": msg}
+
+            # Step 4: Verify key accepted by configured Gemini model
+            target_model = get_ai_model() or LIVE_MODEL
+            api_chk = test_gemini_api_connection(loaded_key, timeout_s=10.0, target_model=target_model)
+            if not api_chk.get("ok"):
+                err = str(api_chk.get("error") or api_chk.get("message") or "Gemini API key verification failed.")
+                save_gemini_activated(False)
+                record_diagnostic("gemini", err, level="ERROR")
+                self._set_app_state("ERROR", err)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": err}
+
+            # Step 7 pre-check: Verify configured voice is supported by configured Gemini model
+            vprof = get_active_voice_profile()
+            v_ok, v_msg = is_voice_supported_by_gemini_live(vprof.voice_name, target_model)
+            if not v_ok:
+                save_gemini_activated(False)
+                record_diagnostic("gemini", v_msg, level="ERROR")
+                self._set_app_state("ERROR", v_msg)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": v_msg}
+
+            # Step 5, 6, 8: Drive live connection verification on JarvisLive asyncio loop
+            self._set_app_state("CONNECTING", "Establishing Gemini Live session…")
+            done_ev = threading.Event()
+            self._activation_done_ev = done_ev
+            self._activation_result = {}
+            self._deactivate_requested = False
+            self._play_greeting_on_next_online = bool(
+                play_greeting and (not self._existing_user_boot) and (not self._greeting_played_this_process) and (not was_activation_greeting_played())
+            )
+            self._activation_want_online = True
+
+            loop = getattr(self, "_loop", None)
+            if loop and loop.is_running():
+                def _wake_connect():
+                    if self._activation_event is not None:
+                        self._activation_event.set()
+                    if self.session is not None and self._reconnect_event is not None:
+                        self._reconnect_keep = False
+                        self._reconnect_reason = "ACTIVATE NIMO"
+                        self._reconnect_event.set()
+                loop.call_soon_threadsafe(_wake_connect)
+
+            finished = done_ev.wait(timeout=28.0)
+            self._activation_done_ev = None
+            if not finished:
+                self._activation_want_online = False
+                err = "Timed out while verifying Gemini Live session."
+                save_gemini_activated(False)
+                record_diagnostic("gemini", err, level="ERROR")
+                self._set_app_state("ERROR", err)
+                self._app_state = "OFFLINE"
+                return {"ok": False, "state": "OFFLINE", "error": err}
+
+            res = dict(self._activation_result or {"ok": False, "state": "OFFLINE", "error": "Activation did not finish."})
+            if not res.get("ok"):
+                err = str(res.get("error") or "Gemini Live activation failed.")
+                save_gemini_activated(False)
+                record_diagnostic("gemini", err, level="ERROR")
+                self._set_app_state("ERROR", err)
+                self._app_state = "OFFLINE"
+            return res
+        finally:
+            self._activation_lock.release()
+
+    def _ui_deactivate_nimo(self, remove_key: bool = False) -> dict:
+        """Safely close active Gemini Live session and return to OFFLINE (preserving Gmail)."""
+        self._set_app_state("DISCONNECTING")
+        self._activation_want_online = False
+        self._play_greeting_on_next_online = False
+        self._deactivate_requested = True
+
+        try:
+            self.set_speaking(False)
+            get_voice_manager().stop_all()
+        except Exception:
+            pass
+
+        loop = getattr(self, "_loop", None)
+        if loop and loop.is_running():
+            def _wake_disc():
+                if self._activation_event is not None:
+                    self._activation_event.set()
+                if self._reconnect_event is not None:
+                    self._reconnect_keep = False
+                    self._reconnect_reason = "Deactivate"
+                    self._reconnect_event.set()
+            try:
+                loop.call_soon_threadsafe(_wake_disc)
+            except Exception:
+                pass
+
+        if remove_key:
+            remove_gemini_key()
+            _gemini.reset_cached_key()
+            self._existing_user_boot = False
+            self._greeting_played_this_process = False
+        else:
+            save_gemini_activated(False)
+
+        self._resume_handle = None
+        self._set_app_state("OFFLINE")
+        self.ui.write_log("STATUS: NIMO is offline.")
+        return {"ok": True, "state": "OFFLINE"}
+
+    async def _send_activation_greeting(self) -> None:
+        """Speak the single friendly Tamil greeting ONCE right after verified activation."""
+        await asyncio.sleep(0.35)
+        if not self._activation_want_online:
+            return
+        greeting = get_activation_welcome_greeting()
+        self._greeting_played_this_process = True
+        save_gemini_activated(True, greeted=True)
+        try:
+            if self.session is not None and not is_external_tts_primary():
+                if self._turn_done_event:
+                    self._turn_done_event.clear()
+                directive = (
+                    f"[SPEAK_EXACTLY] Greet the user once in warm friendly Tamil by saying: "
+                    f"{greeting}"
+                )
+                await self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": directive}]},
+                    turn_complete=True,
+                )
+            else:
+                self.ui.write_log(f"{self._asst_name}: {greeting}")
+                await self._speak_via_single_voice(greeting, lang_key="ta")
+        except Exception as exc:
+            record_diagnostic("gemini", f"Activation greeting note: {exc}", level="WARN")
+
     def request_reconnect(self, keep_context: bool = True, reason: str = ""):
         """Thread-safe: ask the run loop to tear down and rebuild the Live
         session. Called from the Qt thread. No-op until the async loop and
@@ -1555,11 +1770,13 @@ class JarvisLive:
         self.request_reconnect(keep_context=True, reason="audio device")
 
     async def _watch_reconnect(self):
-        """Session-scoped task: when a voluntary reconnect is requested, raise a
-        signal that unwinds the TaskGroup so the run loop rebuilds the session."""
+        """Session-scoped task: when a voluntary reconnect or deactivation is requested, unwind cleanly."""
         assert self._reconnect_event is not None
         await self._reconnect_event.wait()
         self._reconnect_event.clear()
+        if self._deactivate_requested or not self._activation_want_online:
+            self._deactivate_requested = False
+            raise _DeactivateSignal()
         keep   = self._reconnect_keep
         reason = getattr(self, "_reconnect_reason", "") or "settings"
         self.ui.write_log(
@@ -1584,6 +1801,12 @@ class JarvisLive:
     def _on_text_command(self, text: str):
         if not self._loop:
             return
+        # When NIMO is OFFLINE, keep Gemini Live & AI speech strictly inactive!
+        clean_txt_check = (text or "").strip()
+        if self._app_state in ("OFFLINE", "DISCONNECTING", "ERROR") or not self._activation_want_online:
+            if not clean_txt_check.lower().startswith(("/expr", "/anim")):
+                self.ui.write_log("STATUS: NIMO is offline. Open Settings → Gemini API Key and click ACTIVATE NIMO.")
+                return
         # Respect wake-word sleep: a typed command must not be answered while
         # asleep either (the sleep gate is not just for the mic). Wake first with
         # "Hey Jarvis" or the WAKE NOW button.
@@ -2029,6 +2252,15 @@ class JarvisLive:
             except Exception:
                 pass
         print(f"[NIMO] Processing command: '{text}' using {provider.upper()} ({model})...")
+
+        # Phase 4: Creator Identity verified authoritative response
+        _creator_ans = get_creator_identity_reply(text, lang=get_response_language())
+        if _creator_ans is not None:
+            self.ui.clear_active_task(success=True)
+            self.ui.write_log(f"{self._asst_name}: {_creator_ans}")
+            await self._speak_via_single_voice(_creator_ans, lang_key=get_response_language())
+            self.ui.set_state("ONLINE")
+            return
 
         # Phase 4: Exact "Goodbye NIMO" controlled assistant shutdown
         from core.goodbye_controller import is_exact_goodbye_nimo
@@ -2536,18 +2768,27 @@ class JarvisLive:
         self.out_queue = asyncio.Queue(maxsize=200)
         self.audio_in_queue = asyncio.Queue()
 
+        self._app_state = "ONLINE"
+        save_gemini_activated(True)
         if self._wake_enabled:
             self._ensure_wake_detector()
             self._awake = False
-            self.ui.set_state("SLEEPING")
-            self.ui.write_log("SYS: NIMO online — sleeping. Say 'Hey Jarvis' to wake me.")
+            self.ui.set_connection_state("SLEEPING", f"{provider.upper()} ({chosen_model})")
+            self.ui.write_log("STATUS: NIMO is online (sleeping — say wake word to talk).")
         else:
             self._awake = True
             self._companion_asleep = False
             self._last_user_activity = time.monotonic()
             self._speech_gate.reset(keep_noise_floor=False)
-            self.ui.set_state("ONLINE")
-            self.ui.write_log(f"SYS: NIMO online with {provider.upper()} ({chosen_model}).")
+            self.ui.set_connection_state("ONLINE", f"{provider.upper()} ({chosen_model})")
+            self.ui.write_log(f"STATUS: NIMO is online.")
+
+        self._notify_activation_result({
+            "ok": True,
+            "state": "ONLINE",
+            "voice": get_active_voice_profile().live_voice,
+            "model": chosen_model,
+        })
 
         if self._dashboard:
             await self._dashboard.broadcast({"type": "status", "state": "active"})
@@ -2557,12 +2798,12 @@ class JarvisLive:
             tg.create_task(self._watch_reconnect())
             tg.create_task(self._listen_audio())
             tg.create_task(self._unified_audio_stt_worker())
-            tg.create_task(self._run_system_monitor())
-            tg.create_task(self._run_background_monitor())
             tg.create_task(self._run_sleep_watch())
-
-            # Startup greeting / briefing (fires once on startup)
-            if not self._briefing_sent:
+            if self._play_greeting_on_next_online and not self._greeting_played_this_process:
+                self._play_greeting_on_next_online = False
+                self._briefing_sent = True
+                tg.create_task(self._send_activation_greeting())
+            elif not self._briefing_sent and (not self._wake_enabled or self._awake):
                 self._briefing_sent = True
                 tg.create_task(self._send_startup_briefing())
 
@@ -4716,8 +4957,19 @@ class JarvisLive:
                                 or _fc_args.get("text")
                                 or ""
                             ).strip()
+                            _discard_peek = bool(_fc_args.get("discard_unsaved") or _nested_args.get("discard_unsaved"))
                             if not _explicit_act and _er_peek:
                                 _paint_act = "erase_and_draw" if _subj_peek else "erase_object"
+                                _fc_args["action"] = _paint_act
+                                if _nested_args:
+                                    _nested_args["action"] = _paint_act
+                                    _fc_args["arguments"] = _nested_args
+                                try:
+                                    fc.args = _fc_args
+                                except Exception:
+                                    pass
+                            elif not _explicit_act and _discard_peek and not _subj_peek:
+                                _paint_act = "close_without_saving"
                                 _fc_args["action"] = _paint_act
                                 if _nested_args:
                                     _nested_args["action"] = _paint_act
@@ -5120,7 +5372,7 @@ class JarvisLive:
                 if self._wake_enabled and not self._awake:
                     self.ui.set_state("SLEEPING")
                 else:
-                    self.ui.set_state("ONLINE")
+                    self.ui.set_state("LISTENING")
 
                 if brief_on and news_future:
                     async def _deliver_unified_news():
@@ -5432,6 +5684,7 @@ class JarvisLive:
     async def run(self):
         self._loop = asyncio.get_event_loop()
         self._reconnect_event = asyncio.Event()
+        self._activation_event = asyncio.Event()
 
         # ── Wire the shared core services to the interface ───────────────────
         # The confirmation gate is useless without a way to ask, and a memory
@@ -5501,9 +5754,33 @@ class JarvisLive:
             self._dashboard = None
 
         _resumed_with = False
+        _existing = is_existing_configured_user()
+        self._existing_user_boot = bool(_existing)
+        if _existing:
+            # Existing configured user: restore direct online experience without offline setup screen or greeting replay
+            self._activation_want_online = True
+            self._greeting_played_this_process = True
+            self._play_greeting_on_next_online = False
+            self._app_state = "CONNECTING"
+            try:
+                self.ui.set_state("THINKING")
+            except Exception:
+                pass
+        else:
+            # Genuinely new or unconfigured user: stay calmly offline until Settings -> ACTIVATE NIMO
+            self._activation_want_online = False
+            self._set_app_state("OFFLINE")
+            self.ui.write_log("STATUS: NIMO is offline — open Settings → Gemini API Key to activate.")
 
         while True:
             _resumed_with = False
+            if not self._activation_want_online:
+                if self._app_state not in ("OFFLINE", "ERROR"):
+                    self._set_app_state("OFFLINE")
+                self._activation_event.clear()
+                await self._activation_event.wait()
+                continue
+
             try:
                 from memory.config_manager import get_ai_provider, get_ai_model
                 provider = get_ai_provider() or "gemini"
@@ -5518,6 +5795,12 @@ class JarvisLive:
                     chosen_model = model or ("gemini-2.5-flash" if provider == "gemini" else "default")
                     try:
                         await self._run_unified_mode(provider, chosen_model)
+                    except _DeactivateSignal:
+                        print("[NIMO] Returning to OFFLINE.")
+                        self._set_app_state("OFFLINE")
+                        self.ui.write_log("STATUS: NIMO disconnected.")
+                        self.ui.write_log("STATUS: NIMO is offline.")
+                        continue
                     except _ReconnectSignal:
                         print("[NIMO] Reconnecting on configuration change...")
                         continue
@@ -5526,7 +5809,11 @@ class JarvisLive:
                     continue
 
                 print("[NIMO] Connecting via Gemini Live...")
-                self.ui.set_state("THINKING")
+                if not self._existing_user_boot:
+                    self._set_app_state("CONNECTING", "Establishing Gemini Live…")
+                else:
+                    self._app_state = "CONNECTING"
+                    self.ui.set_state("THINKING")
                 # Pick the rung to open the conversation on. A model resting
                 # off a quota limit is skipped; the name is published back to
                 # LIVE_MODEL so plugins follow whatever is actually in use.
@@ -5609,18 +5896,34 @@ class JarvisLive:
 
                     # Wake word: if enabled, come up ASLEEP (mic gated, silent)
                     # until the user says "Hey Jarvis" or taps wake in the UI.
+                    self._app_state = "ONLINE"
+                    if not self._existing_user_boot:
+                        save_gemini_activated(True)
+                    _was_initial_greeting = bool(self._play_greeting_on_next_online and not self._greeting_played_this_process)
+                    self._play_greeting_on_next_online = False
+
                     if self._wake_enabled:
                         self._ensure_wake_detector()
                         self._awake = False
-                        self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: NIMO online — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.set_connection_state("SLEEPING", f"Voice: {_vprof.live_voice}")
+                        if _was_initial_greeting:
+                            self.ui.write_log("STATUS: Gemini Live connected.")
                     else:
                         self._awake = True
                         self._companion_asleep = False
                         self._last_user_activity = time.monotonic()
                         self._speech_gate.reset(keep_noise_floor=False)
+                        self.ui.set_connection_state("ONLINE", f"Voice: {_vprof.live_voice}")
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: NIMO online.")
+                        if _was_initial_greeting:
+                            self.ui.write_log("STATUS: Gemini Live connected.")
+
+                    self._notify_activation_result({
+                        "ok": True,
+                        "state": "ONLINE",
+                        "voice": _vprof.live_voice,
+                        "model": live_model,
+                    })
 
                     if self._dashboard:
                         await self._dashboard.broadcast({"type": "status", "state": "active"})
@@ -5653,15 +5956,14 @@ class JarvisLive:
                     if not is_external_tts_primary():
                         tg.create_task(self._play_audio())
                         tg.create_task(self._run_live_announcements())
-                    tg.create_task(self._run_system_monitor())
-                    tg.create_task(self._run_background_monitor())
-                    tg.create_task(self._run_proactive_mode())
                     tg.create_task(self._run_sleep_watch())
                     if self._dashboard:
                         tg.create_task(self._relay_phone_audio())
 
-                    # Startup greeting / briefing (fires once on startup)
-                    if not self._briefing_sent:
+                    if _was_initial_greeting:
+                        self._briefing_sent = True
+                        tg.create_task(self._send_activation_greeting())
+                    elif not self._briefing_sent and (not self._wake_enabled or self._awake):
                         self._briefing_sent = True
                         tg.create_task(self._send_startup_briefing())
 
@@ -5670,6 +5972,12 @@ class JarvisLive:
             except SystemExit:
                 raise
             except BaseException as e:
+                if _is_deactivate_signal(e) or not self._activation_want_online:
+                    print("[NIMO] Live session closed -> returning to OFFLINE.")
+                    self._set_app_state("OFFLINE")
+                    self.ui.write_log("STATUS: NIMO disconnected.")
+                    self.ui.write_log("STATUS: NIMO is offline.")
+                    continue
                 # Catches both Exception and BaseExceptionGroup (Python 3.11+
                 # TaskGroup raises BaseExceptionGroup when tasks are cancelled
                 # externally, which `except Exception` would miss, letting the
@@ -5710,7 +6018,11 @@ class JarvisLive:
                     break
                 print(f"[NIMO] Error ({type(e).__name__}): {e}")
 
-                _is_ws_mid_drop = any(
+                _is_auth_or_config_err = any(
+                    tok in err_str.lower()
+                    for tok in ("api key not valid", "1007", "401", "403", "invalid_argument", "unsupported voice", "voice_name")
+                )
+                _is_ws_mid_drop = (not _is_auth_or_config_err) and any(
                     tok in f"{type(e).__name__} {err_str}".lower()
                     for tok in ("connectionclosed", "keepalive", "1011", "1006", "no close frame")
                 )
@@ -5722,19 +6034,32 @@ class JarvisLive:
 
                 if "handshake" in err_str.lower() or "timeout" in err_str.lower() or "timed out" in err_str.lower() or "deadline" in err_str.lower():
                     _hs_retries = int(getattr(self, "_live_handshake_retries", 0))
-                    if _hs_retries < 2:
+                    if _hs_retries < 1:
                         self._live_handshake_retries = _hs_retries + 1
-                        print(f"[NIMO] Gemini Live handshake timed out — retrying Live connection ({self._live_handshake_retries}/2)...")
+                        print(f"[NIMO] Gemini Live handshake timed out — retrying Live connection ({self._live_handshake_retries}/1)...")
                         self.ui.write_log("SYS: Connection slow — retrying Gemini Live...")
                         await asyncio.sleep(1.0)
                         continue
                     self._live_handshake_retries = 0
+                    if self._activation_done_ev is not None:
+                        _to_err = "Gemini Live connection timed out during activation."
+                        record_diagnostic("gemini", _to_err, level="ERROR")
+                        save_gemini_activated(False)
+                        self._activation_want_online = False
+                        self._play_greeting_on_next_online = False
+                        self._notify_activation_result({"ok": False, "state": "OFFLINE", "error": _to_err})
+                        self._set_app_state("ERROR", _to_err)
+                        self._app_state = "OFFLINE"
+                        continue
                     print("[NIMO] Gemini Live connection unavailable — falling back to Unified mode.")
                     self.ui.write_log("SYS: Gemini Live timed out — running in Unified AI mode.")
                     get_voice_manager().register_live_speaker(None)
                     try:
                         chosen_model = "gemini-3.5-flash-lite" if (not model or "live" in model.lower() or "2.5-flash" in model.lower()) else model
                         await self._run_unified_mode(provider, chosen_model)
+                    except _DeactivateSignal:
+                        self._set_app_state("OFFLINE")
+                        continue
                     except _ReconnectSignal:
                         print("[NIMO] Reconnecting on configuration change...")
                         continue
@@ -5765,12 +6090,25 @@ class JarvisLive:
                 if any(tok in err_str.lower() for tok in ("voice_name", "prebuilt_voice", "speech_config", "unsupported voice")):
                     _v_err = f"[NIMO] Unsupported voice configuration: voice='{get_live_voice()}' on model='{live_model}' — {err_str[:180]}"
                     print(_v_err)
+                    record_diagnostic("gemini", _v_err, level="ERROR")
                     self.ui.write_log(f"ERR: Voice '{get_live_voice()}' rejected by {live_model.split('/')[-1]}.")
                     self.ui.notify_voice_applied(
                         get_live_voice(),
                         False,
                         f"Voice '{get_live_voice()}' unsupported on {live_model.split('/')[-1]}",
                     )
+                    if self._activation_done_ev is not None:
+                        self._activation_want_online = False
+                        self._play_greeting_on_next_online = False
+                        save_gemini_activated(False)
+                        self._notify_activation_result({
+                            "ok": False,
+                            "state": "OFFLINE",
+                            "error": f"Voice '{get_live_voice()}' is unsupported on {live_model.split('/')[-1]}.",
+                        })
+                        self._set_app_state("ERROR", f"Voice '{get_live_voice()}' unsupported.")
+                        self._app_state = "OFFLINE"
+                        continue
 
                 # Turn-taking / media / thinking knobs rejected by the server
                 # (preview API drift) — drop them first, because they are the
@@ -5802,15 +6140,41 @@ class JarvisLive:
                     )
                     continue
 
-                # Invalid API key — stop hammering the API, prompt re-configuration
-                if "API key not valid" in err_str or "1007" in err_str:
-                    self.ui.write_log("ERR: API key invalid — please re-enter your key.")
-                    self.ui.set_state("SLEEPING")
-                    self.ui.prompt_reconfig()
-                    while not self.ui._win._ready:
-                        await asyncio.sleep(1)
-                    print("[NIMO] New API key saved — reconnecting...")
-                    _conn_backoff = 3
+                # Invalid API key / auth failure — stay OFFLINE cleanly without spawning setup popups
+                _err_low = err_str.lower()
+                if (
+                    "api key not valid" in _err_low
+                    or "api_key_invalid" in _err_low
+                    or "api key expired" in _err_low
+                    or "api_key_expired" in _err_low
+                    or "permission_denied" in _err_low
+                    or "1007" in err_str
+                    or "403" in err_str
+                    or "401" in err_str
+                    or "invalid_argument" in _err_low
+                ):
+                    _clean_auth_err = f"Gemini API authentication failed ({err_str[:140]})."
+                    record_diagnostic("gemini", _clean_auth_err, level="ERROR")
+                    save_gemini_activated(False)
+                    self._existing_user_boot = False
+                    self._activation_want_online = False
+                    self._play_greeting_on_next_online = False
+                    self._notify_activation_result({"ok": False, "state": "OFFLINE", "error": _clean_auth_err})
+                    self._set_app_state("ERROR", "Invalid API key or rejected Live session.")
+                    self._app_state = "OFFLINE"
+                    self.ui.write_log("STATUS: NIMO stayed offline (Gemini API check failed).")
+                    continue
+
+                if self._activation_done_ev is not None:
+                    # Initial ACTIVATE NIMO attempt hit an error — return failure honestly & stay OFFLINE
+                    _act_err = f"Gemini Live failed to connect ({type(e).__name__}: {err_str[:140]})."
+                    record_diagnostic("gemini", _act_err, level="ERROR")
+                    save_gemini_activated(False)
+                    self._activation_want_online = False
+                    self._play_greeting_on_next_online = False
+                    self._notify_activation_result({"ok": False, "state": "OFFLINE", "error": _act_err})
+                    self._set_app_state("ERROR", _act_err)
+                    self._app_state = "OFFLINE"
                     continue
 
                 # Network / timeout errors — log clearly and back off
@@ -5835,12 +6199,18 @@ class JarvisLive:
 
             try:
                 self.set_speaking(False)
-                self.ui.set_state("SLEEPING")
+                if not self._activation_want_online:
+                    self._set_app_state("OFFLINE")
+                else:
+                    self.ui.set_state("SLEEPING")
             except RuntimeError:
                 break
 
             if self._dashboard:
-                await self._dashboard.broadcast({"type": "status", "state": "sleeping"})
+                await self._dashboard.broadcast({"type": "status", "state": "offline" if not self._activation_want_online else "sleeping"})
+
+            if not self._activation_want_online:
+                continue
 
             delay = getattr(self, "_conn_backoff", 3)
             print(f"[NIMO] Reconnecting in {delay}s...")
@@ -5890,7 +6260,6 @@ def main():
     ui = JarvisUI("nimo_avatar.png")
 
     def runner():
-        ui.wait_for_api_key()
         nimo = JarvisLive(ui)
         try:
             asyncio.run(nimo.run())

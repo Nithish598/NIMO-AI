@@ -561,7 +561,7 @@ def parse_recipient_edit_instruction(instruction: str) -> dict[str, Any]:
         if pos is not None:
             return {"ok": True, "op": "insert_char_after", "position": pos, "new_char": m.group(1)}
 
-    # "The username is incorrect. Replace it with mithranithish067"
+    # "The username is incorrect. Replace it with newuser067"
     m = re.search(r"\busername\b.*?\b(?:replace(?:\s+it)?\s+with|change(?:\s+it)?\s+to|set\s+to)\s+([A-Za-z0-9._%+\-@]+)", s, re.I)
     if m:
         return {"ok": True, "op": "replace_username", "new_value": m.group(1).strip(" .")}

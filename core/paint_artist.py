@@ -563,7 +563,7 @@ def _ensure_paint_ready(timeout_s: float = 10.0) -> tuple[bool, Any]:
             user32 = ctypes.WinDLL("user32", use_last_error=True)
             if rep.rect[2] < 1050 or rep.rect[3] < 650:
                 user32.ShowWindow(wintypes.HWND(int(rep.hwnd)), 3)  # SW_MAXIMIZE
-                time.sleep(0.18 if fresh_launch else 0.10)
+                time.sleep(0.26 if fresh_launch else 0.14)
             rc = wintypes.RECT()
             if user32.GetWindowRect(wintypes.HWND(int(rep.hwnd)), ctypes.byref(rc)):
                 rep.rect = (int(rc.left), int(rc.top), int(rc.right - rc.left), int(rc.bottom - rc.top))
@@ -571,14 +571,15 @@ def _ensure_paint_ready(timeout_s: float = 10.0) -> tuple[bool, Any]:
             pass
         focus_hwnd(rep.hwnd)
         if fresh_launch:
-            # Wait cleanly (up to 1.6s) until Paint's Windows 11 ribbon has finished mounting
+            # Wait cleanly (up to 3.0s) until Paint's Windows 11 WinUI3 ribbon has finished mounting
             # so the very first tool/color click NEVER misses a still-initializing Paint window!
-            dl_rib = time.monotonic() + 1.6
+            dl_rib = time.monotonic() + 3.0
             while time.monotonic() < dl_rib:
                 items = _scan_paint_ribbon_cache(rep.hwnd, rep.rect, force=True)
                 if any(nm.lower() in ("pencil", "color 1", "brushes") for nm, _, _ in items):
+                    time.sleep(0.10)
                     break
-                time.sleep(0.08)
+                time.sleep(0.10)
         else:
             time.sleep(0.05)
     return rep.ready, rep
@@ -696,6 +697,7 @@ def _scan_paint_ribbon_cache(hwnd: int, win_rect: tuple[int, int, int, int], *, 
             include_text=False,
             window_rect=wr_d,
             max_elements=260,
+            use_micro_cache=not force,
         )
         for el in els:
             nm = (el.name or "").strip()
@@ -705,8 +707,13 @@ def _scan_paint_ribbon_cache(hwnd: int, win_rect: tuple[int, int, int, int], *, 
             items.append((nm, float(r["cx"]), float(r["cy"])))
     except Exception:
         items = []
-    # Tier 2 fallback: pywinauto if C++ CacheRequest returned nothing
-    if not items:
+
+    def _has_core_tools(it_list: list[tuple[str, float, float]]) -> bool:
+        return any(nm.lower() in ("pencil", "color 1", "brushes", "fill") for nm, _, _ in it_list)
+
+    # Tier 2 fallback: pywinauto if C++ CacheRequest returned nothing or missed core Paint ribbon tools
+    if (not items) or (not _has_core_tools(items)):
+        items2: list[tuple[str, float, float]] = []
         try:
             from pywinauto import Desktop
             win = Desktop(backend="uia").window(handle=hwnd)
@@ -720,12 +727,16 @@ def _scan_paint_ribbon_cache(hwnd: int, win_rect: tuple[int, int, int, int], *, 
                     rw, rh = r.right - r.left, r.bottom - r.top
                     if rw < 6 or rh < 6 or r.top > ribbon_max_y:
                         continue
-                    items.append((nm, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0))
+                    items2.append((nm, (r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0))
                 except Exception:
                     continue
         except Exception:
             pass
-    if items:
+        if len(items2) > len(items) or _has_core_tools(items2):
+            items = items2
+
+    # Only cache when Paint's actual ribbon tools are mounted; avoid poisoning cache with early chrome-only trees
+    if items and _has_core_tools(items):
         _RIBBON_CACHE_KEY = key
         _RIBBON_CACHE_TS = now
         _RIBBON_CACHE_ITEMS = items
@@ -1156,6 +1167,7 @@ def open_paint_and_draw(
 
         # Warm 1-shot ribbon cache (reused across drawings when window rect unchanged!)
         _scan_paint_ribbon_cache(rep.hwnd, rep.rect, force=False)
+        focus_hwnd(rep.hwnd)
         if _is_cancelled():
             return _finish_cancelled("drawing_setup")
         slot1_hit = _find_paint_uia_button(rep.hwnd, ("color 1",), rep.rect)
@@ -1428,6 +1440,7 @@ def open_paint_and_draw(
             "ok": verified,
             "verified": verified,
             "do_not_retry": True,
+            "error": (note_msg if not verified else ""),
             "task_id": task_rec.task_id,
             "object_id": drawn_layer.object_id if drawn_layer else "",
             "object_bbox": list(drawn_layer.screen_bbox) if drawn_layer else [],
@@ -2247,6 +2260,8 @@ def paint_operate(
     explicit_new_request: bool = False,
 ) -> dict[str, Any]:
     act = (action or "draw").strip().lower()
+    if act == "draw" and bool(discard_unsaved) and not (subject or "").strip() and not (erase_subject or "").strip():
+        act = "close_without_saving"
     if act in ("stop", "cancel", "halt", "abort", "emergency_stop"):
         return trigger_paint_emergency_stop(f"Paint action '{act}' requested")
     if act == "status":

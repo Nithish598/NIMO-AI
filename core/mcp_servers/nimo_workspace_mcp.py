@@ -34,6 +34,11 @@ if str(_NIMO_ROOT) not in sys.path:
     sys.path.insert(0, str(_NIMO_ROOT))
 
 from core.safety_gate import get_safety_gate
+try:
+    from core.subprocess_utils import patch_windows_subprocesses
+    patch_windows_subprocesses()
+except Exception:
+    pass
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "nimo-workspace-mcp", "version": "1.0.0"}

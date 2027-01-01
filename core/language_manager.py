@@ -239,6 +239,62 @@ def build_language_protocol_prompt(lang: Optional[str] = None, user_name: str = 
 
 # ── Localized Greetings, Acks & System Messages ──────────────────────────────
 
+def get_activation_welcome_greeting() -> str:
+    """Single friendly Tamil greeting spoken ONCE after verified ACTIVATE NIMO success."""
+    return "Hi nga! En peru NIMO. Ungaloda AI companion-ah inga ready-ah irukken!"
+
+
+def build_creator_identity_prompt() -> str:
+    """Authoritative creator identity rules for Boss Nithish."""
+    return (
+        "[CREATOR & IDENTITY — STRICT TRUTHFULNESS]\n"
+        "Your name is NIMO (நிமோ). You are Boss Nithish's personal AI desktop companion.\n"
+        "Creator / Developer: Boss Nithish (Third-Year B.Sc. Computer Science Student).\n"
+        "Do NOT invent college names, surnames, achievements, teams, companies, or extra biographical claims.\n"
+        "NEVER claim you were created by Google, OpenAI, or any other person or company.\n"
+        "Mandatory response patterns when asked:\n"
+        "1. In Tamil ('Who created you?' / 'Who is your developer?' / 'உன்னை யார் உருவாக்கியது?'):\n"
+        "   \"Enna create pannadhu Boss Nithish nga! Avar Third-Year B.Sc. Computer Science student. Avar dhaan ennoda creator!\"\n"
+        "2. In English ('Who created you?' / 'Who is your developer?'):\n"
+        "   \"I was created by Boss Nithish, a Third-Year B.Sc. Computer Science student.\"\n"
+        "3. When asked 'What is your name?' / 'உன் பெயர் என்ன?':\n"
+        "   \"En peru NIMO nga!\" (Tamil) or \"My name is NIMO.\" (English).\n\n"
+    )
+
+
+def get_creator_identity_reply(query: str, lang: Optional[str] = None) -> Optional[str]:
+    """Return a clean deterministic reply for direct creator/name questions when appropriate."""
+    q = (query or "").strip().lower()
+    if not q:
+        return None
+    has_tamil_script = bool(_TAMIL_RE.search(query))
+    is_english_request = (
+        not has_tamil_script
+        and any(w in q for w in ("who created you", "who made you", "who built you", "who developed you", "who is your developer", "who is your creator", "what is your name"))
+    )
+    use_english = (normalize_response_language(lang) == "en" or (is_english_request and get_response_language() == "en"))
+
+    creator_markers = (
+        "who created you", "who made you", "who built you", "who developed you",
+        "who is your creator", "who is your developer", "your creator", "your developer",
+        "உன்னை யார் உருவாக்கியது", "உன்னை யார் செஞ்சது", "யாரு உன்னை உருவாக்குனா",
+        "உன் டெவலப்பர் யார்", "உன்னோட கிரியேட்டர் யார்", "create pannadhu", "create pannathu",
+    )
+    name_markers = (
+        "what is your name", "what's your name", "who are you",
+        "உன் பெயர் என்ன", "உன் பேர் என்ன", "நீ யார்", "un peru enna", "your name",
+    )
+    if any(m in q for m in creator_markers):
+        if use_english:
+            return "I was created by Boss Nithish, a Third-Year B.Sc. Computer Science student."
+        return "Enna create pannadhu Boss Nithish nga! Avar Third-Year B.Sc. Computer Science student. Avar dhaan ennoda creator!"
+    if any(m in q for m in name_markers):
+        if use_english:
+            return "My name is NIMO."
+        return "En peru NIMO nga!"
+    return None
+
+
 def get_startup_greeting(lang: Optional[str] = None, user_name: str = "") -> str:
     code = normalize_response_language(lang) or get_response_language()
     boss = f"பாஸ் {user_name}" if (code == "ta" and user_name) else (
@@ -251,9 +307,9 @@ def get_startup_greeting(lang: Optional[str] = None, user_name: str = "") -> str
 
     greetings = {
         "ta": [
-            f"ஹாய் {boss}! நான் தயாராக இருக்கிறேன். இன்று என்ன செய்யலாம்?",
-            f"வணக்கம் {boss}! எல்லாம் தயார் நிலையில் உள்ளது. உங்களுக்கு எப்படி உதவலாம்?",
-            f"ஹாய் {boss}! உங்களுடன் பேசுவது ரொம்ப சந்தோஷம். இன்று என்ன வேலை தொடங்கலாம்?",
+            f"வணக்கம் {boss}! எல்லாம் தயார் நிலையில் உள்ளது. இன்று என்ன செய்யலாம்?",
+            f"வணக்கம் {boss}! நான் தயாராக இருக்கிறேன். உங்களுக்கு எப்படி உதவலாம்?",
+            f"வணக்கம் {boss}! உங்களுடன் பேசுவது ரொம்ப சந்தோஷம். இன்று என்ன வேலை தொடங்கலாம்?",
         ],
         "en": [
             f"Hey {boss}! Everything is ready. What would you like to do today?",
@@ -278,7 +334,7 @@ def get_startup_live_directive(lang: Optional[str] = None, user_name: str = "", 
     boss = f"Boss {user_name}" if user_name else "Boss"
     if code == "ta":
         return (
-            f"[STARTUP_BRIEFING] Greet {boss} warmly, softly, and cheerfully strictly in natural spoken TAMIL (தமிழ்) as your cute, friendly Kawaii companion. "
+            f"[STARTUP_BRIEFING] Greet {boss} warmly starting with 'வணக்கம் Boss!' (for example: 'வணக்கம் {boss}!') softly and cheerfully strictly in natural spoken TAMIL (தமிழ்) as your cute, friendly Kawaii companion. "
             f"Time is {time_str}. "
             + ("Say warmly that you are checking today's news now. " if brief_on else "Say sweetly that everything is ready and ask what you can do together today. ")
             + (f"Previous session context: {session_clause}. " if session_clause else "")
@@ -453,7 +509,7 @@ def get_system_msg(key: str, lang: Optional[str] = None, **kwargs) -> str:
         },
         "hi": {
             "listening": "सुन रहा हूँ...",
-            "wake_hint": "अल्ट्रॉन तैयार है।",
+            "wake_hint": "निमो तैयार है।",
             "sleeping": "स्लीप मोड में है।",
             "shutdown": "सिस्टम बंद किया जा रहा है। अलविदा, बॉस।",
             "camera_closed": "कैमरा बंद कर दिया गया है।",
@@ -462,7 +518,7 @@ def get_system_msg(key: str, lang: Optional[str] = None, **kwargs) -> str:
         },
         "te": {
             "listening": "వింటున్నాను...",
-            "wake_hint": "ఉల్ట్రాన్ సిద్ధంగా ఉంది.",
+            "wake_hint": "నిమో సిద్ధంగా ఉంది.",
             "sleeping": "స్లీప్ మోడ్‌లో ఉంది.",
             "shutdown": "సిస్టమ్ మూసివేయబడుతోంది. వీడ్కోలు, బాస్.",
             "camera_closed": "కెమెరా మూసివేయబడింది.",
